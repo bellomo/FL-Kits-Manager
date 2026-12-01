@@ -11,7 +11,7 @@ import json
 
 from conftest import competition_record, country_record, entry_record, regulation_record, team_record, wesys
 from flkm import catalog
-from flkm.game import files
+from flkm.game import files, kitmap
 
 
 def make_game(game, teams, map_lines="", comps=(), entries=(), countries=(), recipe=None, regulations=()):
@@ -220,6 +220,13 @@ def test_search_by_name_or_id(game):
 def test_team_by_id(game):
     cat = catalog.load(make_game(game, TEAMS, MAP))
     assert cat.get(186).name == "Bologna FC" and cat.get(1) is None
+
+
+def test_kits_drawn_by_mod_studio():
+    m = kitmap.parse('186, "Megapack\\Bologna"   # FL26 Mod Studio: Serie A/3 made\n120, "Megapack\\Inter"\n')
+    cat = catalog.Catalog(None, m, [])
+    assert cat.drawn_kits(186) and not cat.drawn_kits(120) and not cat.drawn_kits(1)
+    assert not catalog.Catalog(None, None, []).drawn_kits(186)  # no map.txt
 
 
 def test_kits_of_a_team(game):

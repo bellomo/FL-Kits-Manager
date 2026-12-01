@@ -5,12 +5,13 @@ from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import QEvent, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFont, QImage, QPixmap
+from PySide6.QtGui import QAction, QDesktopServices, QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -133,9 +134,16 @@ class KitCard(QWidget):
             else "Drop the new kit waiting for Deploy: the game keeps its kit"
         )
         self.discard_button.setVisible(pending)
+        self.check_button = QPushButton("Check with Claude…", self)
+        self.check_button.setToolTip(
+            "Claude compares this kit, made from photos, with its photos and corrects it (choose the model)"
+        )
+        self.check_actions = model_menu(self.check_button)
+        self.check_button.setVisible(False)  # only a kit made from photos
         buttons = QHBoxLayout()
         buttons.addWidget(self.replace_button)
         buttons.addWidget(self.discard_button)
+        buttons.addWidget(self.check_button)
         buttons.addStretch()
         layout = QVBoxLayout(self)
         for w in (self.name, self.picture, self.source):
@@ -150,6 +158,13 @@ class KitCard(QWidget):
             self.picture.setText(f"Cannot read this kit: {e}")
 
 
+def model_menu(button: QPushButton) -> dict[str, QAction]:
+    """the menu of a Check with Claude… button: the model to check with"""
+    menu = QMenu(button)
+    button.setMenu(menu)
+    return {model: menu.addAction(text) for model, text in (("sonnet", "With Sonnet"), ("opus", "With Opus"))}
+
+
 class TeamPage(QWidget):
     view_changed = Signal(str)
     replace_requested = Signal(str)  # slot
@@ -157,6 +172,8 @@ class TeamPage(QWidget):
     crest_replace_requested = Signal()
     crest_discard_requested = Signal()
     photos_requested = Signal()  # Kits from photos…
+    check_requested = Signal(str, str)  # slot, model: Check with Claude… of a kit made from photos
+    team_check_requested = Signal(str)  # model: Check kits with Claude… (all the team's kits made from photos)
 
     def __init__(self, view: str = "folded", parent: QWidget | None = None):
         super().__init__(parent)
@@ -225,9 +242,18 @@ class TeamPage(QWidget):
         self.photos_button = QPushButton("Kits from photos…")
         self.photos_button.setToolTip("Make the team's kits from photos of the real ones (installed by Deploy)")
         self.photos_button.clicked.connect(self.photos_requested)
+        self.team_check_button = QPushButton("Check kits with Claude…")
+        self.team_check_button.setToolTip(
+            "Claude compares each kit of the team made from photos with its photos and corrects it (choose the model; "
+            "the kits wait for Deploy)"
+        )
+        self.team_check_actions = model_menu(self.team_check_button)
+        for model, action in self.team_check_actions.items():
+            action.triggered.connect(lambda _=False, m=model: self.team_check_requested.emit(m))
+        self.team_check_button.setVisible(False)  # only a team with kits made from photos
         top = QHBoxLayout()
         top.addLayout(names, 1)
-        for button in (self.photos_button, self.folded_button, self.unrolled_button):
+        for button in (self.photos_button, self.team_check_button, self.folded_button, self.unrolled_button):
             top.addWidget(button)
         rows = QVBoxLayout()  # the crest row below takes the whole width: its buttons end at the right edge
         rows.addLayout(top)
@@ -251,8 +277,9 @@ class TeamPage(QWidget):
             self._title_font()
         super().changeEvent(event)
 
-    def show_team(self, team: Team, kits: list, pending: dict | None = None) -> None:
-        """kits: the team's kits; pending: slot -> kit waiting for Deploy, shown instead of the current one"""
+    def show_team(self, team: Team, kits: list, pending: dict | None = None, checkable=frozenset()) -> None:
+        """kits: the team's kits; pending: slot -> kit waiting for Deploy, shown instead of the current one;
+        checkable: the slots of the kits made from photos (they have Check with Claude…)"""
         pending = pending or {}
         self.title.setText(team.name)
         self.details.setText(
@@ -280,6 +307,10 @@ class TeamPage(QWidget):
             slot = card.kit.slot
             card.replace_button.clicked.connect(lambda _=False, s=slot: self.replace_requested.emit(s))
             card.discard_button.clicked.connect(lambda _=False, s=slot: self.discard_requested.emit(s))
+            card.check_button.setVisible(slot in checkable)
+            for model, action in card.check_actions.items():
+                action.triggered.connect(lambda _=False, s=slot, m=model: self.check_requested.emit(s, m))
+        self.team_check_button.setVisible(bool(checkable))
         self._place()
         self.empty.setVisible(not self.cards)
 

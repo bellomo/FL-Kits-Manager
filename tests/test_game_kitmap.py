@@ -28,6 +28,18 @@ def test_league_from_the_mod_studio_comment():
     assert m.entries[74428].league is None
 
 
+def test_kits_drawn_by_mod_studio():
+    m = kitmap.parse(
+        SAMPLE
+        + '74430, "FotoKits\\Gorica"   # FotoKits (was: "_FL26Megapack\\HNL\\Gorica", FL26 Mod Studio: HNL/3 made)\n'
+    )
+    assert m.entries[73947].drawn  # Mod Studio's line, "made": its kit maker drew them
+    assert not m.entries[71581].drawn  # real textures copied by Mod Studio
+    assert not m.entries[74428].drawn and not m.entries[74430].drawn  # other lines (a note about Mod Studio too)
+    m = kitmap.parse(SAMPLE + '73947, "FLKitsManager\\73947 Aalborg"\n')
+    assert not m.entries[73947].drawn  # the app's line wins: its kits
+
+
 def test_a_later_line_for_the_same_team_wins_and_is_reported():
     m = kitmap.parse('10, "A"\n10, "B"\n')
     assert m.entries[10].folder == "B"

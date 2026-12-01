@@ -13,8 +13,9 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, Q
 
 import flkm
 from conftest import build_ftex, buttons_without_tooltip, competition_record, dxt5_block, team_record, wesys
-from flkm import claude, claude_run, deploy, main_window, settings
+from flkm import claude, claude_kits, claude_run, deploy, main_window, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
+from flkm.claude_kits_window import Job
 from flkm.main_window import CHECK_TASK
 from fake_claude import RESET_5H, RESET_7D, FakeClaude, use_fake_claude
 from flkm.game import ftex, process
@@ -1253,6 +1254,7 @@ NOW = datetime.datetime(2026, 11, 23, 15, 0, tzinfo=datetime.timezone.utc)
 def ready_window(qtbot, monkeypatch, fake=None):
     fake = fake or FakeClaude()
     use_fake_claude(monkeypatch, fake, now=lambda: NOW)
+    monkeypatch.setattr(main_window, "_utc_now", lambda: NOW)  # the run window's clock too: not today's date
     return make_window(qtbot), fake
 
 
@@ -1294,7 +1296,13 @@ def test_check_usage_limits(qtbot, monkeypatch, dialogs):
     w.check_limits_action.trigger()
     assert shown[0].what.text().startswith("Check how much of your Claude usage limits")
     assert fake.runs == [
-        {"model": "claude-haiku-5-5", "tools": [], "allowed": [], "budget": "0.05", "prompt": CHECK_TASK.prompt}
+        {
+            "model": "claude-haiku-5-5",
+            "tools": [],
+            "allowed": [],
+            "prompt": CHECK_TASK.prompt,
+            "cwd": settings.home() / "claude_work",
+        }
     ]
     assert fake.calls[-1][1]["cwd"] == settings.home() / "claude_work"
     limits = claude_run.Limits(
@@ -1354,3 +1362,147 @@ def test_a_run_that_cannot_start(qtbot, monkeypatch, dialogs):
 def test_claude_with_an_account_it_cannot_tell(qtbot, monkeypatch):
     w, _ = ready_window(qtbot, monkeypatch, FakeClaude(knows_auth=False))  # the run may go on: it will say
     assert w.claude_label.text() == "Claude Code 2.1.330" and w.check_limits_action.isEnabled()
+
+
+# --- checks with Claude ----------------------------------------------------------------------------------------------
+
+
+def made_from_photos():
+    """Bologna's home and away kits made from photos before (in its work folder): they can be checked"""
+    work = work_folder()
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "team.json").write_text(json.dumps({"kits": {"home": {}, "away": {}}}), encoding="utf-8")
+    kit_png(work / "home.png")
+    kit_png(work / "away.png")
+
+
+def claude_game_window(qtbot, monkeypatch, game, fake=None):
+    """Claude Code found (the fake one), the crest game open, Bologna's page shown with kits made from photos"""
+    fake = fake or FakeClaude(answer="{}")
+    use_fake_claude(monkeypatch, fake, now=lambda: NOW)
+    monkeypatch.setattr(main_window, "_utc_now", lambda: NOW)
+    made_from_photos()
+    w = make_window(qtbot, game_dir=crest_game(game))
+    w.tree.select_team(186)
+    return w, fake
+
+
+class Checks:
+    """stands in for the check (tested in test_claude_kits): one real run on the fake Claude Code, then the kits it
+    says it checked"""
+
+    def __init__(self, monkeypatch, size=2048):
+        self.calls, self.size = [], size
+        monkeypatch.setattr(claude_kits, "check_made", self.check_made)
+
+    def check_made(self, team, work, ctx, kit=None):
+        self.calls.append((team.id, kit, ctx.check_model))
+        ctx.step(1, claude_kits.CHECK_STEPS[0])
+        ctx.run(claude_kits.check_task(team, {}, ctx.check_model), work)
+        texture = kit_png(work / "home.png", self.size, colour=(255, 0, 0))
+        return MadeTeam(work, {"p1": texture}, None, notes=["home: corrected by Claude (body #ff0000)"])
+
+
+def test_checks_need_claude_code(qtbot, game, dialogs):
+    made_from_photos()
+    w = make_window(qtbot, game_dir=crest_game(game))
+    w.tree.select_team(186)
+    assert not w.page.team_check_button.isHidden()
+    w.page.team_check_actions["sonnet"].trigger()
+    assert dialogs.warnings == ["Claude Code is not ready: see the Claude menu."] and w.kits_window is None
+
+
+def test_a_team_without_kits_made_from_photos_has_no_check(qtbot, game, dialogs):
+    w = make_window(qtbot, game_dir=crest_game(game))
+    w.tree.select_team(186)
+    assert w.page.team_check_button.isHidden() and all(c.check_button.isHidden() for c in w.page.cards)
+
+
+def test_check_a_team_with_claude(qtbot, monkeypatch, game, dialogs):
+    w, fake = claude_game_window(qtbot, monkeypatch, game)
+    checks = Checks(monkeypatch)
+    shown = {c.kit.slot: not c.check_button.isHidden() for c in w.page.cards}
+    assert shown["p1"] and not w.page.team_check_button.isHidden()
+    w.page.team_check_actions["opus"].trigger()
+    kw = w.kits_window
+    assert kw.isVisible()
+    qtbot.waitUntil(lambda: not kw.running(), timeout=10000)
+    assert checks.calls == [(186, None, "opus")]
+    assert fake.runs[0]["model"] == "claude-opus-5-5" and fake.runs[0]["cwd"] == work_folder()
+    assert [r.kind for r in claude_run.runs(settings.home())] == ["kit check"]  # every run is logged
+    assert kw.list.item(0).text() == "✓  Bologna FC: check of its kits with Opus — 1 kit checked, see the notes"
+    assert [c.slot for c in w.staging.changes] == ["p1"] and w.page.cards[0].pending  # the page shows it
+    assert w.kits_progress_button.text() == "Checks with Claude: 1 of 1 (finished)"
+    assert buttons_without_tooltip(w) == []
+    kw.hide()
+    w.kits_progress_button.click()  # the status bar opens the window again
+    assert kw.isVisible()
+
+
+def test_check_one_kit_with_claude(qtbot, monkeypatch, game, dialogs):
+    w, _ = claude_game_window(qtbot, monkeypatch, game)
+    checks = Checks(monkeypatch)
+    card = next(c for c in w.page.cards if c.kit.slot == "p1")
+    card.check_actions["sonnet"].trigger()
+    qtbot.waitUntil(lambda: not w.kits_window.running(), timeout=10000)
+    assert checks.calls == [(186, "home", "sonnet")]
+    text = w.kits_window.list.item(0).text()
+    assert text == "✓  Bologna FC: check of the home kit with Sonnet — 1 kit checked, see the notes"
+
+
+def test_a_check_done_while_another_team_is_open(qtbot, monkeypatch, game, dialogs):
+    w, _ = claude_game_window(qtbot, monkeypatch, game)
+    Checks(monkeypatch)
+    w._add_kit_jobs([Job(w.catalog.get(98), "sonnet")])
+    qtbot.waitUntil(lambda: not w.kits_window.running(), timeout=10000)
+    assert w.team_id == 186 and [c.team_id for c in w.staging.changes] == [98]
+    assert not any(c.pending for c in w.page.cards)  # Bologna's page is not Inter's
+    w.kits_window.list.itemClicked.emit(w.kits_window.list.item(0))  # a check done: its team's page
+    assert w.team_id == 98
+    w.tree.search.setText("zzz")  # the search hides it: the page is shown all the same
+    w._open_team(186)
+    assert w.team_id == 186
+
+
+def test_kits_checked_that_cannot_be_staged(qtbot, monkeypatch, game, dialogs):
+    w, _ = claude_game_window(qtbot, monkeypatch, game)
+    Checks(monkeypatch, size=64)
+    w.page.team_check_actions["sonnet"].trigger()
+    qtbot.waitUntil(lambda: not w.kits_window.running(), timeout=10000)
+    assert dialogs.warnings[0].startswith("The kits checked for Bologna FC cannot be used:")
+
+
+def test_the_kits_made_from_photos(qtbot, game, dialogs):
+    w = make_window(qtbot, game_dir=crest_game(game))
+    assert w._made_from_photos(186) == set()  # never made
+    work_folder().mkdir(parents=True)
+    (work_folder() / "team.json").write_text(json.dumps({"kits": {"home": {}, "gk": {}, "x": {}}}), encoding="utf-8")
+    kit_png(work_folder() / "home.png")
+    assert w._made_from_photos(186) == {"p1"}  # the goalkeeper's texture is not there
+
+
+def test_the_status_bar_while_waiting_for_a_limit(qtbot, monkeypatch, game, dialogs):
+    w, _ = claude_game_window(qtbot, monkeypatch, game)
+    reached = claude_run.Limits(claude_run.Window(1.0, NOW, "rejected"), None, NOW)
+
+    def limit(team, work, ctx, kit=None):
+        raise claude_run.ClaudeError("Your Claude usage limit (5 hours) is reached", reached)
+
+    monkeypatch.setattr(claude_kits, "check_made", limit)
+    w._add_kit_jobs([Job(w.catalog.get(186), "sonnet"), Job(w.catalog.get(98), "sonnet")])
+    qtbot.waitUntil(lambda: not w.kits_window.running(), timeout=10000)
+    assert w.kits_progress_button.text() == "Checks with Claude: 1 of 2 (waiting for a usage limit)"
+
+
+def test_a_check_running_says_so_in_the_status_bar(qtbot, monkeypatch, game, dialogs):
+    w, _ = claude_game_window(qtbot, monkeypatch, game)
+    kw = w._kits_window()
+    kw.current = 0
+    kw.jobs.append(Job(w.catalog.get(186), "sonnet", status="working"))
+    w._kits_progress()
+    assert w.kits_progress_button.text() == "Checks with Claude: 0 of 1 (working)"
+    kw.current = None
+
+
+def test_the_clock_is_utc():
+    assert abs(main_window._utc_now() - datetime.datetime.now(datetime.timezone.utc)).total_seconds() < 5

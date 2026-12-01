@@ -1,8 +1,9 @@
 """Main window: the team list on the left, the page of the chosen team on the right.
 
-Kits chosen with Replace… (a texture), made with Kits from photos… or brought by Changes > Import kit pack (whole
-kits), and crests chosen with Replace crest…, wait in the staging area (shown on the team page) until Changes > Deploy
-installs them; Changes > Undo last deploy puts back what the last deploy changed.
+Kits chosen with Replace… (a texture), made with Kits from photos… or Kits with Claude… or brought by Changes > Import
+kit pack (whole kits), and crests chosen with Replace crest…, wait in the staging area (shown on the team page) until
+Changes > Deploy installs them; Changes > Undo last deploy puts back what the last deploy changed. Kits with Claude
+makes the teams one after the other in the background; its window and the status bar show how far it is.
 """
 
 import dataclasses
@@ -32,8 +33,9 @@ from PySide6.QtWidgets import (
 )
 
 import flkm
-from flkm import catalog, claude, claude_run, deploy, logo_pack, pack, settings
+from flkm import catalog, claude, claude_kits, claude_run, deploy, logo_pack, pack, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
+from flkm.claude_kits_window import Job, KitProgressWindow
 from flkm.competition_page import CompetitionPage
 from flkm.competition_tree import CompetitionTree
 from flkm.game import ftex, kits, logos, process
@@ -77,8 +79,6 @@ CHECK_TASK = claude_run.Task(
     "haiku",
     (),
     5000,
-    0.05,
-    120,
 )
 
 
@@ -170,6 +170,12 @@ class MainWindow(QMainWindow):
         self.claude_account: claude_run.Account | None = None
         self.claude_label = QLabel()
         self.statusBar().addPermanentWidget(self.claude_label)
+        self.kits_window: KitProgressWindow | None = None
+        self.kits_progress_button = QPushButton()  # how far the checks with Claude are: opens their window
+        self.kits_progress_button.setFlat(True)
+        self.kits_progress_button.setToolTip("The checks with Claude: click to see each check and step")
+        self.kits_progress_button.hide()
+        self.statusBar().addPermanentWidget(self.kits_progress_button)
 
         menu = self.menuBar().addMenu("&File")
         self.game_action = QAction("&Game folder…", self)
@@ -242,6 +248,9 @@ class MainWindow(QMainWindow):
         self.choose_claude_action.triggered.connect(self.choose_claude)
         self.find_claude_action.triggered.connect(lambda: self.find_claude(forget=True))
         self.check_limits_action.triggered.connect(self.check_limits)
+        self.kits_progress_button.clicked.connect(self._show_kits_window)
+        self.page.team_check_requested.connect(self.check_team_with_claude)
+        self.page.check_requested.connect(self.check_kit_with_claude)
         self.relink_button.clicked.connect(self.relink)
         self.tree.team_selected.connect(self.show_team)
         self.page.view_changed.connect(self._view_changed)
@@ -316,7 +325,9 @@ class MainWindow(QMainWindow):
         }
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.page.show_team(self.catalog.get(team_id), self.catalog.kits(team_id), pending)
+            self.page.show_team(
+                self.catalog.get(team_id), self.catalog.kits(team_id), pending, self._made_from_photos(team_id)
+            )
         finally:
             QGuiApplication.restoreOverrideCursor()
         for card in self.page.cards:
@@ -823,6 +834,79 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, message)
 
         run_in_thread(lambda: claude_run.run_task(cli, task, work, model), finished, failed)
+
+    # --- checks with Claude ---
+
+    def _made_from_photos(self, team_id: int) -> set[str]:
+        """the slots of the team's kits made from photos (their texture and team.json are in its work folder)"""
+        return {photo_team.SLOTS[k] for k in claude_kits.made_kits(settings.home() / "photokits" / str(team_id))}
+
+    def _kits_window(self) -> KitProgressWindow:
+        if self.kits_window is None:
+            self.kits_window = KitProgressWindow(self._do_kit_job, self)
+            self.kits_window.team_done.connect(self._kit_team_done)
+            self.kits_window.open_team.connect(self._open_team)
+            self.kits_window.changed.connect(self._kits_progress)
+        return self.kits_window
+
+    def _show_kits_window(self) -> None:
+        w = self._kits_window()
+        w.show()
+        w.raise_()
+
+    def _add_kit_jobs(self, jobs: list[Job]) -> None:
+        if not self._claude_ready():
+            QMessageBox.warning(self, APP_NAME, "Claude Code is not ready: see the Claude menu.")
+            return
+        self._kits_window().add(jobs)
+        self._show_kits_window()
+        self._kits_progress()
+
+    def check_kit_with_claude(self, slot: str, model: str) -> None:
+        kit = next(k for k, s in photo_team.SLOTS.items() if s == slot)
+        self._add_kit_jobs([Job(self.catalog.get(self.team_id), model, kit=kit)])
+
+    def check_team_with_claude(self, model: str) -> None:
+        """Check kits with Claude…: all the open team's kits made from photos"""
+        self._add_kit_jobs([Job(self.catalog.get(self.team_id), model)])
+
+    def _do_kit_job(self, job: Job, step, activity, cancel):
+        """checks a kit, or a team's kits, in the progress window's thread"""
+        home, cli = settings.home(), self.claude.path
+
+        def run(task, folder):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            done = claude_run.run_task(cli, task, folder, on_event=activity, cancel=cancel)
+            claude_run.log_run(home, done)
+            return done
+
+        ctx = claude_kits.Context(
+            makers=makers_folder(), run=run, step=step, cancel=cancel, check_model=job.check_model
+        )
+        return claude_kits.check_made(job.team, home / "photokits" / str(job.team.id), ctx, job.kit)
+
+    def _kit_team_done(self, job: Job) -> None:
+        """a check done: the kits corrected wait for Deploy (the page shows them if it is open)"""
+        made = job.result
+        game_kits = {k.slot: k for k in self.catalog.kits(job.team.id) if k.slot in photo_team.SLOTS.values()}
+        try:
+            photo_team.stage_textures(self.staging, job.team.id, job.team.name, made, game_kits)
+        except (ftex.FtexError, ValueError, OSError) as e:
+            QMessageBox.warning(self, APP_NAME, f"The kits checked for {job.team.name} cannot be used: {e}")
+        self._update_changes()
+        if self.pages.currentWidget() is self.page and self.team_id == job.team.id:
+            self.show_team(job.team.id)
+
+    def _open_team(self, team_id: int) -> None:
+        if not self.tree.select_team(team_id):
+            self.show_team(team_id)  # the search hides it
+
+    def _kits_progress(self) -> None:
+        w = self.kits_window
+        finished, total = w.counts()
+        working = "working" if w.running() else ("waiting for a usage limit" if w.paused else "finished")
+        self.kits_progress_button.setText(f"Checks with Claude: {finished} of {total} ({working})")
+        self.kits_progress_button.show()
 
     def check_limits(self) -> None:
         def show(done: claude_run.Done) -> None:

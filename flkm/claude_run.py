@@ -2,8 +2,9 @@
 
 A task runs as `claude -p` (the prompt on stdin) with `--output-format stream-json`: the last event is the result (the
 answer, the tokens used, a cost equivalent in dollars); a `rate_limit_event` before it says how much of the
-subscription's usage limits (5-hour and 7-day windows) is used. The session is not saved, the task gets only the tools
-it needs, and a time limit and a spending cap (`--max-budget-usd`) stop a run that goes wrong.
+subscription's usage limits (5-hour and 7-day windows) is used. The session is not saved and the task gets only the
+tools it needs. There is no time limit and no spending cap: the user stops a run with Cancel (Cancel ends the process),
+and while it runs the app says what Claude is doing (searching, reading a page, looking at a picture).
 
 Every run is logged in <app data>/claude_runs.jsonl (no answers, nothing personal): the estimates of the next runs and
 the last limits known come from it.
@@ -13,9 +14,11 @@ import datetime
 import json
 import statistics
 import subprocess
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 WINDOWS = {"five_hour": "5-hour", "seven_day": "7-day"}  # the usage windows of a subscription, as the app names them
 REACHED_NAME = {"five_hour": "5 hours", "seven_day": "7 days"}
@@ -27,6 +30,47 @@ class ClaudeError(Exception):
     def __init__(self, message: str, limits=None):
         super().__init__(message)
         self.limits = limits
+
+
+class Cancelled(ClaudeError):
+    """the user stopped the run"""
+
+    def __init__(self):
+        super().__init__("Cancelled.")
+
+
+class Cancel:
+    """lets the window stop a run from its own thread: cancel() ends the Claude Code process at once (now, or as soon
+    as it starts); the steps that are not Claude's check `cancelled` between them"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._process = None
+        self.cancelled = False
+
+    def attach(self, process) -> None:
+        with self._lock:
+            self._process = process
+            if self.cancelled:
+                _end(process)
+
+    def cancel(self) -> None:
+        with self._lock:
+            self.cancelled = True
+            if self._process is not None:
+                _end(self._process)
+
+    def check(self) -> None:
+        """raises Cancelled when the user stopped"""
+        if self.cancelled:
+            raise Cancelled()
+
+
+def _end(process) -> None:
+    try:
+        process.kill()
+    except OSError:  # it ended by itself in the meantime
+        pass
 
 
 @dataclass(frozen=True)
@@ -48,8 +92,6 @@ class Task:
     model: str  # alias: haiku, sonnet, opus
     tools: tuple[str, ...]  # the built-in tools it may use (none: it only answers)
     tokens: int  # estimate before the app has runs of this kind
-    budget_usd: float  # spending cap of the run
-    timeout: int  # seconds
 
 
 @dataclass(frozen=True)
@@ -104,11 +146,6 @@ def account(cli, run: Callable = subprocess.run) -> Account | None:
     return Account(bool(data.get("loggedIn")), plan.capitalize() if isinstance(plan, str) and plan else None)
 
 
-def minutes_text(seconds: int) -> str:
-    n = max(1, round(seconds / 60))
-    return f"{n} minute" if n == 1 else f"{n} minutes"
-
-
 def _window(w: dict | None) -> Window | None:
     if not w:
         return None
@@ -136,6 +173,11 @@ def _reached(limits: Limits | None) -> ClaudeError | None:
     return None
 
 
+def limit_reached(limits: Limits | None) -> bool:
+    """a usage limit is reached (the runs fail until it resets)"""
+    return _reached(limits) is not None
+
+
 def _events(stdout: str) -> list[dict]:
     out = []
     for line in stdout.splitlines():
@@ -148,15 +190,45 @@ def _events(stdout: str) -> list[dict]:
     return out
 
 
+def _short(text: str, n: int = 90) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def activity(event: dict) -> str | None:
+    """what Claude is doing, from one event of its stream, said to the user (None: nothing to say)"""
+    if event.get("type") == "system" and event.get("subtype") == "init":
+        return "Claude started"
+    if event.get("type") != "assistant":
+        return None
+    said = None
+    for block in (event.get("message") or {}).get("content") or []:
+        if not isinstance(block, dict) or block.get("type") != "tool_use":
+            continue
+        name, given = block.get("name"), block.get("input") or {}
+        if name == "WebSearch":
+            said = f"Searching the web: {_short(given.get('query', ''))}"
+        elif name == "WebFetch":
+            said = f"Reading {urlsplit(str(given.get('url', ''))).hostname or 'a page'}"
+        elif name == "Read":
+            said = f"Looking at {Path(str(given.get('file_path', ''))).name or 'a file'}"
+        else:
+            said = f"Using {name}"
+    return said
+
+
 def run_task(
     cli,
     task: Task,
     workdir: Path,
     model: str | None = None,
-    run: Callable = subprocess.run,
+    popen: Callable = subprocess.Popen,
     now: Callable[[], datetime.datetime] = _now,
+    on_event: Callable[[str], None] | None = None,
+    cancel: Cancel | None = None,
 ) -> Done:
-    """runs the task in workdir (model: instead of the task's); raises ClaudeError when it does not finish well"""
+    """runs the task in workdir (model: instead of the task's); on_event(text) says what Claude is doing while it
+    works; cancel stops it (Cancelled is raised). Raises ClaudeError when it does not finish well."""
     args = [
         str(cli),
         "-p",
@@ -168,28 +240,45 @@ def run_task(
         "--no-session-persistence",
         "--tools",
         ",".join(task.tools),
-        "--max-budget-usd",
-        f"{task.budget_usd:g}",
     ]
     if task.tools:  # in -p mode no one answers a permission prompt: the task's own tools (only them) are allowed
         args += ["--allowedTools", ",".join(task.tools)]
+    if cancel:
+        cancel.check()
     try:
-        done = run(
+        process = popen(
             args,
-            input=task.prompt,
-            capture_output=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,  # one pipe: its messages are the lines that are not events
             text=True,
             encoding="utf-8",
+            errors="replace",
             cwd=workdir,
-            timeout=task.timeout,
             creationflags=_no_window(),
         )
-    except subprocess.TimeoutExpired:
-        raise ClaudeError(f"Claude did not finish within {minutes_text(task.timeout)}.") from None
     except OSError as e:
         raise ClaudeError(f"Claude Code could not be started: {e}") from None
+    if cancel:
+        cancel.attach(process)
+    try:
+        process.stdin.write(task.prompt)
+        process.stdin.close()
+    except OSError:  # it stopped before reading the prompt: what it printed says why
+        pass
+    out = []
+    for line in process.stdout:
+        out.append(line)
+        if on_event:
+            said = next((activity(e) for e in _events(line)), None)
+            if said:
+                on_event(said)
+    process.wait()
+    if cancel and cancel.cancelled:
+        raise Cancelled()
     when = now()
-    events = _events(done.stdout or "")
+    stdout = "".join(out)
+    events = _events(stdout)
     limits = next((_limits(e["rate_limit_info"], when) for e in events if e.get("type") == "rate_limit_event"), None)
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     if result is None or result.get("is_error"):
@@ -198,7 +287,7 @@ def run_task(
             raise reached
         if result is not None:
             raise ClaudeError(f"Claude stopped: {result.get('result') or result.get('subtype')}", limits)
-        last = [s for s in (done.stderr or "").splitlines() if s.strip()]
+        last = [s for s in stdout.splitlines() if s.strip() and not _events(s)]
         raise ClaudeError(f"Claude Code stopped: {last[-1]}" if last else "Claude Code stopped without saying why.")
     denied = sorted({d.get("tool_name", "?") for d in result.get("permission_denials") or [] if isinstance(d, dict)})
     if denied:

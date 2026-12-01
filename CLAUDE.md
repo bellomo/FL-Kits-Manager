@@ -15,7 +15,8 @@
   tiny ones the test builds itself. Never commit kits, logos or other game data.
 - Claude runs in tests are fakes: no test starts the real CLI. `tests/fake_claude.py` is a fake Claude Code that
   answers what the real one answers (`--version`, `auth status --json`, the stream-json of `-p` with rate limits,
-  tool calls and result; like the real one it denies a tool not allowed with --allowedTools);
+  tool calls and result; like the real one it denies a tool not allowed with --allowedTools; it stands in for
+  subprocess.Popen for runs, its answer can be a function of the prompt, and `hold=True` waits to be cancelled);
   `use_fake_claude(monkeypatch, FakeClaude(answer=...))` makes the app find it and run its tasks on it through the
   app's own code. When Claude Code changes its output, change the fake first.
 - `tests/conftest.py` blocks every outgoing connection except localhost (the `NETWORK-GUARD` marker) and makes Qt draw

@@ -133,6 +133,11 @@ class Catalog:
         q = _fold(text.strip())
         return [t for t in self.teams if q in _fold(t.name) or q == str(t.id)] if q else self.teams
 
+    def drawn_kits(self, team_id: int) -> bool:
+        """the kits the game uses for the team were drawn by Mod Studio (map.txt), not real ones"""
+        entry = self.kit_map.entries.get(team_id) if self.kit_map else None
+        return bool(entry and entry.drawn)
+
     def kits(self, team_id: int) -> list[kits.Kit]:
         return kits.team_kits(team_id, self.kit_map, self.files)
 

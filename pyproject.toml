@@ -1,6 +1,6 @@
 [project]
 name = "fl-kits-manager"
-version = "0.1.0"
+version = "0.0.1"
 description = "Browse, replace, generate and deploy the kits and logos installed in SP Football Life 2027"
 requires-python = ">=3.12"
 license = "PolyForm-Noncommercial-1.0.0"

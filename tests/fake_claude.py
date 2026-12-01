@@ -1,15 +1,17 @@
-"""A fake Claude Code CLI for the tests: it stands in for subprocess.run and answers what Claude Code 2.1.330 answers
-(`--version`, `auth status --json`, and `-p ... --output-format stream-json --verbose` with its stream of events:
-system init, rate limits, tool calls, the assistant's text, the result). The app's own code reads its output, as it
-reads the real one; the real Claude Code is never run.
+"""A fake Claude Code CLI for the tests: it stands in for subprocess.run (`--version`, `auth status --json`) and
+subprocess.Popen (`-p ... --output-format stream-json --verbose`, the prompt on stdin, its stream of events on stdout:
+system init, rate limits, tool calls, the assistant's text, the result), and answers what Claude Code 2.1.330 answers.
+The app's own code reads its output, as it reads the real one; the real Claude Code is never run.
 
-    fake = FakeClaude(answer="...")         # what Claude would answer
+    fake = FakeClaude(answer="...")         # what Claude would answer (or a function of the prompt and the folder)
     use_fake_claude(monkeypatch, fake)      # the app finds it, reads its account and runs its tasks on it
     fake.runs[-1]["tools"], fake.runs[-1]["prompt"]   # what the app asked
+    FakeClaude(hold=True)                   # a run that waits after its first tool call until it is killed (Cancel)
 """
 
 import json
 import subprocess
+import threading
 from pathlib import Path
 
 from flkm import claude, claude_run
@@ -69,13 +71,84 @@ def _arg(args: list[str], name: str) -> str | None:
     return args[args.index(name) + 1] if name in args else None
 
 
-class FakeClaude:
-    """answers like Claude Code; every call is kept in `calls`, every -p run in `runs` (model, tools, budget, prompt)
+TOOL_INPUTS = {  # what Claude asks each tool, as the real one does
+    "WebSearch": {"query": "Bologna FC home kit 2026-27 official store"},
+    "WebFetch": {"url": "https://store.example.com/home-shirt", "prompt": "Find the product photos"},
+    "Read": {"file_path": "C:/work/c01.jpg"},
+}
 
-    answer: the assistant's final text; plan/logged_in: `auth status`; five/week: usage of the limits windows;
+
+class FakeStdin:
+    def __init__(self, process):
+        self.process, self.text = process, ""
+
+    def write(self, text):
+        if self.process.dead_stdin:
+            raise BrokenPipeError(32, "The pipe is being closed")
+        self.text += text
+
+    def close(self):
+        self.process.prompt = self.text
+
+
+class FakeProcess:
+    """a started Claude Code: the prompt is written on stdin, the lines are read from stdout, then wait(); kill()
+    ends it (a held run stops waiting and prints nothing more)"""
+
+    def __init__(self, make_lines, code=0, hold=False, dead_stdin=False):
+        self.make_lines, self.code, self.hold, self.dead_stdin = make_lines, code, hold, dead_stdin
+        self.stdin = FakeStdin(self)
+        self.prompt = None
+        self.killed = False
+        self.held = threading.Event()  # set while a held run is waiting
+        self._killed = threading.Event()
+
+    @property
+    def stdout(self):
+        return self._lines()
+
+    def _lines(self):
+        for n, line in enumerate(self.make_lines(self.prompt or "").splitlines(keepends=True)):
+            if self.killed:
+                return
+            yield line
+            if self.hold and n == 2:  # after the init, the limits and the first tool call
+                self.held.set()
+                self._killed.wait(10)
+
+    def wait(self):
+        return -9 if self.killed else self.code
+
+    def kill(self):
+        self.killed = True
+        self._killed.set()
+
+
+def raw_popen(stdout="", code=0, fail=None, dead_stdin=False):
+    """a Popen that prints these lines (the shapes of output the real Claude Code may print); its calls are kept in
+    .calls and its processes in .processes"""
+
+    def popen(args, **kw):
+        popen.calls.append((list(args), kw))
+        if fail:
+            raise fail
+        process = FakeProcess(lambda prompt: stdout, code, dead_stdin=dead_stdin)
+        popen.processes.append(process)
+        return process
+
+    popen.calls, popen.processes = [], []
+    return popen
+
+
+class FakeClaude:
+    """answers like Claude Code; every call is kept in `calls`, every -p run in `runs` (model, tools, prompt...)
+
+    answer: the assistant's final text, or answer(prompt, folder) -> text; plan/logged_in: `auth status`;
+    five/week: usage of the limits windows;
     limit_reached: the 5-hour window is used up (the run stops, as the real one does); error: the run ends with
     is_error and this text; fail: an exception the program raises instead of running (not installed, time out);
-    knows_auth=False: an older Claude Code without `auth status`; deny: tools the user's own settings deny.
+    knows_auth=False: an older Claude Code without `auth status`; deny: tools the user's own settings deny;
+    hold: the run waits after its first tool call until it is killed (`processes[-1].held` is set while it waits).
 
     Like the real one in -p mode, a tool made available with --tools but not allowed with --allowedTools is denied (no
     one is there to answer the permission prompt): Claude then answers without it, and the result lists the denials."""
@@ -92,8 +165,10 @@ class FakeClaude:
         fail=None,
         knows_auth=True,
         deny=(),
+        hold=False,
     ):
-        self.deny = tuple(deny)
+        self.deny, self.hold = tuple(deny), hold
+        self.processes = []
         self.knows_auth = knows_auth
         self.answer, self.plan, self.logged_in = answer, plan, logged_in
         self.five, self.week, self.limit_reached, self.error, self.fail = five, week, limit_reached, error, fail
@@ -108,8 +183,6 @@ class FakeClaude:
             return self._done(args, f"{VERSION} (Claude Code)\n")
         if args[1:] == ["auth", "status", "--json"] and self.knows_auth:
             return self._done(args, json.dumps(self._status(), indent=2) + "\n")
-        if "-p" in args:
-            return self._print(args, kw)
         return self._done(args, "", code=1, stderr=f"error: unknown option '{args[1]}'\n")
 
     def _done(self, args, stdout, code=0, stderr=""):
@@ -127,24 +200,36 @@ class FakeClaude:
             "subscriptionType": self.plan,
         }
 
-    def _print(self, args, kw):
-        model = MODELS.get(_arg(args, "--model"), _arg(args, "--model"))
-        tools = [t for t in (_arg(args, "--tools") or "").split(",") if t]
-        allowed = [t for t in (_arg(args, "--allowedTools") or "").split(",") if t and t not in self.deny]
-        self.runs.append(
-            {
-                "model": model,
-                "tools": tools,
-                "allowed": allowed,
-                "budget": _arg(args, "--max-budget-usd"),
-                "prompt": kw.get("input"),
-            }
-        )
+    def popen(self, args, **kw):
+        """stands in for subprocess.Popen: a -p run"""
+        args = [str(a) for a in args]
+        self.calls.append((args, kw))
+        if self.fail:
+            raise self.fail
+        run = {
+            "model": MODELS.get(_arg(args, "--model"), _arg(args, "--model")),
+            "tools": [t for t in (_arg(args, "--tools") or "").split(",") if t],
+            "allowed": [t for t in (_arg(args, "--allowedTools") or "").split(",") if t and t not in self.deny],
+            "prompt": None,
+            "cwd": kw.get("cwd"),
+        }
+        self.runs.append(run)
+
+        def make_lines(prompt):
+            run["prompt"] = prompt
+            return self._print(run, prompt)
+
+        process = FakeProcess(make_lines, 1 if self.limit_reached or self.error else 0, hold=self.hold)
+        self.processes.append(process)
+        return process
+
+    def _print(self, run, prompt) -> str:
+        model, tools, allowed = run["model"], run["tools"], run["allowed"]
         events = [
             {
                 "type": "system",
                 "subtype": "init",
-                "cwd": str(kw.get("cwd")),
+                "cwd": str(run["cwd"]),
                 "session_id": "00000000-0000-0000-0000-000000000000",
                 "tools": tools,
                 "mcp_servers": [],
@@ -158,17 +243,18 @@ class FakeClaude:
                 limits_event(1.0, self.week, five_status="rejected"),
                 result_event("Claude AI usage limit reached", error=True, model=model),
             ]
-            return self._done(args, lines(*events), code=1)
+            return lines(*events)
         events.append(limits_event(self.five, self.week))
         denials = []
         for n, tool in enumerate(tools, 1):  # a task with tools uses each once, like a web search then a fetch
             use = f"toolu_{n:02d}"
             ok = tool in allowed
+            given = TOOL_INPUTS.get(tool, {})
             if not ok:
-                denials.append({"tool_name": tool, "tool_use_id": use, "tool_input": {"query": "..."}})
+                denials.append({"tool_name": tool, "tool_use_id": use, "tool_input": given})
             said = "..." if ok else f"Claude requested permissions to use {tool}, but you haven't granted it yet."
             events += [
-                _assistant(model, [{"type": "tool_use", "id": use, "name": tool, "input": {"query": "..."}}]),
+                _assistant(model, [{"type": "tool_use", "id": use, "name": tool, "input": given}]),
                 {
                     "type": "user",
                     "message": {
@@ -177,10 +263,9 @@ class FakeClaude:
                     },
                 },
             ]
+        answer = self.answer(prompt, run["cwd"]) if callable(self.answer) else self.answer
         text = self.error or (
-            self.answer
-            if not denials
-            else "[]\n\nI could not search: the web tools were denied (permission not granted)."
+            answer if not denials else "[]\n\nI could not search: the web tools were denied (permission not granted)."
         )
         events.append(_assistant(model, [{"type": "text", "text": text}]))
         usage = dict(USAGE, input_tokens=2 + 9000 * len(tools), output_tokens=4 + 400 * len(tools))
@@ -194,7 +279,7 @@ class FakeClaude:
                 model: {"inputTokens": 6000, "outputTokens": 400, "costUSD": 0.0083},
             }
         events.append(result)
-        return self._done(args, lines(*events), code=1 if self.error else 0)
+        return lines(*events)
 
 
 def _assistant(model: str, content: list) -> dict:
@@ -211,7 +296,7 @@ def use_fake_claude(monkeypatch, fake: FakeClaude, now=None) -> None:
     monkeypatch.setattr(claude, "check", lambda path: claude.Cli(Path(path), _VERSION_OF(path, run=fake), "chosen"))
     monkeypatch.setattr(claude_run, "account", lambda cli: _ACCOUNT(cli, run=fake))
 
-    def run_task(cli, task, workdir, model=None):
-        return _RUN_TASK(cli, task, workdir, model, run=fake, **({"now": now} if now else {}))
+    def run_task(cli, task, workdir, model=None, **kw):
+        return _RUN_TASK(cli, task, workdir, model, popen=fake.popen, **({"now": now} if now else {}), **kw)
 
     monkeypatch.setattr(claude_run, "run_task", run_task)

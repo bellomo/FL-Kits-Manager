@@ -8,7 +8,7 @@ from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_run import Account, Done, Limits, Task, Window
 
 NOW = datetime.datetime(2026, 11, 23, 15, 0, tzinfo=datetime.timezone.utc)
-TASK = Task("logo", "Find the crest of Test FC on the web", "...", "sonnet", ("WebSearch",), 40000, 0.5, 300)
+TASK = Task("logo", "Find the crest of Test FC on the web", "...", "sonnet", ("WebSearch",), 40000)
 
 
 def at(hours_ago, tokens=1000, kind="logo", limits=None):

@@ -3,6 +3,10 @@
 The kitserver (modules/common/kits.lua) reads only this file and, when a team has more lines, the last one wins. The
 app keeps its own lines in a marked block at the end, so that they win without touching the other lines; a Mod Studio
 Build that rewrites map.txt drops the block, which the app can then write again.
+
+Mod Studio's lines say `# FL26 Mod Studio: <league>/<n>`, and end with `made` when Mod Studio drew the kits itself (its
+kit maker: the club's colours and design, no sponsors; the folder has its kitmaker.txt); without `made` the folder has
+real textures copied from the world's pack.
 """
 
 import re
@@ -12,6 +16,7 @@ from pathlib import Path, PureWindowsPath
 APP_FOLDER = "FLKitsManager"  # the app's folder under content/kits
 _ENTRY = re.compile(r'^\s*(\d+)\s*,\s*"([^"]*)"\s*(?:#\s*(.*))?$')
 _MOD_STUDIO = re.compile(r"FL26 Mod Studio:\s*(.+)/\d+")
+_DRAWN = re.compile(r"^FL26 Mod Studio:.*/\d+\s+made\s*$")  # Mod Studio's own line, kits drawn by its kit maker
 _BEGIN = "# >>> FL Kits Manager: the lines below are written by the app, do not edit them >>>"
 _END = "# <<< FL Kits Manager <<<"
 _APP_ENTRY = re.compile(rf'^\s*(\d+)\s*,\s*"{APP_FOLDER}\\([^"]*)"')
@@ -22,6 +27,7 @@ class Entry:
     team_id: int
     folder: str  # relative to the kits folder, Windows separators
     league: str | None = None  # from Mod Studio's comment
+    drawn: bool = False  # the kits were drawn by Mod Studio's kit maker (not real ones)
 
 
 @dataclass
@@ -47,7 +53,7 @@ def parse(text: str, kits_folder: Path | None = None) -> KitMap:
         if team_id in m.entries:
             m.duplicates.append(team_id)
             league = league or m.entries[team_id].league  # e.g. the app's line after Mod Studio's
-        m.entries[team_id] = Entry(team_id, folder, league)
+        m.entries[team_id] = Entry(team_id, folder, league, bool(_DRAWN.match(comment.strip())))
     return m
 
 

@@ -46,7 +46,7 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
 - **Replace** one kit, crest or competition logo with a file of your choice, or many at once from a folder or a zip
   (kits and logos matched to teams and competitions by id or by name).
 - **Generate** kits from photos: the photos you load go through an end-to-end script (no AI needed); with Claude Code,
-  the app can also find the photos and review the result.
+  Claude can also check the kits made against their photos and correct them, for one kit or a whole team.
 - **Logos**: see and replace the crests of the teams and the logos of the competitions (finding them on the web with
   Claude comes later).
 - **Deploy** the changes into the game in one step, with a backup and an undo.
@@ -55,7 +55,8 @@ The app ships no kits and no logos: it reads what is installed in your game and 
 
 > Status: early development: browsing teams and kits, importing kits and logos from packs (folder or zip), replacing
 > a kit's texture with an `.ftex`, `.png` or `.dds` file, team crests and competition logos, kits from your own
-> photos, Deploy and Undo work; Claude (finding photos and logos on the web) comes next. See the [roadmap](#roadmap).
+> photos checked and corrected by Claude, Deploy and Undo work; the first release comes next. See the
+> [roadmap](#roadmap).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -226,9 +227,8 @@ app then shows a bar with **Re-apply**, also in Changes → Re-apply links to th
 
 ### 🤖 Claude (optional)
 
-With the Claude Code CLI installed and signed in, the app can search the web for kit photos and logos and review the
-kits it generates. Before every run it shows the model, the estimated tokens and the estimated share of your usage
-limits, and warns you when the run could use up what is left. Without Claude, everything else works.
+With the Claude Code CLI installed and signed in, Claude can check the kits made from photos against their photos
+and correct them. Without Claude, everything else works.
 
 The status bar says whether the app found Claude Code. It looks for it on `PATH`, where its installers put it
 (`%USERPROFILE%\.local\bin`, `%APPDATA%\npm`) and inside the Claude desktop app (the newest version); a program
@@ -240,10 +240,27 @@ Before every Claude run a window shows what it will do, the model (you can choos
 use (a first guess, then the median of your last runs of the same kind), what the app used in the last 5 hours
 and 7 days, and the usage limits Claude Code reported at the end of the last run (5-hour and 7-day windows, how
 much is used and when they reset), with a warning when one is close. Claude runs only after **Run**. A run has no
-saved session, only the tools its task needs (nothing else is allowed), a time limit and a spending cap.
-**Claude → Check usage limits…**
+saved session and only the tools its task needs (nothing else is allowed); there is no time limit and no spending cap:
+the checks are stopped with **Cancel**. **Claude → Check usage limits…**
 makes a tiny run (a one-word answer with Haiku) just to read the limits. The runs are logged in
 `%APPDATA%\FLKitsManager\claude_runs.jsonl` (time, kind, model, tokens; no answers, nothing personal).
+
+#### Checks with Claude
+
+Claude does not look for photos: you load them in **Kits from photos**, which makes the kits. Then **Check with
+Claude…** on a kit made from photos, or **Check kits with Claude…** on the team page (all the team's kits made from
+photos), with **Sonnet** or **Opus**: Claude compares each kit made with its photos and corrects what it can (the
+colours, the place and size of the crest and of the maker's logo, logos found by mistake); the kits are made again and
+checked once more, and what is still wrong becomes a note (a pattern, a sponsor). The kits corrected wait for Deploy
+like any other change.
+
+The progress window stays open beside the app: a bar of the checks finished, the check and the step running, what
+Claude is doing right now (looking at a photo or a kit), a moving bar and the time the step has taken. Each check has a
+row: waiting, working, done (green; orange with notes, in its tooltip), failed (why), skipped, cancelled. Click a check
+that is done to see the team's kits. **Skip** stops the check running and goes on with the next; **Cancel** stops it
+and the rest. When a usage limit is reached the checks left wait, and **Resume** starts them again after it resets.
+**Close** hides the window: the checks go on and the status bar shows how far they are (click it to see the window
+again).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -261,8 +278,8 @@ makes a tiny run (a one-word answer with Haiku) just to read the limits. The run
 | M5 | Logos: view and replace crests and competition logos | ✅ [`942d72e`](https://github.com/bellomo/FL-Kits-Manager/commit/942d72e) |
 | M6 | Kits from photos loaded by the user (end-to-end script) | ✅ [`bbadf03`](https://github.com/bellomo/FL-Kits-Manager/commit/bbadf03), [`48e61f6`](https://github.com/bellomo/FL-Kits-Manager/commit/48e61f6), [`fce889d`](https://github.com/bellomo/FL-Kits-Manager/commit/fce889d) |
 | M7 | Claude: detection, account and plan, a window before every run (usage estimate, limits and warning), run log | ✅ [`5b506c7`](https://github.com/bellomo/FL-Kits-Manager/commit/5b506c7), [`9b552bc`](https://github.com/bellomo/FL-Kits-Manager/commit/9b552bc), [`4593542`](https://github.com/bellomo/FL-Kits-Manager/commit/4593542) |
-| M8 | Kits from photos found and reviewed by Claude | |
-| M9 | Release 0.1.0: tag `v0.1.0`, exe zip `FLKitsManager_v0.1.0.zip` on the GitHub releases page | |
+| M8 | Checks with Claude: a kit or a team's kits made from photos checked and corrected with Sonnet or Opus, progress window with Cancel | ✅ |
+| M9 | Release 0.0.1: tag `v0.0.1`, exe zip `FLKitsManager_v0.0.1.zip` on the GitHub releases page | |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -304,6 +321,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude.py` | Claude Code (the claude CLI): where it is looked for, its version |
 | `flkm/claude_run.py` | A Claude run (`claude -p`, stream-json): answer, tokens, usage limits; the run log and estimates |
 | `flkm/claude_dialog.py` | The window before every Claude run: model, estimate, usage, limits, Run |
+| `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
+| `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
 | `flkm/render.py` | Kit pictures from a texture: unrolled, and folded (front and back as in the game) |
 | `flkm/settings.py` | Settings (`%APPDATA%\FLKitsManager\settings.json`): game folder, kit view, text size, Claude Code chosen |
 | `flkm/__main__.py` | `python -m flkm` and the PyInstaller entry point |
@@ -330,7 +349,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/maker.py` | Makers' logos cut from photos, kept in `%APPDATA%\FLKitsManager\makers` and recognised by shape |
 | `flkm/photokit/team.py` | A team from its photos: crest from the game, maker from the cache, textures staged for Deploy |
 | `tests/` | One test file per module, `test_rule_*.py` for repository rules |
-| `tests/fake_claude.py` | A fake Claude Code for the tests: it answers what the real one answers |
+| `tests/fake_claude.py` | A fake Claude Code for the tests: it answers what the real one answers (and can wait to be cancelled) |
 | `scripts/build.ps1` | Builds the one-folder exe and smoke-tests it (local hook and release) |
 | `scripts/hooks/post-commit` | Local build after every commit |
 | `.github/workflows/build.yml` | Tests on every push, exe and release on tags |
@@ -344,8 +363,8 @@ release, on the commit we choose: set the version (`flkm/__init__.py`, `pyprojec
 that commit and push the tag; the workflow publishes `FLKitsManager_vX.Y.Z.zip` as a release:
 
 ```powershell
-git tag v0.1.0 <commit>
-git push origin v0.1.0
+git tag v0.0.1 <commit>
+git push origin v0.0.1
 ```
 
 Locally the exe is rebuilt after every commit, so each commit can be tried at once: the post-commit hook in

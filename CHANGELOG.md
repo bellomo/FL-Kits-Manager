@@ -2,7 +2,7 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
-## 0.1.0
+## 0.0.1
 
 - Project skeleton: empty main window, `--smoke-test`, tests with 100% line and branch coverage, ruff, Windows exe
   built by GitHub Actions for tagged releases (PyInstaller, one folder); pushes run the tests only.
@@ -88,3 +88,13 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Crests the game has only as a dark and a white version (32 clubs) are found and shown, and a new crest replaces
   them too; files in a CPK are found whatever the case of their name (Cádiz's crest).
 - No small window flashes any more when the team changes.
+- Checks with Claude (M8): Check with Claude… on a kit made from photos, and Check kits with Claude… on the team page
+  (all its kits made from photos), with Sonnet or Opus: Claude compares the kits with their photos and corrects
+  team.json (colours, crest and maker's logo place and size, logos found by mistake), the kits are made again, then a
+  second check. Progress window: checks finished, the step running, what Claude is doing, a row per check (click a
+  done one to see the team), Skip, Cancel, Resume after a usage limit; the status bar shows it too. (Claude finding
+  the photos on the web was tried and dropped: the photos found were of players or other clubs, and the search cost
+  up to 800k tokens a team.)
+- Claude runs have no time limit and no spending cap any more: Cancel stops them (it ends Claude Code's process), and
+  the app says what Claude is doing while it works.
+- The kit map knows the teams whose kits Mod Studio drew itself (its "made" lines in map.txt).

@@ -5,12 +5,14 @@ shape Claude Code 2.1.330 prints."""
 import datetime
 import json
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from flkm import claude_run
-from fake_claude import LIMITS_EVENT, RESET_5H, RESET_7D, FakeClaude, lines, result_event
+from fake_claude import LIMITS_EVENT, RESET_5H, RESET_7D, FakeClaude, lines, raw_popen, result_event
 from flkm.claude_run import Limits, Task, Window
 
 ACCOUNT, RUN_TASK = claude_run.account, claude_run.run_task  # the real ones: conftest's no_claude replaces them
@@ -29,7 +31,8 @@ class FakeRun:
         return subprocess.CompletedProcess(args, self.code, self.stdout, self.stderr)
 
 
-TASK = Task("check", "Check the usage limits", "Reply with the single word ok.", "haiku", (), 5000, 0.05, 60)
+TASK = Task("check", "Check the usage limits", "Reply with the single word ok.", "haiku", (), 5000)
+WEB = Task("logo", "Find a logo", "find it", "sonnet", ("WebSearch", "WebFetch"), 40000)
 
 
 # --- account ---------------------------------------------------------------------------------------------------------
@@ -61,8 +64,8 @@ def test_account_text():
 
 
 def test_run_a_task(tmp_path):
-    run = FakeRun(lines({"type": "system", "subtype": "init"}, LIMITS_EVENT, result_event("ok")))
-    done = RUN_TASK(Path("c.exe"), TASK, tmp_path, run=run, now=lambda: T0)
+    popen = raw_popen(lines({"type": "system", "subtype": "init"}, LIMITS_EVENT, result_event("ok")))
+    done = RUN_TASK(Path("c.exe"), TASK, tmp_path, popen=popen, now=lambda: T0)
     assert done.text == "ok" and done.model == "claude-haiku-5-5" and done.tokens == 4696
     assert done.cost_usd == 0.00082 and done.when == T0
     assert done.limits == Limits(
@@ -70,42 +73,39 @@ def test_run_a_task(tmp_path):
         Window(0.25, datetime.datetime.fromtimestamp(RESET_7D, datetime.timezone.utc), "allowed"),
         T0,
     )
-    args, kw = run.calls[0]
-    assert args[:2] == ["c.exe", "-p"] and kw["input"] == TASK.prompt and kw["cwd"] == tmp_path
-    for pair in (
-        ["--model", "haiku"],
-        ["--output-format", "stream-json"],
-        ["--tools", ""],
-        ["--max-budget-usd", "0.05"],
-    ):
+    args, kw = popen.calls[0]
+    assert args[:2] == ["c.exe", "-p"] and kw["cwd"] == tmp_path and popen.processes[0].prompt == TASK.prompt
+    assert kw["stdin"] == kw["stdout"] == subprocess.PIPE and kw["stderr"] == subprocess.STDOUT
+    for pair in (["--model", "haiku"], ["--output-format", "stream-json"], ["--tools", ""]):
         i = args.index(pair[0])
         assert args[i : i + 2] == pair
-    assert "--verbose" in args and "--no-session-persistence" in args and kw["timeout"] == 60
+    assert "--verbose" in args and "--no-session-persistence" in args
     assert "--allowedTools" not in args  # no tools, nothing to allow
+    assert "--max-budget-usd" not in args and "timeout" not in kw  # no spending cap, no time limit: Cancel stops it
 
 
 def test_run_with_tools_and_another_model(tmp_path):
-    task = Task("logo", "Find a logo", "find it", "sonnet", ("WebSearch", "WebFetch"), 40000, 0.5, 300)
-    run = FakeRun(lines(result_event("found")))
-    done = RUN_TASK("c", task, tmp_path, model="opus", run=run, now=lambda: T0)
-    args = run.calls[0][0]
+    popen = raw_popen(lines(result_event("found")))
+    done = RUN_TASK("c", WEB, tmp_path, model="opus", popen=popen, now=lambda: T0)
+    args = popen.calls[0][0]
     assert args[args.index("--tools") + 1] == "WebSearch,WebFetch" and args[args.index("--model") + 1] == "opus"
     assert args[args.index("--allowedTools") + 1] == "WebSearch,WebFetch"  # -p has no one to ask: allowed beforehand
     assert done.limits is None  # no limits event
 
 
 def test_run_errors(tmp_path):
-    def fails(run):
+    def fails(popen):
         with pytest.raises(claude_run.ClaudeError) as e:
-            RUN_TASK("c", TASK, tmp_path, run=run, now=lambda: T0)
+            RUN_TASK("c", TASK, tmp_path, popen=popen, now=lambda: T0)
         return str(e.value)
 
-    assert fails(FakeRun(fail=subprocess.TimeoutExpired("c", 60))) == "Claude did not finish within 1 minute."
-    assert fails(FakeRun(fail=OSError("gone"))) == "Claude Code could not be started: gone"
-    assert fails(FakeRun("", code=1, stderr="boom\nlast line")) == "Claude Code stopped: last line"
-    assert fails(FakeRun("", code=1)) == "Claude Code stopped without saying why."
-    assert fails(FakeRun(lines(result_event("Budget exceeded", error=True)))) == "Claude stopped: Budget exceeded"
-    assert fails(FakeRun("garbage\n" + lines(LIMITS_EVENT))) == "Claude Code stopped without saying why."
+    assert fails(raw_popen(fail=OSError("gone"))) == "Claude Code could not be started: gone"
+    assert fails(raw_popen("boom\nlast line\n", code=1)) == "Claude Code stopped: last line"
+    assert fails(raw_popen("", code=1)) == "Claude Code stopped without saying why."
+    assert fails(raw_popen(lines(result_event("Budget exceeded", error=True)))) == "Claude stopped: Budget exceeded"
+    assert fails(raw_popen("garbage\n" + lines(LIMITS_EVENT))) == "Claude Code stopped: garbage"
+    # it stopped before reading the prompt: what it printed says why
+    assert fails(raw_popen("error: bad option\n", code=1, dead_stdin=True)) == "Claude Code stopped: error: bad option"
 
 
 def test_a_limit_reached_says_when_it_resets(tmp_path):
@@ -115,16 +115,111 @@ def test_a_limit_reached_says_when_it_resets(tmp_path):
         "resetsAt": RESET_5H,
         "status": "rejected",
     }
-    run = FakeRun(lines(reached, result_event("limit", error=True)), code=1)
+    popen = raw_popen(lines(reached, result_event("limit", error=True)), code=1)
     with pytest.raises(claude_run.ClaudeError) as e:
-        RUN_TASK("c", TASK, tmp_path, run=run, now=lambda: T0)
+        RUN_TASK("c", TASK, tmp_path, popen=popen, now=lambda: T0)
     reset = datetime.datetime.fromtimestamp(RESET_5H).strftime("%d/%m %H:%M")
     assert str(e.value) == f"Your Claude usage limit (5 hours) is reached: it resets on {reset}."
     assert e.value.limits.five_hour.status == "rejected"
+    assert claude_run.limit_reached(e.value.limits)
+    assert not claude_run.limit_reached(None) and not claude_run.limit_reached(Limits(None, None, T0))
 
 
-def test_time_text():
-    assert claude_run.minutes_text(60) == "1 minute" and claude_run.minutes_text(300) == "5 minutes"
+# --- what Claude is doing, and Cancel --------------------------------------------------------------------------------
+
+
+def tool(name, given):
+    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": given}]}}
+
+
+def test_what_claude_is_doing():
+    assert claude_run.activity({"type": "system", "subtype": "init"}) == "Claude started"
+    said = claude_run.activity(tool("WebSearch", {"query": "Bologna  home\nkit"}))
+    assert said == "Searching the web: Bologna home kit"
+    long = "x" * 200
+    assert claude_run.activity(tool("WebSearch", {"query": long})) == "Searching the web: " + "x" * 89 + "…"
+    assert claude_run.activity(tool("WebFetch", {"url": "https://store.bfc.it/a?b"})) == "Reading store.bfc.it"
+    assert claude_run.activity(tool("WebFetch", {})) == "Reading a page"
+    assert claude_run.activity(tool("Read", {"file_path": "C:/w/c03.jpg"})) == "Looking at c03.jpg"
+    assert claude_run.activity(tool("Read", {})) == "Looking at a file"
+    assert claude_run.activity(tool("Glob", {"pattern": "*"})) == "Using Glob"
+    text = {"type": "assistant", "message": {"content": [{"type": "text", "text": "hi"}, "odd"]}}
+    assert claude_run.activity(text) is None
+    assert claude_run.activity({"type": "assistant"}) is None
+    assert claude_run.activity({"type": "result"}) is None
+
+
+def test_a_run_says_what_claude_does(tmp_path):
+    said = []
+    fake = FakeClaude(answer="found it")
+    RUN_TASK("c", WEB, tmp_path, popen=fake.popen, now=lambda: T0, on_event=said.append)
+    assert said == [
+        "Claude started",
+        "Searching the web: Bologna FC home kit 2026-27 official store",
+        "Reading store.example.com",
+    ]
+
+
+def test_cancel_stops_a_run(tmp_path):
+    fake = FakeClaude(answer="found it", hold=True)
+    cancel = claude_run.Cancel()
+    said = []
+
+    def on_event(text):
+        said.append(text)
+        if text.startswith("Searching"):
+            cancel.cancel()  # the user presses Cancel while Claude searches
+
+    with pytest.raises(claude_run.Cancelled) as e:
+        RUN_TASK("c", WEB, tmp_path, popen=fake.popen, now=lambda: T0, on_event=on_event, cancel=cancel)
+    assert str(e.value) == "Cancelled." and fake.processes[0].killed and said[-1].startswith("Searching")
+
+
+def test_cancel_from_another_thread(tmp_path):
+    fake = FakeClaude(hold=True)
+    cancel = claude_run.Cancel()
+    out = []
+    worker = threading.Thread(
+        target=lambda: out.append(
+            pytest.raises(claude_run.Cancelled, RUN_TASK, "c", WEB, tmp_path, popen=fake.popen, cancel=cancel)
+        )
+    )
+    worker.start()
+    for _ in range(500):
+        if fake.processes and fake.processes[0].held.is_set():
+            break
+        time.sleep(0.01)
+    cancel.cancel()  # the window's thread
+    worker.join(5)
+    assert out and fake.processes[0].killed
+
+
+def test_cancelled_before_the_start_or_before_attaching(tmp_path):
+    cancel = claude_run.Cancel()
+    cancel.cancel()
+    popen = raw_popen(lines(result_event("ok")))
+    with pytest.raises(claude_run.Cancelled):
+        RUN_TASK("c", TASK, tmp_path, popen=popen, cancel=cancel)
+    assert popen.calls == []  # not even started
+    late = claude_run.Cancel()
+    process = raw_popen()([])
+    late.cancelled = True
+    late.attach(process)  # cancelled while it was starting: ended as soon as it is known
+    assert process.killed
+
+
+def test_cancel_when_the_process_already_ended():
+    class Gone:
+        def kill(self):
+            raise ProcessLookupError("already ended")
+
+    cancel = claude_run.Cancel()
+    cancel.attach(Gone())
+    cancel.cancel()
+    assert cancel.cancelled
+    with pytest.raises(claude_run.Cancelled):
+        cancel.check()
+    claude_run.Cancel().check()  # not cancelled: nothing happens
 
 
 # --- the log of runs -------------------------------------------------------------------------------------------------
@@ -185,16 +280,15 @@ def test_now_is_utc():
 def test_events_that_are_not_objects_and_a_window_missing(tmp_path):
     only_week = json.loads(json.dumps(LIMITS_EVENT))
     del only_week["rate_limit_info"]["unifiedWindows"]["five_hour"]
-    run = FakeRun("[1, 2]\n" + lines(only_week, result_event("ok")))
-    done = RUN_TASK("c", TASK, tmp_path, run=run, now=lambda: T0)
+    popen = raw_popen("[1, 2]\n" + lines(only_week, result_event("ok")))
+    done = RUN_TASK("c", TASK, tmp_path, popen=popen, now=lambda: T0)
     assert done.limits.five_hour is None and done.limits.seven_day.utilization == 0.25
 
 
 def test_a_run_on_the_fake_claude_code(tmp_path):
     """the whole stream the fake Claude Code prints, with its tool calls, read as the real one"""
     fake = FakeClaude(answer="found it")
-    task = Task("logo", "Find a logo", "find it", "sonnet", ("WebSearch", "WebFetch"), 40000, 0.5, 300)
-    done = RUN_TASK("c", task, tmp_path, run=fake, now=lambda: T0)
+    done = RUN_TASK("c", WEB, tmp_path, popen=fake.popen, now=lambda: T0)
     assert done.text == "found it" and done.model == "claude-sonnet-5-5" and done.tokens == 4696 + 18000 + 800
     assert done.limits.five_hour.utilization == 0.24 and fake.runs[0]["tools"] == ["WebSearch", "WebFetch"]
     assert fake.runs[0]["allowed"] == ["WebSearch", "WebFetch"]
@@ -205,9 +299,8 @@ def test_a_run_on_the_fake_claude_code(tmp_path):
 
 def test_tools_denied_stop_the_run(tmp_path):
     """when Claude Code denies the task's tools (the user's own settings), the run says so instead of answering"""
-    task = Task("logo", "Find a logo", "find it", "sonnet", ("WebSearch", "WebFetch"), 40000, 0.5, 300)
     with pytest.raises(claude_run.ClaudeError) as e:
-        RUN_TASK("c", task, tmp_path, run=FakeClaude(deny=("WebFetch",)), now=lambda: T0)
+        RUN_TASK("c", WEB, tmp_path, popen=FakeClaude(deny=("WebFetch",)).popen, now=lambda: T0)
     assert str(e.value) == (
         "Claude Code did not let Claude use WebFetch (permission denied), so the task could not be done. "
         "Check the permissions in your Claude Code settings."

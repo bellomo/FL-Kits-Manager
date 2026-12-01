@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from flkm.catalog import Catalog
 
 OPEN_UP = 50  # a search that finds at most this many teams shows them all opened up
-_NONE = ("Other", "Unknown country", "No league")  # names for a missing federation, country, league
+NONE_NAMES = ("Other", "Unknown country", "No league")  # names for a missing federation, country, league
 _TEAM_ID = Qt.UserRole
 
 
@@ -62,7 +62,7 @@ class TeamTree(QWidget):
             self.tree.expandAll()
 
     def _group(self, parent: QTreeWidgetItem | None, name: str | None, level: int, count: int) -> QTreeWidgetItem:
-        item = QTreeWidgetItem([f"{name or _NONE[level]} ({count})"])
+        item = QTreeWidgetItem([f"{name or NONE_NAMES[level]} ({count})"])
         if parent is None:
             self.tree.addTopLevelItem(item)
         else:
