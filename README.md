@@ -278,8 +278,8 @@ again).
 | M5 | Logos: view and replace crests and competition logos | ✅ [`942d72e`](https://github.com/bellomo/FL-Kits-Manager/commit/942d72e) |
 | M6 | Kits from photos loaded by the user (end-to-end script) | ✅ [`bbadf03`](https://github.com/bellomo/FL-Kits-Manager/commit/bbadf03), [`48e61f6`](https://github.com/bellomo/FL-Kits-Manager/commit/48e61f6), [`fce889d`](https://github.com/bellomo/FL-Kits-Manager/commit/fce889d) |
 | M7 | Claude: detection, account and plan, a window before every run (usage estimate, limits and warning), run log | ✅ [`5b506c7`](https://github.com/bellomo/FL-Kits-Manager/commit/5b506c7), [`9b552bc`](https://github.com/bellomo/FL-Kits-Manager/commit/9b552bc), [`4593542`](https://github.com/bellomo/FL-Kits-Manager/commit/4593542) |
-| M8 | Checks with Claude: a kit or a team's kits made from photos checked and corrected with Sonnet or Opus, progress window with Cancel | ✅ |
-| M9 | Release 0.0.1: tag `v0.0.1`, exe zip `FLKitsManager_v0.0.1.zip` on the GitHub releases page | |
+| M8 | Checks with Claude: a kit or a team's kits made from photos checked and corrected with Sonnet or Opus, progress window with Cancel | ✅ [`b0300fb`](https://github.com/bellomo/FL-Kits-Manager/commit/b0300fb) |
+| M9 | Release 0.0.1: tag `v0.0.1`, exe zip `FLKitsManager_v0.0.1.zip` on the GitHub releases page | ✅ [`v0.0.1`](https://github.com/bellomo/FL-Kits-Manager/releases/tag/v0.0.1) |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
