@@ -8,3 +8,5 @@ __pycache__/
 build/
 dist/
 *.spec
+# u2net.onnx (168 MB): fetched by the build, never in the repo
+flkm/photokit/models/

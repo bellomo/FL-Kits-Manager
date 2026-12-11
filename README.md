@@ -292,6 +292,15 @@ again).
 | M7 | Claude: detection, account and plan, a window before every run (usage estimate, limits and warning), run log | ✅ [`5b506c7`](https://github.com/bellomo/FL-Kits-Manager/commit/5b506c7), [`9b552bc`](https://github.com/bellomo/FL-Kits-Manager/commit/9b552bc), [`4593542`](https://github.com/bellomo/FL-Kits-Manager/commit/4593542) |
 | M8 | Checks with Claude: a kit or a team's kits made from photos checked and corrected with Sonnet or Opus, progress window with Cancel | ✅ [`b0300fb`](https://github.com/bellomo/FL-Kits-Manager/commit/b0300fb) |
 | M9 | Release 0.0.1: tag `v0.0.1`, exe zip `FLKitsManager_v0.0.1.zip` on the GitHub releases page | ✅ [`v0.0.1`](https://github.com/bellomo/FL-Kits-Manager/releases/tag/v0.0.1) |
+| M10 | `kits` command: kits from photos in a terminal, without the window (`--preview` pictures) | ✅ [`ca1343d`](https://github.com/bellomo/FL-Kits-Manager/commit/ca1343d) |
+| M11 | Mannequin: the game's own 3D kit models (FMDL, read from the CPKs) wear the kits, front, side and back; views Mannequin and Texture | ✅ [`e8ae70e`](https://github.com/bellomo/FL-Kits-Manager/commit/e8ae70e) |
+| M12 | Pixel mapping, cutout: the garment cut out of each photo with U2-Net (onnxruntime), GrabCut without the model | 🔨 |
+| M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ⏳ |
+| M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves and back without a photo, number colour | ⏳ |
+| M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour, socks the lighter) | ⏳ |
+| M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`) | ⏳ |
+| M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ⏳ |
+| M18 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -353,6 +362,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/game/ftex_write.py` | FTEX textures written from blocks, images (DXT5 with mips) and DDS files; kit textures |
 | `flkm/game/kits.py` | Which kits a team wears (kitserver folder or game files) |
 | `flkm/game/logos.py` | Team crests and competition logos: their game files, the one the game uses, new ones from a picture |
+| `flkm/photokit/cutout.py` | Pixel mapping: the garment cut out of a photo (U2-Net with onnxruntime, GrabCut without the model), white balance |
 | `flkm/photokit/photo.py` | Kits from photos: what a photo shows (from its file name), where the garment is on it |
 | `flkm/photokit/colour.py` | Hex colours, colours measured on a photo (body, sleeves, collar), contrast |
 | `flkm/photokit/logo.py` | Logos on a shirt photo (maker, crest, sponsors): found, cut out with their colours, measured |
