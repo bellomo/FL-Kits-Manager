@@ -41,8 +41,8 @@
 
 A Windows app to manage the kits and logos installed in **SP Football Life 2027**:
 
-- **Browse** the teams by federation, country and league, and see each team's kits folded (as in the game) or
-  unrolled (the texture).
+- **Browse** the teams by federation, country and league, and see each team's kits worn by the game's own 3D
+  models (front, side and back) or as their texture.
 - **Replace** one kit, crest or competition logo with a file of your choice, or many at once from a folder or a zip
   (kits and logos matched to teams and competitions by id or by name).
 - **Generate** kits from photos: the photos you load go through an end-to-end script (no AI needed); with Claude Code,
@@ -101,8 +101,9 @@ No Python is needed: the exe contains everything.
 their country, as *National team*); type a name or an id to search. A team's page shows:
 
 - its crest, with the file it comes from, and its id, league, country and federation;
-- every kit it wears (Home, Away, Third, goalkeepers...), **Folded** as the game shows it (front and back) or
-  **Unrolled** (the whole texture);
+- every kit it wears (Home, Away, Third, goalkeepers...), on the **Mannequin** (the game's own 3D models of shirt,
+  shorts and socks wearing the kit, from the front, the side and the back; the models are read from the game when it
+  is opened) or as its **Texture** (the whole square picture the game uses);
 - where the files are: *Crest in* and *Kits in* give the folder once, each with **Open folder**; under each kit
   is only its file name (`<cpk> › <file>` for one inside a game archive).
 
@@ -162,7 +163,7 @@ Photos come in every way:
   remove it.
 
 **Make kits** reads the colours, logos and stripes on the photos (about a minute) and shows each new kit next to the
-one the team wears now, **Folded** or **Unrolled** (the same choice as on the team page). **View photos** goes back to
+one the team wears now, on the **Mannequin** or as **Texture** (the same choice as on the team page). **View photos** goes back to
 the photos and **View kits** comes back to the kits made last, without making them again; the kits made last time
 are there to view when the dialog opens again. The crest comes from the game (or the new crest waiting for Deploy); the kit maker's logo is
 cut from the photos and kept in `%APPDATA%\FLKitsManager\makers`, so the next teams of the same maker get it even
@@ -176,8 +177,8 @@ are not touched. The makers' logos stay in their cache for the next teams.
 
 **From a terminal**, without the window (to try the kit making on many teams, or in a script): the `kits` command
 makes a team's kits from a folder of photos into another folder. It only reads the game and writes only into `--out`
-(the textures `<kit>.png`, `report.txt` with what it printed and, with `--preview`, `preview_<kit>.png`: the photos
-and the texture side by side); nothing is staged or deployed. `--photos` can be a folder of photos named like
+(the textures `<kit>.png`, `report.txt` with what it printed and, with `--preview`, `preview_<kit>.png`: the photos,
+the kit on the mannequin and the texture side by side); nothing is staged or deployed. `--photos` can be a folder of photos named like
 `home_1.png`, `back_home_1.png`, `home_shorts_1.png`, or the team's work folder above. `--kits home,away` makes only
 those kits; the exit code is 1 on an error (the last line says which).
 
@@ -320,7 +321,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id |
-| `flkm/team_page.py` | Team page: crest, details and kits, folded or unrolled, Replace…, Kits from photos… and kits waiting for Deploy |
+| `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin or as texture, Replace…, Kits from photos… and kits waiting for Deploy |
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |
 | `flkm/competition_page.py` | Competition page: the three variants of its logo on light and dark, Replace logo… |
 | `flkm/photo_kit_dialog.py` | Kits from photos dialog: photos added, dropped or pasted in boxes, kits made in the background, current and new |
@@ -335,7 +336,9 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude_dialog.py` | The window before every Claude run: model, estimate, usage, limits, Run |
 | `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
-| `flkm/render.py` | Kit pictures from a texture: unrolled, and folded (front and back as in the game) |
+| `flkm/render.py` | Kit pictures from a texture in the two views: mannequin and texture |
+| `flkm/mannequin.py` | The mannequin: the game's kit models wearing a kit, front, side and back |
+| `flkm/game/fmdl.py` | The game's 3D models (FMDL): positions, texture coordinates, normals and triangles of each mesh |
 | `flkm/settings.py` | Settings (`%APPDATA%\FLKitsManager\settings.json`): game folder, kit view, text size, Claude Code chosen |
 | `flkm/__main__.py` | `python -m flkm` and the PyInstaller entry point |
 | `flkm/catalog.py` | Team catalog of the installed game: teams by federation, country and league, search, kits of a team |

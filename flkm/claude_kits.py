@@ -61,7 +61,8 @@ CHECK_PROMPT = """You check kit textures that an app made from product photos of
 this folder:
 - ref/: the product photos (home_1.png is the home shirt, back_home_1.png its back, home_shorts_1.png,
   home_socks_1.png; the same for away, third, gk);
-- check/<kit>_folded.png: the kit made, shown folded (front and back), and check/<kit>_unrolled.png: its texture;
+- check/<kit>_mannequin.png: the kit made, worn by the game's model (front, side and back), and
+  check/<kit>_texture.png: its texture;
 - team.json: what the kits are made from.
 
 Compare each kit made with its photos: the colours of the body, sleeves, collar, cuffs, shorts and socks; the colour of
@@ -178,14 +179,14 @@ def apply_changes(kit: dict, changes: dict) -> tuple[list[str], list[str]]:
 
 
 def previews(work: Path, kits) -> None:
-    """the kits made, as the check shows them to Claude: check/<kit>_folded.png and check/<kit>_unrolled.png"""
+    """the kits made, as the check shows them to Claude: check/<kit>_mannequin.png and check/<kit>_texture.png"""
     folder = Path(work) / "check"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     for k in kits:
         texture = Image.open(Path(work) / f"{k}.png")
-        render.folded(texture).save(folder / f"{k}_folded.png")
-        render.unrolled(texture, 1024).save(folder / f"{k}_unrolled.png")
+        render.picture(texture, "mannequin", 600).save(folder / f"{k}_mannequin.png")
+        render.texture(texture, 1024).save(folder / f"{k}_texture.png")
 
 
 def _read_team(work: Path) -> dict:

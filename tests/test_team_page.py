@@ -1,6 +1,6 @@
 """The team page: name and details of the team, the folder of its kits (once, with Open folder), then one card per kit
-(slot name, picture, file name in that folder), folded or unrolled; a kit that cannot be read says so instead of a
-picture."""
+(slot name, picture, file name in that folder), worn by the mannequin or as its texture; a kit that cannot be read
+says so instead of a picture."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,10 +9,11 @@ from PIL import Image
 from PySide6.QtGui import QDesktopServices, QFont
 
 from conftest import buttons_without_tooltip
-from flkm import render
+from flkm import mannequin
 from flkm.catalog import Team
 from flkm.game.ftex import FtexError
 from flkm.team_page import CREST_SIZE, TITLE_EXTRA, TeamPage, slot_name
+from test_mannequin import meshes
 
 BOLOGNA = Team(186, "Bologna FC", "BOL", "Italy D1", "Italy", "UEFA")
 
@@ -39,7 +40,7 @@ class FakeKit:
         return Image.new("RGB", (size, size), (200, 0, 0))
 
 
-def make_page(qtbot, view="folded"):
+def make_page(qtbot, view="mannequin"):
     p = TeamPage(view=view)
     qtbot.addWidget(p)
     return p
@@ -70,7 +71,13 @@ def test_missing_details_are_left_out(qtbot):
     assert p.details.text() == "id 900 · TIT"
 
 
-def test_one_card_per_kit_folded(qtbot):
+def worn(monkeypatch):
+    """the mannequin of a game: its models wear the kits"""
+    monkeypatch.setattr(mannequin, "_current", (None, mannequin.Mannequin(meshes(), size=120)))
+
+
+def test_one_card_per_kit_worn_by_the_mannequin(qtbot, monkeypatch):
+    worn(monkeypatch)
     p = make_page(qtbot)
     kits = [FakeKit("p1"), FakeKit("p2")]
     p.show_team(BOLOGNA, kits)
@@ -80,7 +87,7 @@ def test_one_card_per_kit_folded(qtbot):
         ("Away", "p2\\u186p2.ftex"),
     ]
     pix = p.cards[0].picture.pixmap()
-    assert (pix.width(), pix.height()) == (render.VIEW_W, render.VIEW_H // 2)  # front and back, half size
+    assert pix.height() == 320 and pix.width() > 320  # front, side and back
     assert kits[0].asked == 1024
 
 
@@ -124,24 +131,32 @@ def test_no_folder_row_without_kits_of_the_game(qtbot):
     assert not p.folder_row.isVisibleTo(p) and p.cards[0].source.text() == "New kit from a pack"
 
 
-def test_unrolled_view(qtbot):
-    p = make_page(qtbot, view="unrolled")
+def test_mannequin_view_without_the_models_of_the_game_shows_the_texture(qtbot):
+    p = make_page(qtbot)
+    p.show_team(BOLOGNA, [FakeKit("p1")])
+    pix = p.cards[0].picture.pixmap()
+    assert (pix.width(), pix.height()) == (320, 320)
+
+
+def test_texture_view(qtbot):
+    p = make_page(qtbot, view="texture")
     kit = FakeKit("p1")
     p.show_team(BOLOGNA, [kit])
     pix = p.cards[0].picture.pixmap()
     assert (pix.width(), pix.height()) == (320, 320) and kit.asked == 512
-    assert p.unrolled_button.isChecked() and not p.folded_button.isChecked()
+    assert p.texture_button.isChecked() and not p.mannequin_button.isChecked()
 
 
-def test_switching_view_redraws_and_tells_the_window(qtbot):
+def test_switching_view_redraws_and_tells_the_window(qtbot, monkeypatch):
+    worn(monkeypatch)
     p = make_page(qtbot)
     p.show_team(BOLOGNA, [FakeKit("p1")])
     with qtbot.waitSignal(p.view_changed) as sig:
-        p.unrolled_button.click()
-    assert sig.args == ["unrolled"] and p.view == "unrolled"
+        p.texture_button.click()
+    assert sig.args == ["texture"] and p.view == "texture"
     assert p.cards[0].picture.pixmap().width() == 320
-    p.folded_button.click()
-    assert p.cards[0].picture.pixmap().width() == render.VIEW_W
+    p.mannequin_button.click()
+    assert p.cards[0].picture.pixmap().width() > 320
 
 
 def test_a_kit_that_cannot_be_read_says_so(qtbot):

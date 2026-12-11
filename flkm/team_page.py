@@ -1,4 +1,4 @@
-"""The team page: the team's crest, name and details, and its kits folded or unrolled."""
+"""The team page: the team's crest, name and details, and its kits worn by the mannequin or as their texture."""
 
 import os
 from pathlib import Path
@@ -23,9 +23,9 @@ from flkm import render
 from flkm.catalog import Team
 from flkm.game.kits import slot_name
 
-UNROLLED = 320  # size of an unrolled kit on the page
+KIT_HEIGHT = 320  # height of a kit's picture on the page
 TITLE_EXTRA = 6  # the team name is this many points larger than the text
-COLUMNS = {"folded": 2, "unrolled": 3}
+COLUMNS = {"mannequin": 2, "texture": 3}
 PENDING_COLOUR = "#d9822b"  # kits waiting for Deploy
 CREST_SIZE = 96  # the crest next to the team name
 CREST_VARIANTS = {  # background the version is made for, what the tooltip says
@@ -89,10 +89,7 @@ def open_folder(folder: Path) -> None:
 
 
 def kit_picture(kit, view: str) -> Image.Image:
-    if view == "folded":
-        out = render.folded(kit.picture(1024))
-        return out.resize((out.width // 2, out.height // 2), Image.LANCZOS)
-    return render.unrolled(kit.picture(512), UNROLLED)
+    return render.picture(kit.picture(1024 if view == "mannequin" else 512), view, KIT_HEIGHT)
 
 
 class KitCard(QWidget):
@@ -175,7 +172,7 @@ class TeamPage(QWidget):
     check_requested = Signal(str, str)  # slot, model: Check with Claude… of a kit made from photos
     team_check_requested = Signal(str)  # model: Check kits with Claude… (all the team's kits made from photos)
 
-    def __init__(self, view: str = "folded", parent: QWidget | None = None):
+    def __init__(self, view: str = "mannequin", parent: QWidget | None = None):
         super().__init__(parent)
         self.view = view
         self.cards: list[KitCard] = []
@@ -183,16 +180,16 @@ class TeamPage(QWidget):
         self._title_font()
         self.details = QLabel()
         self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.folded_button = QPushButton("Folded", checkable=True)
-        self.unrolled_button = QPushButton("Unrolled", checkable=True)
-        self.folded_button.setToolTip("Show each kit folded, front and back, as in the game")
-        self.unrolled_button.setToolTip("Show each kit's texture as it is, unrolled")
+        self.mannequin_button = QPushButton("Mannequin", checkable=True)
+        self.texture_button = QPushButton("Texture", checkable=True)
+        self.mannequin_button.setToolTip("Show each kit worn by the game's own model: front, side and back")
+        self.texture_button.setToolTip("Show each kit's texture as it is (the square picture the game uses)")
         group = QButtonGroup(self)
-        for b in (self.folded_button, self.unrolled_button):
+        for b in (self.mannequin_button, self.texture_button):
             group.addButton(b)
-        (self.folded_button if view == "folded" else self.unrolled_button).setChecked(True)
-        self.folded_button.clicked.connect(lambda: self.set_view("folded"))
-        self.unrolled_button.clicked.connect(lambda: self.set_view("unrolled"))
+        (self.mannequin_button if view == "mannequin" else self.texture_button).setChecked(True)
+        self.mannequin_button.clicked.connect(lambda: self.set_view("mannequin"))
+        self.texture_button.clicked.connect(lambda: self.set_view("texture"))
         self.folder: Path | None = None
         self.folder_row, self.folder_label, self.open_folder_button = folder_row("Kits", "team's kits")
         self.open_folder_button.clicked.connect(lambda: open_folder(self.folder))
@@ -253,7 +250,7 @@ class TeamPage(QWidget):
         self.team_check_button.setVisible(False)  # only a team with kits made from photos
         top = QHBoxLayout()
         top.addLayout(names, 1)
-        for button in (self.photos_button, self.team_check_button, self.folded_button, self.unrolled_button):
+        for button in (self.photos_button, self.team_check_button, self.mannequin_button, self.texture_button):
             top.addWidget(button)
         rows = QVBoxLayout()  # the crest row below takes the whole width: its buttons end at the right edge
         rows.addLayout(top)

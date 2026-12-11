@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 import flkm
-from flkm import catalog, claude, claude_kits, claude_run, deploy, logo_pack, pack, settings
+from flkm import catalog, claude, claude_kits, claude_run, deploy, logo_pack, mannequin, pack, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_kits_window import Job, KitProgressWindow
 from flkm.competition_page import CompetitionPage
@@ -288,6 +288,7 @@ class MainWindow(QMainWindow):
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.catalog = catalog.load(game_dir)
+            mannequin.use(self.catalog.files)  # the game's models wear the kits (the texture without them)
         finally:
             QGuiApplication.restoreOverrideCursor()
         self.game_dir, self.team_id, self.comp_id = game_dir, None, None

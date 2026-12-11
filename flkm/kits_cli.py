@@ -7,7 +7,8 @@ Claude sessions on real photos).
 The photos are named like the window saves them (home_1.png, back_home_1.png, home_shorts_1.png, home_socks_1.png;
 the short names h1, hs, hso work too); --photos can also be the app's work folder of a team (its photos are in ref).
 The game is only read. Everything is written into --out: the textures (<kit>.png, 2048x2048), the work files of the
-method, report.txt (what is printed) and, with --preview, preview_<kit>.png. Nothing is staged or deployed.
+method, report.txt (what is printed) and, with --preview, preview_<kit>.png (photos, the kit worn by the game's model
+from the front, the side and the back, texture). Nothing is staged or deployed.
 Exit code 0 when the kits are made, 1 on an error (its message is the last line).
 """
 
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from flkm import mannequin, render
 from flkm.game.files import GameFiles
 from flkm.photokit import PhotoKitError
 from flkm.photokit import team as photo_team
@@ -42,7 +44,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--out", required=True, help="folder for the textures, notes and previews")
     p.add_argument("--method", choices=METHODS, default="drawn", help="how the kits are made")
     p.add_argument("--kits", type=_kits, help="only these kits, e.g. home,away (default: all with a photo)")
-    p.add_argument("--preview", action="store_true", help="also write preview_<kit>.png (photos and texture)")
+    p.add_argument("--preview", action="store_true", help="also write preview_<kit>.png (photos, mannequin, texture)")
     p.add_argument("--makers", help="makers' logos cache (default: <out>\\makers)")
     return p.parse_args(argv)
 
@@ -73,9 +75,13 @@ def photos_of(folder, kits: list[str] | None = None) -> tuple[dict, list[str]]:
 
 
 def preview(photos: dict[str, list], texture: Path, target: Path) -> Path:
-    """One picture: the photos of a kit (shirt, back, shorts, socks) and its texture, side by side, PREVIEW high."""
+    """One picture, PREVIEW high: the photos of a kit (shirt, back, shorts, socks), the kit worn by the game's model
+    (front, side, back; left out without the models) and its texture, side by side."""
     pictures = [Image.open(p).convert("RGB") for part in photo_team.PARTS for p in photos.get(part, [])]
-    pictures.append(Image.open(texture).convert("RGB"))
+    with Image.open(texture) as t:
+        if mannequin.current() is not None:
+            pictures.append(render.picture(t, "mannequin", PREVIEW))
+        pictures.append(render.texture(t, PREVIEW))
     for pic in pictures:
         pic.thumbnail((10 * PREVIEW, PREVIEW))
     sheet = Image.new("RGB", (sum(p.width for p in pictures), PREVIEW), "white")
@@ -101,7 +107,8 @@ def make(args: argparse.Namespace, say) -> None:
     makers = Path(args.makers) if args.makers else out / "makers"
     makers.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
-    made = photo_team.make_team(open_game(args.game), args.team, out, makers)
+    game = open_game(args.game)
+    made = photo_team.make_team(game, args.team, out, makers)
     kits = {slot: kit for kit, slot in photo_team.SLOTS.items()}
     for slot, png in made.textures.items():
         say(f"{slot} {kits[slot]}: {png}")
@@ -112,6 +119,8 @@ def make(args: argparse.Namespace, say) -> None:
         say(f"note: {note}")
     say(f"time: {time.perf_counter() - start:.1f} s")
     if args.preview:
+        if mannequin.use(game) is None:
+            say("note: the game's kit models were not found: the previews show no mannequin")
         for slot, png in made.textures.items():
             kit = kits[slot]
             say(f"preview: {preview(photos[kit], png, out / f'preview_{kit}.png')}")

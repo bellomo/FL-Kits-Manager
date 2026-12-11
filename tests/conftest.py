@@ -75,6 +75,14 @@ def _now(work, done, failed):
 
 
 @pytest.fixture(autouse=True)
+def no_mannequin(monkeypatch):
+    """every test starts without the mannequin of a game (mannequin.use keeps the last one)"""
+    from flkm import mannequin
+
+    monkeypatch.setattr(mannequin, "_current", None)
+
+
+@pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     """a temporary app data folder for every test: the user's real settings and staging are never touched"""
     h = tmp_path / "flkm_home"
@@ -209,6 +217,68 @@ def build_ftex(fmt: int, width: int, height: int, mips: list[bytes], chunk: int 
         table = struct.pack("<IIIBBH", stored_at, len(mip), len(blob), index, 0, nchunks) + table
     head = b"FTEX" + struct.pack("<fHHHH", 2.03, fmt, width, height, 1) + bytes([len(mips)])
     return head.ljust(0x40, b"\0") + table + data
+
+
+def build_fmdl(meshes: list[dict]) -> bytes:
+    """A tiny Fox Engine FMDL model, laid out like the game's kit models (section 0: the tables, section 1: the
+    buffers). Each mesh: pos (Nx3), faces (Mx3, vertex indices), and optionally uv (Nx2), uv_type (6 half, 4 float,
+    other values: a type the reader does not know), normals and tangents (Nx3, stored as half4)."""
+    import numpy as np
+
+    positions, extras, indices = b"", b"", b""
+    mesh_rows, fmt_rows, mf_rows, vf_rows = [], [], [], []
+    for k, m in enumerate(meshes):
+        pos = np.asarray(m["pos"], "<f4")
+        n = len(pos)
+        faces = np.asarray(m["faces"], "<u2").reshape(-1)
+        vfs = [(0, 1, 0)]  # usage, type, offset in the vertex: the position in buffer 0
+        columns, extra = [], 0
+        if "uv" in m:
+            uv_type = m.get("uv_type", 6)
+            kind = "<f4" if uv_type == 4 else "<f2"
+            columns.append(np.asarray(m["uv"], kind).view(np.uint8).reshape(n, -1))
+            vfs.append((8, uv_type, extra))
+            extra += columns[-1].shape[1]
+        for key, usage in (("normals", 2), ("tangents", 14)):  # half4, the fourth value 0
+            if m.get(key) is not None:
+                values = np.concatenate([np.asarray(m[key], float), np.zeros((n, 1))], 1).astype("<f2")
+                columns.append(values.view(np.uint8).reshape(n, -1))
+                vfs.append((usage, 6, extra))
+                extra += 8
+        mf_rows.append((0, 1, 12, 0, len(positions)))
+        if columns:
+            mf_rows.append((1, len(vfs) - 1, extra, 0, len(extras)))
+            extras += np.concatenate(columns, 1).tobytes()
+        fmt_rows.append((1 + bool(columns), len(vfs), 0, 0, len(mf_rows) - 1 - bool(columns), len(vf_rows)))
+        vf_rows += vfs
+        mesh_rows.append((0, 0, 0, 0, 0, k, n, 0, len(indices) // 2, len(faces)))
+        positions += pos.tobytes()
+        indices += faces.tobytes()
+    buffers, data = [], b""
+    for blob in (positions, extras, indices):
+        buffers.append((0, len(blob), len(data), 0))
+        data += blob + b"\0" * (-len(blob) % 16)
+    blocks = [
+        (3, 0x30, [struct.pack("<BBHHHHHIII", *r).ljust(0x30, b"\0") for r in mesh_rows]),
+        (9, 8, [struct.pack("<BBBBHH", *r) for r in fmt_rows]),
+        (10, 8, [struct.pack("<BBBBI", *r) for r in mf_rows]),
+        (11, 4, [struct.pack("<BBH", *r) for r in vf_rows]),
+        (14, 0x10, [struct.pack("<IIII", *r) for r in buffers]),
+    ]
+    info_off = 0x40
+    s0_off = info_off + 8 * len(blocks) + 12
+    table, section0 = b"", b""
+    for bid, _, rows in blocks:
+        table += struct.pack("<HHI", bid, len(rows), len(section0))
+        section0 += b"".join(rows)
+    s1_off = s0_off + len(section0)
+    table += struct.pack("<III", 2, 0, len(data))
+    head = bytearray(0x40)
+    head[:4] = b"FMDL"
+    struct.pack_into("<Q", head, 0x08, info_off)
+    struct.pack_into("<II", head, 0x20, len(blocks), 1)
+    struct.pack_into("<IIII", head, 0x28, s0_off, 0, s1_off, 0)
+    return bytes(head) + table + section0 + data
 
 
 def wesys(table: bytes) -> bytes:

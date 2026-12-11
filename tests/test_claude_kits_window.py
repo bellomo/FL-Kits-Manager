@@ -40,7 +40,7 @@ class Work:
     def __call__(self, job, step, activity, cancel):
         self.started.append(job.team.name)
         step(1, "Checking the kits with Claude")
-        activity("Looking at home_folded.png")
+        activity("Looking at home_mannequin.png")
         if job.team.id in self.hold:
             self.waiting.set()
             for _ in range(500):

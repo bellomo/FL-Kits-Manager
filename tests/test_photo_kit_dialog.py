@@ -426,24 +426,24 @@ def test_the_kits_folded_or_unrolled(qtbot, tmp_path):
 
     def now(view):
         asked.append(view)
-        return Image.new("RGB", (400, 600) if view == "folded" else (320, 320), "blue")
+        return Image.new("RGB", (400, 600) if view == "mannequin" else (320, 320), "blue")
 
     d = make(
         qtbot, tmp_path, lambda c, t: made_team(tmp_path), {"p1": now}, {("home", "shirt"): photo(tmp_path, "h.png")}
     )
     d.make_kits()
-    assert d.folded_button.isChecked() and asked == ["folded"]
+    assert d.mannequin_button.isChecked() and asked == ["mannequin"]
     folded = [p.size().toTuple() for p in pictures(d) if not p.isNull()]
-    d.unrolled_button.click()
+    d.texture_button.click()
     unrolled = [p.size().toTuple() for p in pictures(d) if not p.isNull()]
-    assert asked == ["folded", "unrolled"] and unrolled != folded and (300, 300) in unrolled
-    d.folded_button.click()
-    assert asked[-1] == "folded" and d.view == "folded"
+    assert asked == ["mannequin", "texture"] and unrolled != folded and (300, 300) in unrolled
+    d.mannequin_button.click()
+    assert asked[-1] == "mannequin" and d.view == "mannequin"
 
 
 def test_the_kits_start_in_the_view_given(qtbot, tmp_path):
-    d = make(qtbot, tmp_path, view="unrolled")
-    assert d.unrolled_button.isChecked() and not d.folded_button.isChecked()
+    d = make(qtbot, tmp_path, view="texture")
+    assert d.texture_button.isChecked() and not d.mannequin_button.isChecked()
 
 
 def test_a_kit_now_that_cannot_be_read(qtbot, tmp_path):

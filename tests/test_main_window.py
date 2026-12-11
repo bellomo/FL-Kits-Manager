@@ -109,9 +109,9 @@ def test_choosing_a_team_shows_its_page(qtbot, game):
 
 def test_kit_view_is_remembered(qtbot, game):
     w = make_window(qtbot, game_dir=fake_game(game))
-    w.page.unrolled_button.click()
-    assert settings.load().view == "unrolled"
-    assert make_window(qtbot).page.view == "unrolled"
+    w.page.texture_button.click()
+    assert settings.load().view == "texture"
+    assert make_window(qtbot).page.view == "texture"
 
 
 def add_team(game, team):
@@ -1104,9 +1104,9 @@ def test_a_kit_that_cannot_be_read_has_no_picture_in_the_dialog(qtbot, game, pho
     photo_dialogs.accept = False
     w.page.photos_button.click()
     current = photo_dialogs.opened[0].current
-    assert current["p1"]("unrolled").size == (320, 320)  # the kit now, in the view asked
+    assert current["p1"]("texture").size == (320, 320)  # the kit now, in the view asked
     with pytest.raises(ValueError):
-        current["p2"]("folded")  # the dialog says it cannot be read
+        current["p2"]("mannequin")  # the dialog says it cannot be read
 
 
 def test_every_button_has_a_tooltip(qtbot, game):

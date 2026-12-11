@@ -41,7 +41,7 @@ from flkm import render
 from flkm.game.kits import slot_name
 from flkm.photokit.photo import EXTENSIONS
 from flkm.photokit.team import PARTS, SLOTS, photos_in_folder, place_photos, save_pasted
-from flkm.team_page import UNROLLED, to_pixmap
+from flkm.team_page import KIT_HEIGHT, to_pixmap
 
 KIT_NAMES = {kit: slot_name(slot) for kit, slot in SLOTS.items()}
 PART_NAMES = {"shirt": "Shirt (front)", "back": "Shirt (back)", "shorts": "Shorts", "socks": "Socks"}
@@ -212,11 +212,11 @@ class PhotoKitDialog(QDialog):
         tones: dict | None = None,
         run: Callable = run_in_thread,
         parent: QWidget | None = None,
-        view: str = "folded",
+        view: str = "mannequin",
         made=None,
     ):
         """folder: the team's work folder (pasted pictures go there); make(chosen, tones) -> MadeTeam, run in the
-        background by run(work, on_done, on_error); current: slot -> view ("folded" or "unrolled") -> picture of the
+        background by run(work, on_done, on_error); current: slot -> view ("mannequin" or "texture") -> picture of the
         kit the team wears now (raises ValueError or OSError when it cannot be read); view: how the kits
         are shown first; made: the kits made last time (team.made_before), to view without making them again; chosen:
         (kit, part) -> photo to start with; tones: kit -> "front" or "back", the photo that gives its colours."""
@@ -481,20 +481,20 @@ class PhotoKitDialog(QDialog):
         self.view_photos_button.setToolTip(
             "See the photos again, to change them and make the kits again (View kits comes back here)"
         )
-        self.folded_button = QPushButton("Folded", checkable=True)
-        self.folded_button.setToolTip("Show each kit folded, front and back, as in the game")
-        self.unrolled_button = QPushButton("Unrolled", checkable=True)
-        self.unrolled_button.setToolTip("Show each kit's texture as it is, unrolled")
+        self.mannequin_button = QPushButton("Mannequin", checkable=True)
+        self.mannequin_button.setToolTip("Show each kit worn by the game's own model: front, side and back")
+        self.texture_button = QPushButton("Texture", checkable=True)
+        self.texture_button.setToolTip("Show each kit's texture as it is (the square picture the game uses)")
         group = QButtonGroup(page)
-        for b in (self.folded_button, self.unrolled_button):
+        for b in (self.mannequin_button, self.texture_button):
             group.addButton(b)
-        (self.folded_button if self.view == "folded" else self.unrolled_button).setChecked(True)
-        self.folded_button.clicked.connect(lambda: self.set_view("folded"))
-        self.unrolled_button.clicked.connect(lambda: self.set_view("unrolled"))
+        (self.mannequin_button if self.view == "mannequin" else self.texture_button).setChecked(True)
+        self.mannequin_button.clicked.connect(lambda: self.set_view("mannequin"))
+        self.texture_button.clicked.connect(lambda: self.set_view("texture"))
         top = QHBoxLayout()
         top.addWidget(self.result_title, 1)
-        top.addWidget(self.folded_button)
-        top.addWidget(self.unrolled_button)
+        top.addWidget(self.mannequin_button)
+        top.addWidget(self.texture_button)
         self.add_button = QPushButton("Add to changes")
         self.add_button.setToolTip("Add the new kits to the changes (installed by Deploy)")
         self.add_button.setDefault(True)
@@ -527,7 +527,7 @@ class PhotoKitDialog(QDialog):
     def _new(self, png: Path) -> QLabel:
         with Image.open(png) as im:
             rgb = im.convert("RGB")
-        return self._picture(render.folded(rgb) if self.view == "folded" else render.unrolled(rgb, UNROLLED))
+        return self._picture(render.picture(rgb, self.view, KIT_HEIGHT))
 
     def _text(self, text: str) -> QLabel:
         label = QLabel(text, alignment=Qt.AlignCenter)

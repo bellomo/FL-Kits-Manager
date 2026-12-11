@@ -5,14 +5,15 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-VIEWS = ("folded", "unrolled")
+VIEWS = ("mannequin", "texture")
+OLD_VIEWS = {"folded": "mannequin", "unrolled": "texture"}  # the views of 0.0.1
 FONT_SIZES = tuple(range(8, 29))  # text sizes the user can choose, in points
 
 
 @dataclass(frozen=True)
 class Settings:
     game_dir: str | None = None
-    view: str = "folded"  # how kits are shown: folded (as in the game) or unrolled (the texture)
+    view: str = "mannequin"  # how kits are shown: worn by the game's model, or their texture
     font_size: int | None = None  # text size in points; None = the system's
     claude_path: str | None = None  # Claude Code chosen by the user; None = looked for (claude.find)
 
@@ -35,7 +36,8 @@ def load() -> Settings:
         return Settings()
     if not isinstance(data, dict):
         return Settings()
-    game_dir, view, font_size = data.get("game_dir"), data.get("view", "folded"), data.get("font_size")
+    game_dir, view, font_size = data.get("game_dir"), data.get("view", "mannequin"), data.get("font_size")
+    view = OLD_VIEWS.get(view, view)
     if not (game_dir is None or isinstance(game_dir, str)) or view not in VIEWS:
         return Settings()
     if font_size is not None and (isinstance(font_size, bool) or font_size not in FONT_SIZES):

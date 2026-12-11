@@ -6,6 +6,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 - `kits` command (`python -m flkm kits ...`): a team's kits from photos into a folder from a terminal, without the
   window; reads the game only, writes the textures, a report and (with `--preview`) preview pictures.
+- Kits shown on a **Mannequin** made of the game's own 3D models (shirt, sleeves, collar, shorts, socks; read from the
+  game's CPKs, never written), front, side and back, or as their **Texture**; the drawn "Folded" kit and the
+  "Unrolled" name are gone (a saved view of 0.0.1 becomes the new one). The checks with Claude and the `kits` previews
+  use the mannequin too.
 
 ## 0.0.1
 

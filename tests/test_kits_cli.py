@@ -8,6 +8,7 @@ from PIL import Image
 from conftest import shirt_photo
 from flkm import cli, kits_cli
 from flkm.game.files import GameFiles
+from test_mannequin import game_with_models
 
 CREST_COLOUR = (20, 60, 160, 255)
 RED, CREAM, BLUE, BLACK = (200, 30, 40), (240, 230, 210), (30, 60, 160), (10, 10, 10)
@@ -117,10 +118,22 @@ def test_kits_preview_pictures(fake_game, photos, tmp_path):
         ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--preview"]
     )
     assert code == 0
+    assert "note: the game's kit models were not found: the previews show no mannequin" in lines
+    with Image.open(out / "preview_away.png") as p:  # one photo, then the texture
+        assert p.size == (2 * kits_cli.PREVIEW, kits_cli.PREVIEW)
     for kit in ("home", "away"):
-        with Image.open(out / f"preview_{kit}.png") as p:
-            assert p.height == kits_cli.PREVIEW and p.width >= 2 * kits_cli.PREVIEW  # photos, then the texture
         assert f"preview: {out / f'preview_{kit}.png'}" in lines
+
+
+def test_kits_preview_with_the_mannequin(fake_game, photos, tmp_path, make_cpk):
+    game_with_models(fake_game, make_cpk)
+    out = tmp_path / "out"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--preview"]
+    )
+    assert code == 0 and not any("models were not found" in line for line in lines)
+    with Image.open(out / "preview_away.png") as p:  # photo, mannequin (front, side, back), texture
+        assert p.height == kits_cli.PREVIEW and p.width > 3 * kits_cli.PREVIEW
 
 
 def test_kits_only_the_kits_asked_and_a_makers_folder(fake_game, photos, tmp_path):

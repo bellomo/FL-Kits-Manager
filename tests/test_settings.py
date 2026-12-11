@@ -3,6 +3,8 @@ and how kits are shown. A missing or damaged file gives the defaults."""
 
 from pathlib import Path
 
+import pytest
+
 from flkm import settings
 
 
@@ -25,13 +27,21 @@ def test_without_appdata_the_user_profile_is_used(monkeypatch, tmp_path):
 
 def test_defaults_without_a_settings_file():
     s = settings.load()
-    assert s.game_dir is None and s.view == "folded"
+    assert s.game_dir is None and s.view == "mannequin"
 
 
 def test_saved_settings_are_loaded_back(home):
-    settings.save(settings.Settings(game_dir="D:\\Games\\FL27", view="unrolled"))
+    settings.save(settings.Settings(game_dir="D:\\Games\\FL27", view="texture"))
     assert (home / "settings.json").is_file()
-    assert settings.load() == settings.Settings(game_dir="D:\\Games\\FL27", view="unrolled")
+    assert settings.load() == settings.Settings(game_dir="D:\\Games\\FL27", view="texture")
+
+
+@pytest.mark.parametrize("old, new", [("folded", "mannequin"), ("unrolled", "texture")])
+def test_the_views_of_earlier_versions_become_the_new_ones(home, old, new):
+    """0.0.1 showed the kits "folded" (a drawn mannequin) or "unrolled" (the texture)"""
+    (home / "settings.json").parent.mkdir(parents=True, exist_ok=True)
+    (home / "settings.json").write_text(f'{{"game_dir": "D:\\\\FL27", "view": "{old}"}}', encoding="utf-8")
+    assert settings.load() == settings.Settings(game_dir="D:\\FL27", view=new)
 
 
 def test_damaged_or_unknown_settings_give_the_defaults(home):

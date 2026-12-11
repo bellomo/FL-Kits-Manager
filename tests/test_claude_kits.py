@@ -103,8 +103,8 @@ def test_previews(tmp_path):
     (tmp_path / "check").mkdir()
     (tmp_path / "check" / "old.png").write_bytes(b"x")
     ck.previews(tmp_path, ["home"])
-    assert sorted(p.name for p in (tmp_path / "check").iterdir()) == ["home_folded.png", "home_unrolled.png"]
-    assert Image.open(tmp_path / "check" / "home_unrolled.png").size == (1024, 1024)
+    assert sorted(p.name for p in (tmp_path / "check").iterdir()) == ["home_mannequin.png", "home_texture.png"]
+    assert Image.open(tmp_path / "check" / "home_texture.png").size == (1024, 1024)
 
 
 def test_the_check_says_where_the_club_is():
@@ -198,7 +198,7 @@ def test_a_team_checked_and_corrected(fake_game, tmp_path):
     assert team_json["kits"]["home"]["sleeve"] == "#ffffff"
     assert [r["model"] for r in fake.runs] == ["claude-opus-5-5"] * 2
     assert fake.runs[0]["cwd"] == work and fake.runs[0]["tools"] == ["Read"]
-    assert (work / "check" / "home_folded.png").is_file()
+    assert (work / "check" / "home_mannequin.png").is_file()
 
 
 def test_a_check_without_corrections_or_without_an_answer(fake_game, tmp_path):
