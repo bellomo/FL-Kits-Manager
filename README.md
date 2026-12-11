@@ -174,6 +174,17 @@ To undo a try: **Cancel** before Add to changes stages nothing; after it, **Keep
 pictures pasted, the logos cut from them, the kits made) after asking: it cannot be undone, and your own photo files
 are not touched. The makers' logos stay in their cache for the next teams.
 
+**From a terminal**, without the window (to try the kit making on many teams, or in a script): the `kits` command
+makes a team's kits from a folder of photos into another folder. It only reads the game and writes only into `--out`
+(the textures `<kit>.png`, `report.txt` with what it printed and, with `--preview`, `preview_<kit>.png`: the photos
+and the texture side by side); nothing is staged or deployed. `--photos` can be a folder of photos named like
+`home_1.png`, `back_home_1.png`, `home_shorts_1.png`, or the team's work folder above. `--kits home,away` makes only
+those kits; the exit code is 1 on an error (the last line says which).
+
+```powershell
+.\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview
+```
+
 <a id="replace-many"></a>
 
 ### 📦 Replace many: import kits and logos
@@ -303,7 +314,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 
 | Path | Content |
 |---|---|
-| `flkm/cli.py` | Command line of the exe (`--game <folder>`, `--smoke-test`) |
+| `flkm/cli.py` | Command line of the exe (`--game <folder>`, `--smoke-test`, `kits ...`) |
+| `flkm/kits_cli.py` | The `kits` command: a team's kits from photos into a folder, without the window |
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |

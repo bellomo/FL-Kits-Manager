@@ -2,6 +2,11 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.1.0
+
+- `kits` command (`python -m flkm kits ...`): a team's kits from photos into a folder from a terminal, without the
+  window; reads the game only, writes the textures, a report and (with `--preview`) preview pictures.
+
 ## 0.0.1
 
 - Project skeleton: empty main window, `--smoke-test`, tests with 100% line and branch coverage, ruff, Windows exe

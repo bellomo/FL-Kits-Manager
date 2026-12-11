@@ -1,0 +1,188 @@
+"""The `kits` command: kits from photos in a terminal (and in Claude sessions), without the window. It reads the game
+(never writes it) and writes only into --out: the textures, the notes, report.txt and, with --preview, a picture
+per kit."""
+
+import pytest
+from PIL import Image
+
+from conftest import shirt_photo
+from flkm import cli, kits_cli
+from flkm.game.files import GameFiles
+
+CREST_COLOUR = (20, 60, 160, 255)
+RED, CREAM, BLUE, BLACK = (200, 30, 40), (240, 230, 210), (30, 60, 160), (10, 10, 10)
+
+
+@pytest.fixture
+def fake_game(game):
+    """a fake game whose livecpk has the 512 px crest of team 186"""
+    (game / "SiderAddons" / "sider.ini").write_text('cpk.root = ".\\livecpk\\_World"\n', encoding="utf-8")
+    flag = game / "SiderAddons" / "livecpk" / "_World" / "common" / "render" / "symbol" / "flag"
+    flag.mkdir(parents=True)
+    Image.new("RGBA", (512, 512), CREST_COLOUR).save(flag / "e_000186_r_ll.png")
+    (game / "Data").mkdir()
+    return game
+
+
+@pytest.fixture
+def photos(tmp_path):
+    src = tmp_path / "photos"
+    src.mkdir()
+    shirt_photo(size=600, collar=RED).save(src / "home_1.png")
+    Image.new("RGB", (60, 60), BLACK).save(src / "home_shorts_1.jpg")
+    shirt_photo(size=600, body=CREAM, collar=CREAM, sleeve=BLUE).save(src / "away_1.png")
+    (src / "notes.txt").write_text("not a photo", encoding="utf-8")
+    Image.new("RGB", (40, 40), BLUE).save(src / "stadium.png")  # a picture whose name says no kit
+    return src
+
+
+def run(argv):
+    lines = []
+    code = kits_cli.main(argv, out=lines.append)
+    return code, lines
+
+
+def test_parse_args_defaults():
+    a = kits_cli.parse_args(["--game", "G", "--team", "186", "--photos", "P", "--out", "O"])
+    assert (a.game, a.team, a.photos, a.out) == ("G", 186, "P", "O")
+    assert a.method == "drawn" and a.kits is None and a.preview is False and a.makers is None
+
+
+def test_parse_args_kits_and_options():
+    a = kits_cli.parse_args(
+        ["--game", "G", "--team", "1", "--photos", "P", "--out", "O", "--kits", "home,gk", "--preview", "--makers", "M"]
+    )
+    assert (a.kits, a.preview, a.makers) == (["home", "gk"], True, "M")
+
+
+def test_parse_args_rejects_an_unknown_kit():
+    with pytest.raises(SystemExit):
+        kits_cli.parse_args(["--game", "G", "--team", "1", "--photos", "P", "--out", "O", "--kits", "home,fourth"])
+
+
+def test_photos_of_a_folder(photos):
+    found, ignored = kits_cli.photos_of(photos)
+    assert found == {
+        "home": {"shirt": [photos / "home_1.png"], "shorts": [photos / "home_shorts_1.jpg"]},
+        "away": {"shirt": [photos / "away_1.png"]},
+    }
+    assert ignored == ["stadium.png"]  # pictures only: notes.txt is not one
+
+
+def test_photos_of_only_the_kits_asked(photos):
+    found, _ = kits_cli.photos_of(photos, ["away"])
+    assert found == {"away": {"shirt": [photos / "away_1.png"]}}
+
+
+def test_photos_of_the_ref_folder_the_app_made(tmp_path, photos):
+    """--photos can be the app's work folder of a team: its photos are in ref\\"""
+    work = tmp_path / "work"
+    (work / "ref").mkdir(parents=True)
+    (photos / "home_1.png").replace(work / "ref" / "home_1.png")
+    (photos / "away_1.png").replace(work / "ref" / "back_away_1.png")
+    Image.new("RGB", (64, 64), RED).save(work / "home.png")  # the texture made last: not a photo
+    Image.new("RGB", (64, 64), RED).save(work / "crest.png")
+    found, ignored = kits_cli.photos_of(work)
+    assert found == {
+        "home": {"shirt": [work / "ref" / "home_1.png"]},
+        "away": {"back": [work / "ref" / "back_away_1.png"]},
+    }
+    assert ignored == []
+
+
+def test_kits_end_to_end_writes_only_into_out(fake_game, photos, tmp_path):
+    before = sorted(p.relative_to(fake_game) for p in fake_game.rglob("*"))
+    out = tmp_path / "out"
+    code, lines = run(["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out)])
+    assert code == 0
+    assert sorted(p.relative_to(fake_game) for p in fake_game.rglob("*")) == before  # the game is only read
+    for kit in ("home", "away"):
+        with Image.open(out / f"{kit}.png") as t:
+            assert t.size == (2048, 2048)
+    assert not (out / "third.png").exists()
+    assert (out / "makers").is_dir()  # the makers' cache of this run: in --out unless --makers says
+    report = (out / "report.txt").read_text(encoding="utf-8")
+    assert report.splitlines() == lines
+    assert "method: drawn" in lines and "team: 186" in lines
+    assert f"p1 home: {out / 'home.png'}" in lines and f"p2 away: {out / 'away.png'}" in lines
+    assert "missing: third, gk" in lines
+    assert "ignored (no kit in the name): stadium.png" in lines
+    assert any(line.startswith("time: ") and line.endswith(" s") for line in lines)
+    assert not list(out.glob("preview_*.png"))
+
+
+def test_kits_preview_pictures(fake_game, photos, tmp_path):
+    out = tmp_path / "out"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--preview"]
+    )
+    assert code == 0
+    for kit in ("home", "away"):
+        with Image.open(out / f"preview_{kit}.png") as p:
+            assert p.height == kits_cli.PREVIEW and p.width >= 2 * kits_cli.PREVIEW  # photos, then the texture
+        assert f"preview: {out / f'preview_{kit}.png'}" in lines
+
+
+def test_kits_only_the_kits_asked_and_a_makers_folder(fake_game, photos, tmp_path):
+    out, makers = tmp_path / "out", tmp_path / "makers"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--kits", "away"]
+        + ["--makers", str(makers)]
+    )
+    assert code == 0
+    assert (out / "away.png").is_file() and not (out / "home.png").exists()
+    assert makers.is_dir() and not (out / "makers").exists()
+    assert not any(line.startswith("missing") for line in lines)  # only the kits asked count
+
+
+def test_kits_asked_without_a_photo_are_missing(fake_game, photos, tmp_path):
+    out = tmp_path / "out"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--kits", "away,gk"]
+    )
+    assert code == 0 and "missing: gk" in lines
+
+
+def test_kits_without_photos_of_the_kits_asked(fake_game, photos, tmp_path):
+    out = tmp_path / "out"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--kits", "gk"]
+    )
+    assert code == 1
+    assert lines[-1] == f"error: no photo of the kits asked (gk) in {photos}"
+    assert (out / "report.txt").read_text(encoding="utf-8").splitlines() == lines
+
+
+def test_kits_error_of_the_kit_making(fake_game, photos, tmp_path):
+    """a team without a crest in the game: the drawn method needs one"""
+    out = tmp_path / "out"
+    code, lines = run(["--game", str(fake_game), "--team", "7", "--photos", str(photos), "--out", str(out)])
+    assert code == 1
+    assert lines[-1] == "error: the game has no crest for team 7"
+
+
+def test_kits_photos_folder_missing(fake_game, tmp_path):
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(tmp_path / "nope"), "--out", str(tmp_path / "o")]
+    )
+    assert code == 1
+    assert lines[-1].startswith("error: ") and "nope" in lines[-1]
+
+
+def test_main_prints_by_default(fake_game, tmp_path, capsys):
+    code = kits_cli.main(["--game", str(fake_game), "--team", "186", "--photos", str(tmp_path), "--out", str(tmp_path)])
+    assert code == 1
+    assert "error: no photo" in capsys.readouterr().out
+
+
+def test_game_files_are_only_read(fake_game):
+    """the command opens the game like the window does"""
+    assert isinstance(kits_cli.open_game(str(fake_game)), GameFiles)
+
+
+def test_cli_runs_the_kits_command_without_a_window(monkeypatch):
+    seen = []
+    monkeypatch.setattr(kits_cli, "main", lambda argv: seen.append(argv) or 3)
+    monkeypatch.setattr(cli, "QApplication", None)  # no window, no Qt application
+    assert cli.main(["kits", "--team", "1"]) == 3
+    assert seen == [["--team", "1"]]

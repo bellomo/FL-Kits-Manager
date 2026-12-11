@@ -1,0 +1,137 @@
+"""The `kits` command: a team's kits from photos in a terminal, without the window (also to try the kit making in
+Claude sessions on real photos).
+
+    python -m flkm kits --game <game folder> --team <id> --photos <folder> --out <folder>
+                        [--method drawn] [--kits home,away,third,gk] [--preview] [--makers <folder>]
+
+The photos are named like the window saves them (home_1.png, back_home_1.png, home_shorts_1.png, home_socks_1.png;
+the short names h1, hs, hso work too); --photos can also be the app's work folder of a team (its photos are in ref).
+The game is only read. Everything is written into --out: the textures (<kit>.png, 2048x2048), the work files of the
+method, report.txt (what is printed) and, with --preview, preview_<kit>.png. Nothing is staged or deployed.
+Exit code 0 when the kits are made, 1 on an error (its message is the last line).
+"""
+
+import argparse
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from flkm.game.files import GameFiles
+from flkm.photokit import PhotoKitError
+from flkm.photokit import team as photo_team
+from flkm.photokit.photo import kit_part
+
+METHODS = ("drawn",)  # drawn: the kits are drawn from the colours and logos read on the photos
+PREVIEW = 512  # height of the preview pictures
+
+
+def _kits(value: str) -> list[str]:
+    kits = [k.strip() for k in value.split(",") if k.strip()]
+    unknown = [k for k in kits if k not in photo_team.SLOTS]
+    if unknown or not kits:
+        raise argparse.ArgumentTypeError(f"kits are {', '.join(photo_team.SLOTS)}; not: {value}")
+    return kits
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="FLKitsManager kits", description="A team's kits from photos, into a folder.")
+    p.add_argument("--game", required=True, help="folder of SP Football Life 2027 (only read)")
+    p.add_argument("--team", required=True, type=int, help="id of the team in the game")
+    p.add_argument("--photos", required=True, help="folder of the photos (or the app's work folder of the team)")
+    p.add_argument("--out", required=True, help="folder for the textures, notes and previews")
+    p.add_argument("--method", choices=METHODS, default="drawn", help="how the kits are made")
+    p.add_argument("--kits", type=_kits, help="only these kits, e.g. home,away (default: all with a photo)")
+    p.add_argument("--preview", action="store_true", help="also write preview_<kit>.png (photos and texture)")
+    p.add_argument("--makers", help="makers' logos cache (default: <out>\\makers)")
+    return p.parse_args(argv)
+
+
+def open_game(folder: str) -> GameFiles:
+    return GameFiles(Path(folder))
+
+
+def photos_of(folder, kits: list[str] | None = None) -> tuple[dict, list[str]]:
+    """({kit: {part: [photo]}}, names of the pictures whose name says no kit) of a folder, or of its ref folder when
+    it has one (the app's work folder of a team: beside ref are the textures made last, home.png..., not photos);
+    only the kits asked, when given."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise PhotoKitError(f"no folder {folder}")
+    if (folder / "ref").is_dir():
+        folder = folder / "ref"
+    files = photo_team.photos_in_folder(folder)
+    found: dict[str, dict[str, list]] = {}
+    ignored = []
+    for f in files:
+        kit, part = kit_part(f.name)
+        if kit is None:
+            ignored.append(f.name)
+        elif kits is None or kit in kits:
+            found.setdefault(kit, {}).setdefault(part, []).append(f)
+    return found, ignored
+
+
+def preview(photos: dict[str, list], texture: Path, target: Path) -> Path:
+    """One picture: the photos of a kit (shirt, back, shorts, socks) and its texture, side by side, PREVIEW high."""
+    pictures = [Image.open(p).convert("RGB") for part in photo_team.PARTS for p in photos.get(part, [])]
+    pictures.append(Image.open(texture).convert("RGB"))
+    for pic in pictures:
+        pic.thumbnail((10 * PREVIEW, PREVIEW))
+    sheet = Image.new("RGB", (sum(p.width for p in pictures), PREVIEW), "white")
+    x = 0
+    for pic in pictures:
+        sheet.paste(pic, (x, (PREVIEW - pic.height) // 2))
+        x += pic.width
+    sheet.save(target)
+    return target
+
+
+def make(args: argparse.Namespace, say) -> None:
+    out = Path(args.out)
+    photos, ignored = photos_of(args.photos, args.kits)
+    say(f"method: {args.method}")
+    say(f"team: {args.team}")
+    if ignored:
+        say("ignored (no kit in the name): " + ", ".join(ignored))
+    if not photos:
+        asked = ", ".join(args.kits) if args.kits else "any"
+        raise PhotoKitError(f"no photo of the kits asked ({asked}) in {args.photos}")
+    photo_team.copy_photos(photos, out)
+    makers = Path(args.makers) if args.makers else out / "makers"
+    makers.mkdir(parents=True, exist_ok=True)
+    start = time.perf_counter()
+    made = photo_team.make_team(open_game(args.game), args.team, out, makers)
+    kits = {slot: kit for kit, slot in photo_team.SLOTS.items()}
+    for slot, png in made.textures.items():
+        say(f"{slot} {kits[slot]}: {png}")
+    missing = [k for k in (args.kits or photo_team.SLOTS) if k not in photos]  # asked, without a photo
+    if missing:
+        say("missing: " + ", ".join(missing))
+    for note in made.notes:
+        say(f"note: {note}")
+    say(f"time: {time.perf_counter() - start:.1f} s")
+    if args.preview:
+        for slot, png in made.textures.items():
+            kit = kits[slot]
+            say(f"preview: {preview(photos[kit], png, out / f'preview_{kit}.png')}")
+
+
+def main(argv: list[str], out=print) -> int:
+    """Runs the command; every line said goes to `out` (printed by default) and to <out>\\report.txt."""
+    args = parse_args(argv)
+    lines = []
+
+    def say(line: str) -> None:
+        lines.append(line)
+        out(line)
+
+    code = 0
+    try:
+        make(args, say)
+    except (PhotoKitError, OSError, ValueError) as e:
+        say(f"error: {e}")
+        code = 1
+    Path(args.out).mkdir(parents=True, exist_ok=True)
+    (Path(args.out) / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return code

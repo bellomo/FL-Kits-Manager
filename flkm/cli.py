@@ -1,5 +1,6 @@
 """Command line of the exe: opens the main window (on the game folder of `--game`, else the remembered one);
-`--smoke-test` quits at once (CI checks the bundle starts)."""
+`--smoke-test` quits at once (CI checks the bundle starts); `kits ...` makes a team's kits from photos into a folder,
+without the window (kits_cli.py)."""
 
 import argparse
 import sys
@@ -20,7 +21,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None, app: QApplication | None = None) -> int:
-    args = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["kits"]:  # the kits command: no window (kits_cli.py)
+        from flkm import kits_cli
+
+        return kits_cli.main(argv[1:])
+    args = parse_args(argv)
     app = app or QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())  # the title bar and the taskbar of every window
