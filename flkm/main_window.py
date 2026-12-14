@@ -74,6 +74,9 @@ from flkm.team_page import (
 from flkm.team_tree import TeamTree
 
 APP_NAME = "FL Kits Manager"
+REPO_URL = "https://github.com/bellomo/FL-Kits-Manager"
+RELEASES_URL = f"{REPO_URL}/releases"
+README_URL = f"{REPO_URL}#readme"
 GAME_NAME = "SP Football Life 2027"
 PICTURES = "Pictures (*.png *.dds *.jpg *.jpeg *.webp)"
 _SYSTEM_FONT: list[QFont] = []  # the application font before the user changed the text size
@@ -265,6 +268,10 @@ class MainWindow(QMainWindow):
         claude_menu.addSeparator()
         claude_menu.addAction(self.choose_claude_action)
         claude_menu.addAction(self.find_claude_action)
+        help_menu = self.menuBar().addMenu("&Help")
+        self.about_action = QAction(f"&About {APP_NAME}…", self)
+        self.about_action.setStatusTip("The app's version, and links to its releases and its guide on GitHub")
+        help_menu.addAction(self.about_action)
         self.larger_text_action.triggered.connect(lambda: self._step_text(+1))
         self.smaller_text_action.triggered.connect(lambda: self._step_text(-1))
         self.default_text_action.triggered.connect(lambda: self.set_text_size(None))
@@ -285,6 +292,7 @@ class MainWindow(QMainWindow):
         self.choose_claude_action.triggered.connect(self.choose_claude)
         self.find_claude_action.triggered.connect(lambda: self.find_claude(forget=True))
         self.check_limits_action.triggered.connect(self.check_limits)
+        self.about_action.triggered.connect(self.show_about)
         self.kits_progress_button.clicked.connect(self._show_kits_window)
         self.page.team_check_requested.connect(self.check_team_with_claude)
         self.page.check_requested.connect(self.check_kit_with_claude)
@@ -317,6 +325,17 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, f"Folder of {GAME_NAME}", self.settings.game_dir or "")
         if folder:
             self.open_game(Path(folder))
+
+    def about_text(self) -> str:
+        return (
+            f"<h3>{APP_NAME} {flkm.__version__}</h3>"
+            f"<p>Kits and logos of {GAME_NAME}: see them, replace them, make them from photos.</p>"
+            f'<p><a href="{RELEASES_URL}">Releases</a> (the latest version to download)<br>'
+            f'<a href="{README_URL}">README</a> (how to use the app)</p>'
+        )
+
+    def show_about(self) -> None:
+        QMessageBox.about(self, f"About {APP_NAME}", self.about_text())
 
     def show_side(self, shown: bool) -> None:
         """the list of teams and competitions on the left shown or hidden (the pages take the whole width)"""

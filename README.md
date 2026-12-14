@@ -127,7 +127,8 @@ competition's page shows its logo in the three variants the game uses, each on a
 only some of them; a missing one shows *Not in the game files*. *Logo in* gives the folder, with **Open folder**.
 
 The arrow at the left of the menu bar (**Ctrl+L**) hides the list of teams and competitions, so that the kits
-take the whole width, and shows it again.
+take the whole width, and shows it again. **Help > About FL Kits Manager…** tells the app's version, with links
+to its releases (the latest version to download) and to this README.
 
 Nothing is changed while you look: the app reads the game as Sider shows it (the livecpk folders of `sider.ini` first,
 then the update and base archives).

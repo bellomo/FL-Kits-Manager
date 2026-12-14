@@ -1870,3 +1870,16 @@ def test_the_list_on_the_left_can_be_hidden_and_shown(qtbot):
     assert not w.sides.isVisible() and w.side_button.arrowType() == Qt.RightArrow
     w.side_button.click()
     assert w.sides.isVisible() and w.side_button.arrowType() == Qt.LeftArrow
+
+
+def test_help_about_tells_the_version_and_links_to_the_releases_and_the_readme(qtbot, monkeypatch):
+    w = make_window(qtbot)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "about", lambda parent, title, text: shown.append((title, text)))
+    help_menu = next(a.menu() for a in w.menuBar().actions() if a.text() == "&Help")
+    assert help_menu.actions() == [w.about_action] and w.about_action.statusTip()
+    w.about_action.trigger()
+    [(title, text)] = shown
+    assert title == "About FL Kits Manager" and f"FL Kits Manager {flkm.__version__}" in text
+    assert 'href="https://github.com/bellomo/FL-Kits-Manager/releases"' in text
+    assert 'href="https://github.com/bellomo/FL-Kits-Manager#readme"' in text

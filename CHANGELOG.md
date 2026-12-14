@@ -38,6 +38,7 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   (Game, FLKitsManager for the kits made from photos in the app, each kitserver source; only these sources; kits in the game now).
 - A team whose kitserver folder has no kits shows the game's own (as the kitserver does).
 - The arrow at the left of the menu bar (Ctrl+L) hides and shows the list of teams and competitions.
+- **Help > About FL Kits Manager…**: the app's version, with links to its releases and its README on GitHub.
 - Kits from photos: a tick next to each kit chooses the kits Make kits makes; the kits unticked keep the
   ones made before.
 - Choosing a kit's version (or any change on the team page) keeps the page where it was: it no longer
