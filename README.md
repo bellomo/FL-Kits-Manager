@@ -307,8 +307,8 @@ again).
 | M12 | Pixel mapping, cutout: the garment cut out of each photo with U2-Net (onnxruntime), GrabCut without the model | ✅ [`b07a56c`](https://github.com/bellomo/FL-Kits-Manager/commit/b07a56c) |
 | M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ✅ [`ae30de3`](https://github.com/bellomo/FL-Kits-Manager/commit/ae30de3) |
 | M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long; the long sleeves' cuffs share the texture with the shorts) and back without a photo, number colour | ✅ [`7f471e9`](https://github.com/bellomo/FL-Kits-Manager/commit/7f471e9) |
-| M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ |
-| M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ |
+| M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ [`9a29974`](https://github.com/bellomo/FL-Kits-Manager/commit/9a29974) |
+| M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ [`7f8813a`](https://github.com/bellomo/FL-Kits-Manager/commit/7f8813a) |
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ⏳ |
 | M18 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
 | M19 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
