@@ -183,3 +183,36 @@ def test_palette_most_common_first_and_only_real_colours():
     assert len(got) == 3 and all(close(c, e) for c, e in zip(got, (NAVY, YELLOW, RED)))
     assert len(kitcolours.palette(img, ALL, n=2)) == 2
     assert kitcolours.palette(img, np.zeros((N, N), bool)) == []
+
+
+def test_match_tones_pairs_each_front_colour_with_its_back_tone():
+    light_navy, dark_yellow, green = np.array((55, 65, 110.0)), np.array((215, 185, 30.0)), np.array((20, 160, 60.0))
+    pairs = kitcolours.match_tones([NAVY, YELLOW, RED], [dark_yellow, light_navy, green, RED + 1])
+    assert [(close(f, NAVY), close(b, light_navy)) for f, b in pairs[:1]] == [(True, True)]
+    assert len(pairs) == 2 and close(pairs[1][0], YELLOW) and close(pairs[1][1], dark_yellow)  # red: the same tone
+    assert kitcolours.match_tones([NAVY], [WHITE]) == []  # no back colour near it
+    assert kitcolours.match_tones([NAVY, NAVY + 2], [light_navy]) == [(NAVY, light_navy)]  # each back colour once
+
+
+def test_shift_tone_moves_only_the_texels_of_that_colour_in_the_mask():
+    img = np.zeros((N, N, 3))
+    img[:] = NAVY
+    img[:, :20] = NAVY + 6  # a fold, a shade of navy: moved too, keeping its difference
+    img[:, 100:] = YELLOW
+    mask = np.zeros((N, N), bool)
+    mask[:, :150] = True
+    out = kitcolours.shift_tone(img, mask, NAVY, NAVY + (10, -10, 20))
+    assert close(out[0, 50], NAVY + (10, -10, 20)) and close(out[0, 10], NAVY + (16, -4, 26))
+    assert close(out[0, 120], YELLOW) and close(out[0, 199], YELLOW)  # another colour; outside the mask
+    assert close(img[0, 50], NAVY)  # the texture given is not changed
+    assert kitcolours.shift_tone(img, mask, NAVY, np.array((0, 0, 0.0)))[0, 50].min() == 0  # kept in 0..255
+
+
+def test_side_colours_only_the_ones_that_cover_enough_of_the_side():
+    img = np.zeros((N, N, 3))
+    img[:] = NAVY
+    img[:, 150:] = YELLOW  # 25%
+    img[:, 194:] = RED  # 3%: a few texels of the other side, where the sides meet
+    got = kitcolours.side_colours(img, ALL)
+    assert len(got) == 2 and close(got[0], NAVY) and close(got[1], YELLOW)
+    assert kitcolours.side_colours(img, np.zeros((N, N), bool)) == []

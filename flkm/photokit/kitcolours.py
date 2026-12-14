@@ -144,3 +144,50 @@ def kit_colours(tex, mask):
     if num is None or contrast_ratio(main, num) < NUMBER_MIN_CONTRAST:  # unreadable: black or white
         num = black_or_white(main)
     return main, num
+
+
+TONE_DE = 50.0  # the same colour on two photos in two tones: at most this far apart (Lab; 74389: 43, an orange
+# front photo and its back photo in shade, brown)
+TONE_MIN_SHARE = 0.05  # a side's colours for the tones: at least this share of it (the front and back meet at
+# the sides, where a few texels of the other side's colour are)
+SAME_TONE_DE = 3.0  # closer than this: one tone, nothing to choose
+
+
+def side_colours(tex, mask, min_share=TONE_MIN_SHARE, de=20.0) -> list[np.ndarray]:
+    """the colours of one side of the shirt for its tones: the palette's colours that cover at least min_share of the
+    texels in mask each (within de of them)"""
+    lab = to_lab(np.asarray(tex, float)[mask]) if mask.any() else None
+    out = []
+    for c in palette(tex, mask):
+        near = np.linalg.norm(lab - to_lab(np.asarray(c, float)[None])[0], axis=1) <= de
+        if near.mean() >= min_share:
+            out.append(c)
+    return out
+
+
+def match_tones(front: list, back: list, de=TONE_DE) -> list[tuple[np.ndarray, np.ndarray]]:
+    """the colours seen on the front and on the back of the shirt in two tones (photos taken in other light): each
+    front colour (most common first) with the nearest back colour not taken, when it is within de; the pairs whose
+    tones are the same (closer than SAME_TONE_DE) are left out"""
+    left = list(back)
+    pairs = []
+    for f in front:
+        if not left:
+            break
+        d = [float(np.linalg.norm(to_lab(f[None])[0] - to_lab(b[None])[0])) for b in left]
+        i = int(np.argmin(d))
+        if d[i] <= de:
+            b = left.pop(i)
+            if d[i] >= SAME_TONE_DE:
+                pairs.append((f, b))
+    return pairs
+
+
+def shift_tone(tex, mask, src, dst, de=20.0) -> np.ndarray:
+    """the texture (a copy) with the texels in mask within de of colour src moved by dst - src (their shading kept)"""
+    out = np.asarray(tex, float).copy()
+    ys, xs = np.nonzero(mask)
+    lab = to_lab(out[ys, xs])
+    near = np.linalg.norm(lab - to_lab(np.asarray(src, float)[None])[0], axis=1) <= de
+    out[ys[near], xs[near]] = np.clip(out[ys[near], xs[near]] + (np.asarray(dst, float) - src), 0, 255)
+    return out

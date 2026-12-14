@@ -629,16 +629,20 @@ class Recolour:
             raise photo_kit_dialog.PhotoKitError("the game's kit models were not found")
         return ["#c81e28", "#ffffff"]
 
-    def recolour(self, slot, shorts, socks):
-        self.calls.append((slot, shorts, socks))
+    def tone_pairs(self, slot):
+        return [("#c81e28", "#b41e28")]
+
+    def recolour(self, slot, shorts, socks, tones):
+        self.calls.append((slot, shorts, socks, tones))
         if self.fail:
             raise self.fail
         return texture(self.tmp_path / "work", f"{slot}_new.png", (0, 0, 200))
 
 
-def colour_dialog(qtbot, tmp_path, **kw):
+def colour_dialog(qtbot, tmp_path, colours=None, **kw):
     r = Recolour(tmp_path, **kw)
-    d = make(qtbot, tmp_path, palette=r.palette, recolour=r.recolour, colours={"p1": {"socks": "#ffffff"}})
+    colours = colours or {"p1": {"socks": "#ffffff"}}
+    d = make(qtbot, tmp_path, palette=r.palette, recolour=r.recolour, colours=colours, tone_pairs=r.tone_pairs)
     d.show_result(made_team(tmp_path))
     return d, r
 
@@ -654,14 +658,14 @@ def test_the_shorts_and_socks_colour_of_a_kit_made(qtbot, tmp_path):
     assert "<b>Colours</b>" in texts
     shorts.setCurrentIndex(1)
     shorts.activated.emit(1)
-    assert r.calls == [("p1", "#c81e28", "#ffffff")]
+    assert r.calls == [("p1", "#c81e28", "#ffffff", [])]
     assert d.made.textures["p1"] == tmp_path / "work" / "p1_new.png"
     assert d.colours == {"p1": {"shorts": "#c81e28", "socks": "#ffffff"}}
     assert d.colour_boxes["p1"]["shorts"].currentData() == "#c81e28"  # drawn again with the choice
     socks = d.colour_boxes["p1"]["socks"]
     socks.setCurrentIndex(0)
     socks.activated.emit(0)
-    assert r.calls[-1] == ("p1", "#c81e28", None) and d.colours == {"p1": {"shorts": "#c81e28"}}
+    assert r.calls[-1] == ("p1", "#c81e28", None, []) and d.colours == {"p1": {"shorts": "#c81e28"}}
 
 
 def test_colours_that_cannot_be_changed(qtbot, tmp_path, monkeypatch):
@@ -703,3 +707,20 @@ def test_save_keeps_the_kits_without_adding_them(qtbot, tmp_path):
     d.make_kits()
     d.save_button.click()
     assert d.result() == SAVED
+
+
+def test_a_colour_in_two_tones_takes_the_front_or_back_tone(qtbot, tmp_path):
+    d, r = colour_dialog(qtbot, tmp_path, colours={"p1": {"tones": [["#c81e28", "#b41e28", "back"]]}})
+    [(front, back, box)] = d.tone_boxes["p1"]
+    assert (front, back) == ("#c81e28", "#b41e28") and box.toolTip() == photo_kit_dialog.TONE_HELP
+    assert [box.itemText(i) for i in range(box.count())] == ["As made", "Front #c81e28", "Back #b41e28"]
+    assert box.currentData() == "back" and not box.itemIcon(2).isNull()  # chosen before
+    box.setCurrentIndex(1)
+    box.activated.emit(1)
+    assert r.calls == [("p1", None, None, [("#c81e28", "#b41e28", "front")])]
+    assert d.colours == {"p1": {"tones": [["#c81e28", "#b41e28", "front"]]}}
+    [(_, _, box)] = d.tone_boxes["p1"]  # drawn again with the choice
+    assert box.currentData() == "front"
+    box.setCurrentIndex(0)
+    box.activated.emit(0)
+    assert r.calls[-1] == ("p1", None, None, []) and d.colours == {"p1": {}}

@@ -311,7 +311,9 @@ def _read(path: str) -> dict:
 
 
 # ---- the shorts and socks colour, changed after the kits are made: <kit>_made.png keeps the kit as made, <kit>.png
-# is it with the colours chosen, recorded in team.json ("colours": {kit: {"shorts": "#rrggbb", "socks": ...}})
+# is it with the colours chosen, recorded in team.json ("colours": {kit: {"shorts": "#rrggbb", "socks": ...,
+# "tones": [[front, back, "front" or "back"], ...]}}); tones: a colour of the shirt seen in two tones on the front
+# and back photos, made one (the front's or the back's) on the whole shirt
 
 MADE = "_made"
 COLOUR_PARTS = ("shorts", "socks")
@@ -345,6 +347,31 @@ def _models(game, kit_models):
     return shirt, low
 
 
+def _sides(shirt, size: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(front, back, rest) texels of the shirt models at the texture's size: the torso front, the torso back (the back
+    photo), and the rest of the shirt (the front, the sleeves, the collar: the front photo's colours)"""
+    body = [m for m in shirt if m.part != mapping.LONG_SLEEVE]
+    pos, _ = uvraster.texel_positions(body)
+    torso = uvraster.torso_mask(body)
+    ys, xs, on_front = uvraster.front_back(pos, torso)
+    front, back = np.zeros(torso.shape, bool), np.zeros(torso.shape, bool)
+    front[ys[on_front], xs[on_front]] = True
+    back[ys[~on_front], xs[~on_front]] = True
+    back = _fit(back, size)
+    return _fit(front, size), back, _fit(uvraster.uv_islands(shirt), size) & ~back
+
+
+def kit_tones(game, folder, slot: str, kit_models=models.KitModels()) -> list[tuple[str, str]]:
+    """the colours of the kit made for slot seen in two tones, (front tone, back tone) ("#rrggbb"): the front and
+    back photos of the shirt taken in other light (kitcolours.match_tones), read from the kit as made"""
+    shirt, _ = _models(game, kit_models)
+    with Image.open(_as_made(Path(folder), KIT_OF[slot])) as im:
+        tex = np.asarray(im.convert("RGB"))
+    front, back, _ = _sides(shirt, tex.shape[0])
+    pairs = kitcolours.match_tones(kitcolours.side_colours(tex, front), kitcolours.side_colours(tex, back))
+    return [(_hex(f), _hex(b)) for f, b in pairs]
+
+
 def kit_palette(game, folder, slot: str, kit_models=models.KitModels()) -> list[str]:
     """the colours of the kit made for slot ("#rrggbb", most common first), read from its shirt as made"""
     shirt, _ = _models(game, kit_models)
@@ -360,10 +387,14 @@ def chosen_colours(folder) -> dict[str, dict[str, str]]:
     return {SLOTS[k]: v for k, v in colours.items() if k in SLOTS}
 
 
-def recolour_kit(game, folder, makers_dir, slot: str, kit_models=models.KitModels(), shorts=None, socks=None) -> Path:
+def recolour_kit(
+    game, folder, makers_dir, slot: str, kit_models=models.KitModels(), shorts=None, socks=None, tones=()
+) -> Path:
     """the kit made for slot with plain shorts and socks in the colours given ("#rrggbb"; None: as made), from the kit
     as made (kept as <kit>_made.png): the shorts with the crest and the maker's logo, like plain shorts made without
-    their photo. Writes <kit>.png and records the colours in team.json; returns <kit>.png."""
+    their photo. tones: (front tone, back tone, "front" or "back") of the colours seen in two tones (kit_tones):
+    the tone used on the whole shirt (the back's texels moved to the front tone, or the others to the back tone).
+    Writes <kit>.png and records the colours in team.json; returns <kit>.png."""
     folder, kit = Path(folder), KIT_OF[slot]
     png, made = folder / f"{kit}.png", folder / f"{kit}{MADE}.png"
     shirt, low = _models(game, kit_models)
@@ -373,6 +404,11 @@ def recolour_kit(game, folder, makers_dir, slot: str, kit_models=models.KitModel
         tex = np.asarray(im.convert("RGB"), float)
     size = tex.shape[0]
     team = _read(str(folder / "team.json")) if (folder / "team.json").is_file() else {"kits": {}}
+    if tones:
+        _, back, rest = _sides(shirt, size)
+        for front_tone, back_tone, use in tones:
+            src, dst, where = (back_tone, front_tone, back) if use == "front" else (front_tone, back_tone, rest)
+            tex = kitcolours.shift_tone(tex, where, _rgb(src), _rgb(dst))
     if shorts:
         light, _ = kitcolours.kit_pair(tex, _fit(uvraster.uv_islands(shirt), size))
         crest = Image.open(folder / "crest.png") if (folder / "crest.png").is_file() else None
@@ -383,6 +419,8 @@ def recolour_kit(game, folder, makers_dir, slot: str, kit_models=models.KitModel
         tex[_fit(low.socks_mask(), size)] = _rgb(socks)
     Image.fromarray(np.clip(tex, 0, 255).astype(np.uint8)).save(png)
     chosen = {part: c for part, c in (("shorts", shorts), ("socks", socks)) if c}
+    if tones:
+        chosen["tones"] = [list(t) for t in tones]
     colours = {k: v for k, v in team.get("colours", {}).items() if k != kit}
     team["colours"] = colours | ({kit: chosen} if chosen else {})
     write_team_json(str(folder / "team.json"), team)

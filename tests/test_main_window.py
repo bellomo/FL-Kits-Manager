@@ -1650,8 +1650,8 @@ def test_the_dialog_changes_the_colours_in_the_teams_work_folder(qtbot, game, ph
     asked = []
     monkeypatch.setattr(photo_team, "kit_palette", lambda files, work, slot, own: asked.append(own) or ["#000000"])
 
-    def recolour(files, work, makers, slot, own, shorts, socks):
-        asked.append((work, makers, slot, own, shorts, socks))
+    def recolour(files, work, makers, slot, own, shorts, socks, tones):
+        asked.append((work, makers, slot, own, shorts, socks, tones))
         return work / "home.png"
 
     monkeypatch.setattr(photo_team, "recolour_kit", recolour)
@@ -1659,8 +1659,13 @@ def test_the_dialog_changes_the_colours_in_the_teams_work_folder(qtbot, game, ph
     w.page.photos_button.click()
     d = photo_dialogs.opened[0]
     assert d.palette("p2") == ["#000000"] and d.colours == {}
+    monkeypatch.setattr(photo_team, "kit_tones", lambda files, work, slot, own: [("#000001", "#000002")])
+    assert d.tone_pairs("p1") == [("#000001", "#000002")]
     assert d.recolour("p1", "#000000", None) == work_folder() / "home.png"
-    assert asked == [models.KitModels(), (work_folder(), makers_folder(), "p1", models.KitModels(), "#000000", None)]
+    assert asked == [
+        models.KitModels(),
+        (work_folder(), makers_folder(), "p1", models.KitModels(), "#000000", None, ()),
+    ]
 
 
 # --- exporting kits: File > Export kits (zip)… -----------------------------------------------------------------

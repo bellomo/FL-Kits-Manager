@@ -9,7 +9,8 @@ The kits are made in the background (about a minute; a progress bar shows each s
 photos mapped onto the game's models of each kit (the default) or the kits drawn from them; nothing is staged
 before Add to changes. Clear
 deletes the team's work folder (the copies of the photos, the logos cut from them, the kits made), after asking.
-Once the kits are made, the colour of each kit's shorts and socks can be changed to one of the kit's colours
+Once the kits are made, a shirt colour seen in two tones on the front and back photos can be made one tone (the
+front's or the back's), and the colour of each kit's shorts and socks can be changed to one of the kit's colours
 (plain, the shorts with the crest and the maker's logo), or set back to the kit as made. Add to changes stages
 the kits (they wait for Deploy); Save keeps them as versions only (the dialog's result is SAVED).
 """
@@ -58,6 +59,10 @@ PICTURE = 300  # width of the kit pictures of the comparison
 SAVED = 2  # the dialog's result after Save: the kits kept as versions, not added to the changes
 AS_MADE = "As made"  # a shorts or socks colour box: the kit as it was made
 COLOUR_PARTS = {"shorts": "Shorts", "socks": "Socks"}
+TONE_HELP = (
+    "A colour of the shirt seen in two tones on the front and back photos (taken in other light): use the front "
+    "photo's tone or the back photo's tone on the whole shirt, or keep the shirt as made"
+)
 PHOTO_FILTER = "Photos (" + " ".join(f"*{e}" for e in EXTENSIONS) + ")"
 HELP = (
     "One photo per box: the shirt from the front and from the back, the shorts, the socks. Add photos or a folder "
@@ -87,6 +92,12 @@ class _Progress(QObject):
 
 SELECTED = "border: 2px solid palette(highlight);"
 NORMAL = "border: 1px dashed gray;"
+
+
+def _swatch(colour: str) -> QIcon:
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor(colour))
+    return QIcon(pixmap)
 
 
 def pil_image(image: QImage) -> Image.Image:
@@ -240,8 +251,9 @@ class PhotoKitDialog(QDialog):
         made=None,
         method: str = "mapping",
         palette: Callable[[str], list[str]] | None = None,
-        recolour: Callable[[str, str | None, str | None], Path] | None = None,
+        recolour: Callable[[str, str | None, str | None, list], Path] | None = None,
         colours: dict | None = None,
+        tone_pairs: Callable[[str], list[tuple[str, str]]] | None = None,
     ):
         """folder: the team's work folder (pasted pictures go there); make(chosen, tones, method, progress) -> MadeTeam,
         run in the background by run(work, on_done, on_error), telling progress(done, total, text) each step; current:
@@ -264,7 +276,9 @@ class PhotoKitDialog(QDialog):
         self.selected: tuple[str, str] | None = None
         self.made = None
         self.view = view
-        self.palette, self.recolour = palette, recolour
+        self.palette, self.recolour, self.tone_pairs = palette, recolour, tone_pairs
+        self.pairs: dict[str, list[tuple[str, str]]] = {}
+        self.tone_boxes: dict[str, list[tuple[str, str, QComboBox]]] = {}
         self.colours: dict = {slot: dict(c) for slot, c in (colours or {}).items()}
         self.palettes: dict[str, list[str]] = {}
         self.colour_boxes: dict[str, dict[str, QComboBox]] = {}
@@ -658,22 +672,36 @@ class PhotoKitDialog(QDialog):
             )
             combo.addItem(AS_MADE, None)
             for colour in self.palettes[slot]:
-                swatch = QPixmap(16, 16)
-                swatch.fill(QColor(colour))
-                combo.addItem(QIcon(swatch), colour, colour)
+                combo.addItem(_swatch(colour), colour, colour)
             combo.setCurrentIndex(max(combo.findData(self.colours.get(slot, {}).get(part)), 0))
             combo.activated.connect(lambda _=0, s=slot: self.change_colours(s))
             layout.addWidget(QLabel(f"{name}:"), row, 0)
             layout.addWidget(combo, row, 1)
             self.colour_boxes[slot][part] = combo
+        chosen = {(f, b): use for f, b, use in self.colours.get(slot, {}).get("tones", [])}
+        self.tone_boxes[slot] = []
+        for n, (front, back) in enumerate(self.pairs.get(slot, []), 1):
+            combo = QComboBox()
+            combo.setToolTip(TONE_HELP)
+            combo.addItem(AS_MADE, None)
+            combo.addItem(_swatch(front), f"Front {front}", "front")
+            combo.addItem(_swatch(back), f"Back {back}", "back")
+            combo.setCurrentIndex(max(combo.findData(chosen.get((front, back))), 0))
+            combo.activated.connect(lambda _=0, s=slot: self.change_colours(s))
+            label = QLabel(f"Tone {n}:")
+            label.setToolTip(TONE_HELP)
+            layout.addWidget(label, len(COLOUR_PARTS) + n - 1, 0)
+            layout.addWidget(combo, len(COLOUR_PARTS) + n - 1, 1)
+            self.tone_boxes[slot].append((front, back, combo))
         return box
 
     def change_colours(self, slot: str) -> None:
         """the kit made for slot with the shorts and socks colours chosen in its boxes"""
         chosen = {part: box.currentData() for part, box in self.colour_boxes[slot].items()}
+        tones = [(f, b, box.currentData()) for f, b, box in self.tone_boxes.get(slot, []) if box.currentData()]
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            png = self.recolour(slot, chosen["shorts"], chosen["socks"])
+            png = self.recolour(slot, chosen["shorts"], chosen["socks"], tones)
         except (PhotoKitError, ValueError, OSError) as e:
             QMessageBox.warning(self, self.windowTitle(), f"The colours could not be changed: {e}")
             return
@@ -681,14 +709,17 @@ class PhotoKitDialog(QDialog):
             QGuiApplication.restoreOverrideCursor()
         self.made.textures[slot] = png
         self.colours[slot] = {part: c for part, c in chosen.items() if c}
+        if tones:
+            self.colours[slot]["tones"] = [list(t) for t in tones]
         self.draw_kits()
 
     def show_result(self, made) -> None:
         self.made = made
-        self.palettes = {}
+        self.palettes, self.pairs = {}, {}
         for slot in made.textures if self.palette and self.recolour else ():
             try:
                 self.palettes[slot] = self.palette(slot)
+                self.pairs[slot] = self.tone_pairs(slot) if self.tone_pairs else []
             except (PhotoKitError, ValueError, OSError):  # no models in the game, a damaged texture: as made only
                 pass
         self.make_button.setEnabled(True)

@@ -634,8 +634,11 @@ class MainWindow(QMainWindow):
         def palette(slot: str) -> list[str]:
             return photo_team.kit_palette(files, work, slot, own(slot))
 
-        def recolour(slot: str, shorts: str | None, socks: str | None) -> Path:
-            return photo_team.recolour_kit(files, work, makers_folder(), slot, own(slot), shorts, socks)
+        def recolour(slot: str, shorts: str | None, socks: str | None, tones=()) -> Path:
+            return photo_team.recolour_kit(files, work, makers_folder(), slot, own(slot), shorts, socks, tones)
+
+        def tone_pairs(slot: str) -> list[tuple[str, str]]:
+            return photo_team.kit_tones(files, work, slot, own(slot))
 
         tones = photo_team.saved_tones(work)
         made = photo_team.made_before(work)
@@ -655,6 +658,7 @@ class MainWindow(QMainWindow):
             palette=palette,
             recolour=recolour,
             colours=photo_team.chosen_colours(work),
+            tone_pairs=tone_pairs,
         )
         dialog.method_box.currentIndexChanged.connect(lambda: self._save(kit_method=dialog.method()))
         result = dialog.exec()

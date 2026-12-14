@@ -188,6 +188,12 @@ crest and the maker's logo (drawn black or white when the kit's lighter colour w
 The kit as made is kept (`<kit>_made.png` in the work folder), so As made brings it back; making the kits again
 starts from As made.
 
+**Front and back tones.** The front and back photos of a shirt are often taken in other light, so the same colour
+comes out in two tones (an orange front, a brownish back in shade). Next to the kit, a **Tone** box for each
+colour seen in two tones (the front's colours matched with the back's) chooses **Front** (the back takes the front
+photo's tone), **Back** (the whole shirt takes the back photo's tone) or As made. Only the texels of that colour
+change: the name, number and sponsor printed on the back keep their colours, and the folds their shading.
+
 **Kit versions.** Each kit accepted with Add to changes becomes a new version of that kit, named by its method and
 numbered (`mapping 1`, `mapping 2`, `drawn 1`, ...), and the game's own kit is kept as `default` (the kit as the game
 has it without what the app installed). Each version keeps its texture, the photos it was made from and its notes, in

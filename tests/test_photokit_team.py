@@ -579,3 +579,32 @@ def test_open_again_a_version_as_made_into_an_empty_work_folder(tmp_path):
     assert not (other / "home_made.png").exists() and (other / "ref" / "home_1.png").is_file()
     t = json.loads((other / "team.json").read_text(encoding="utf-8"))
     assert (t["method"], t["colours"]) == ("drawn", {})
+
+
+def test_align_the_tones_of_the_front_and_back_photos(fake_game, mapped, tmp_path):
+    work, _ = mapped
+    makers = tmp_path / "makers"
+    made = team.make_team(fake_game, 186, work, makers)
+    shirt = team.mapping.load(fake_game, models.KitModels())
+    tex = np.asarray(Image.open(made.textures["p1"]).convert("RGB")).astype(int)
+    front, back, rest = team._sides(shirt, tex.shape[0])
+    assert front.any() and back.any() and not (back & rest).any() and (front & ~rest).sum() == 0
+    red_back = back & (np.abs(tex - RED).max(-1) < 10)
+    red_front = front & (np.abs(tex - RED).max(-1) < 10)
+    tex[red_back] -= (20, 0, 0)  # the back photo darker
+    Image.fromarray(tex.astype(np.uint8)).save(made.textures["p1"])
+    pairs = team.kit_tones(fake_game, work, "p1")
+    assert len(pairs) == 1  # red, darker on the back; the white band is one tone
+    f, b = pairs[0]
+    assert np.abs(team._rgb(f) - RED).max() <= 2 and np.abs(team._rgb(b) - (np.array(RED) - (20, 0, 0))).max() <= 2
+
+    png = team.recolour_kit(fake_game, work, makers, "p1", tones=[(f, b, "front")])
+    out = np.asarray(Image.open(png).convert("RGB")).astype(int)
+    assert np.abs(out[red_back] - RED).max() <= 2 and np.abs(out[red_front] - RED).max() <= 2
+    assert team.chosen_colours(work) == {"p1": {"tones": [[f, b, "front"]]}}
+
+    png = team.recolour_kit(fake_game, work, makers, "p1", socks="#000000", tones=[(f, b, "back")])
+    out = np.asarray(Image.open(png).convert("RGB")).astype(int)
+    darker = np.array(RED) - (20, 0, 0)
+    assert np.abs(out[red_back] - darker).max() <= 2 and np.abs(out[red_front] - darker).max() <= 2
+    assert team.chosen_colours(work) == {"p1": {"socks": "#000000", "tones": [[f, b, "back"]]}}
