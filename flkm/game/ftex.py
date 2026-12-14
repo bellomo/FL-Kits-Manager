@@ -14,8 +14,8 @@ from pathlib import Path
 
 from PIL import Image
 
-DXT1, DXT5, BC7 = 2, 4, 11
-_FOURCC = {DXT1: b"DXT1", DXT5: b"DXT5"}
+DXT1, DXT3, DXT5, BC7 = 2, 3, 4, 11  # DXT3 (BC2): kits of some packs, like the English National League
+_FOURCC = {DXT1: b"DXT1", DXT3: b"DXT3", DXT5: b"DXT5"}
 _DXGI_BC7 = 98
 
 
@@ -86,7 +86,7 @@ def to_image(tex: Ftex, mip: int = 0, opaque: bool = False) -> Image.Image:
     """one mip as an RGBA image (mip 1, 2, ... are half, a quarter, ... of the size: quick previews). opaque: alpha
     set to 255, for kit textures, whose alpha the game does not use as transparency (BC7 kits of Mod Studio keep it
     near 0)."""
-    if tex.format not in (DXT1, DXT5, BC7):
+    if tex.format not in (DXT1, DXT3, DXT5, BC7):
         raise FtexError(f"texture format {tex.format} not supported")
     width, height = max(4, tex.width >> mip), max(4, tex.height >> mip)
     dds = _dds_header(tex.format, width, height) + mip_data(tex, mip)

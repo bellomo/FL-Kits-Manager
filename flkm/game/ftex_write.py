@@ -3,7 +3,7 @@ the file the user chooses.
 
 - An image becomes DXT5 with every mip down to 1x1 (mips under 4x4 still take a whole block), like the game's kits
   (2048x2048: 12 mips). The DXT5 blocks come from Pillow's DDS encoder.
-- A DDS keeps its blocks (DXT1, DXT5/BC3, BC7) when it has every mip; else it is decoded and encoded again.
+- A DDS keeps its blocks (DXT1, DXT3/BC2, DXT5/BC3, BC7) when it has every mip; else it is decoded and encoded again.
 - The header of the kit being replaced can be kept: only format, size and mip count change (rebuilding the game's
   files this way works in the game).
 """
@@ -16,12 +16,12 @@ from pathlib import Path
 from PIL import Image
 
 from flkm.game import ftex
-from flkm.game.ftex import BC7, DXT1, DXT5, FtexError
+from flkm.game.ftex import BC7, DXT1, DXT3, DXT5, FtexError
 
 CHUNK = 0x4000  # the game's files keep each mip in zlib chunks of 16 KB
 KIT_SIDES = (256, 512, 1024, 2048, 4096)
-_FOURCC = {b"DXT1": DXT1, b"DXT5": DXT5}
-_DXGI = {71: DXT1, 72: DXT1, 77: DXT5, 78: DXT5, 98: BC7, 99: BC7}  # BC1, BC3, BC7 (UNORM and SRGB)
+_FOURCC = {b"DXT1": DXT1, b"DXT3": DXT3, b"DXT5": DXT5}
+_DXGI = {71: DXT1, 72: DXT1, 74: DXT3, 75: DXT3, 77: DXT5, 78: DXT5, 98: BC7, 99: BC7}  # BC1/2/3/7, UNORM+SRGB
 _DDS_MIPS = 0x20000  # DDS header flag: the mip count is set
 
 
@@ -83,11 +83,13 @@ def from_dds(data: bytes, header: bytes | None = None) -> bytes:
         dxgi = struct.unpack_from("<I", data, 128)[0]
         fmt, start = _DXGI.get(dxgi), 148
         if fmt is None:
-            raise FtexError(f"DDS format {dxgi} is not supported: use DXT1, DXT5 or BC7.")
+            raise FtexError(f"DDS format {dxgi} is not supported: use DXT1, DXT3, DXT5 or BC7.")
     else:
         fmt = _FOURCC.get(fourcc)
         if fmt is None:
-            raise FtexError(f"DDS format {fourcc.decode('ascii', 'replace')} is not supported: use DXT1, DXT5 or BC7.")
+            raise FtexError(
+                f"DDS format {fourcc.decode('ascii', 'replace')} is not supported: use DXT1, DXT3, DXT5 or BC7."
+            )
     if count < max(width, height).bit_length():  # not every mip: decode it and make them
         try:
             image = Image.open(io.BytesIO(data))

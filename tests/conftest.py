@@ -182,6 +182,11 @@ def dxt1_block(rgb565: int) -> bytes:
     return struct.pack("<HHI", rgb565, rgb565, 0)
 
 
+def dxt3_block(rgb565: int, alpha: int = 15) -> bytes:
+    """a 4x4 DXT3/BC2 block of one colour and one 4-bit alpha (0-15)"""
+    return bytes([alpha * 0x11]) * 8 + dxt1_block(rgb565)
+
+
 def dxt5_block(rgb565: int, alpha: int = 255) -> bytes:
     """a 4x4 DXT5/BC3 block of one colour and one alpha"""
     return struct.pack("<BB", alpha, alpha) + b"\0" * 6 + dxt1_block(rgb565)

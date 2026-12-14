@@ -3,7 +3,7 @@ Formats met in the game: 2 = DXT1, 4 = DXT5, 11 = BC7."""
 
 import pytest
 
-from conftest import bc7_block, build_ftex, dxt1_block, dxt5_block
+from conftest import bc7_block, build_ftex, dxt1_block, dxt3_block, dxt5_block
 from flkm.game import ftex
 
 RED565, BLUE565 = 0xF800, 0x001F
@@ -44,6 +44,8 @@ def test_full_size_chunk_of_64_kb_is_read():
         (4, dxt5_block(RED565), (255, 0, 0, 255)),
         (4, dxt5_block(BLUE565, alpha=0), (0, 0, 255, 0)),
         (2, dxt1_block(BLUE565), (0, 0, 255, 255)),
+        (3, dxt3_block(RED565), (255, 0, 0, 255)),  # the English National League's kits
+        (3, dxt3_block(BLUE565, alpha=0), (0, 0, 255, 0)),
         (11, bc7_block(255, 129, 1), (255, 129, 1, 255)),
     ],
 )

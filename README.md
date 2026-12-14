@@ -381,7 +381,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/game/files.py` | Where the game takes a file from: livecpk roots, then `download/`, then `Data/` CPKs |
 | `flkm/game/pesdb.py` | Database tables: WESYS unpacking, teams, competitions and their names, entries, countries |
 | `flkm/game/recipe.py` | Mod Studio recipe of the active world: the country of each league Mod Studio adds |
-| `flkm/game/ftex.py` | FTEX textures (DXT1, DXT5, BC7) decoded to images |
+| `flkm/game/ftex.py` | FTEX textures (DXT1, DXT3, DXT5, BC7) decoded to images |
 | `flkm/game/ftex_write.py` | FTEX textures written from blocks, images (DXT5 with mips) and DDS files; kit textures |
 | `flkm/game/kits.py` | Which kits a team wears (kitserver folder or game files) |
 | `flkm/game/logos.py` | Team crests and competition logos: their game files, the one the game uses, new ones from a picture |

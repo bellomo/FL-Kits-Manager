@@ -23,6 +23,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...)
   with its photos and notes; **Version** under each kit chooses the one the game is to have (Deploy installs it,
   `· in the game` marks the one installed); **Delete a version** after asking.
+- Fixed: kits in DXT3 textures (FTEX format 3, as in the English National League packs) could not be read; DDS
+  files in DXT3/BC2 can be used too.
 
 ## 0.0.1
 

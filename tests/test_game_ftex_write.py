@@ -9,7 +9,7 @@ import struct
 import pytest
 from PIL import Image
 
-from conftest import bc7_block, build_ftex, dxt1_block, dxt5_block
+from conftest import bc7_block, build_ftex, dxt1_block, dxt3_block, dxt5_block
 from flkm.game import ftex, ftex_write
 
 RED = (220, 20, 30, 255)
@@ -106,6 +106,8 @@ def test_an_image_that_is_not_square_or_not_a_power_of_two_is_refused():
     [
         (b"DXT5", None, dxt5_block(0x07E0), ftex.DXT5),
         (b"DXT1", None, dxt1_block(0x07E0), ftex.DXT1),
+        (b"DXT3", None, dxt3_block(0x07E0), ftex.DXT3),
+        (None, 74, dxt3_block(0x07E0), ftex.DXT3),
         (None, 98, bc7_block(0, 255, 0), ftex.BC7),
         (None, 99, bc7_block(0, 255, 0), ftex.BC7),
         (None, 77, dxt5_block(0x07E0), ftex.DXT5),
