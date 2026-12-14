@@ -116,6 +116,26 @@ def kit_pair(tex, mask):
     return (a, b) if la >= lb else (b, a)
 
 
+PALETTE_MAX = 4  # the kit's colours offered for the shorts and socks
+
+
+def palette(tex, mask, n=PALETTE_MAX, de=20.0, min_share=0.03) -> list[np.ndarray]:
+    """the kit's colours (RGB), most common first: the dominant colour of the texels in mask, then the dominant colour
+    of what is more than `de` from every colour found, while that covers at least `min_share` of the texels; at most
+    n. [] for an empty mask."""
+    if not mask.any():
+        return []
+    rgb = np.asarray(tex, float)[mask]
+    lab = to_lab(rgb)
+    left = np.ones(len(rgb), bool)
+    out: list[np.ndarray] = []
+    while len(out) < n and left.sum() >= min_share * len(rgb):
+        c = dominant_colour(rgb[left])
+        out.append(c)
+        left &= np.linalg.norm(lab - to_lab(c[None])[0], axis=1) > de
+    return out
+
+
 def kit_colours(tex, mask):
     """(main colour, number colour) of the texels in mask (the seen torso front); (None, None) for an empty mask"""
     main, num = two_colours(tex, mask)

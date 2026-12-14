@@ -179,6 +179,12 @@ cut from the photos and kept in `%APPDATA%\FLKitsManager\makers`, so the next te
 when their photos hide it. **Add to changes** stages the kits like **Replace…**: they wait for Deploy. The photos stay
 in the team's work folder (`%APPDATA%\FLKitsManager\photokits\<team id>`), and the dialog opens with them next time.
 
+**Shorts and socks colour.** Next to each kit made, **Shorts** and **Socks** choose their colour among the kit's
+colours (read from its shirt, most common first) or **As made**: the shorts become plain in that colour with the
+crest and the maker's logo (drawn black or white when the kit's lighter colour would not show), the socks plain.
+The kit as made is kept (`<kit>_made.png` in the work folder), so As made brings it back; making the kits again
+starts from As made.
+
 **Kit versions.** Each kit accepted with Add to changes becomes a new version of that kit, named by its method and
 numbered (`mapping 1`, `mapping 2`, `drawn 1`, ...), and the game's own kit is kept as `default` (the kit as the game
 has it without what the app installed). Each version keeps its texture, the photos it was made from and its notes, in

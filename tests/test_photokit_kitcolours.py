@@ -171,3 +171,15 @@ def test_kit_pair_of_a_one_colour_shirt():
 
 def test_kit_pair_of_an_empty_mask():
     assert kitcolours.kit_pair(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
+
+
+def test_palette_most_common_first_and_only_real_colours():
+    img = np.zeros((N, N, 3))
+    img[:] = NAVY
+    img[:, 120:180] = YELLOW  # 30%
+    img[:, 180:196] = RED  # 8%
+    img[:, 196:] = WHITE  # 2%: too little to be one of the kit's colours
+    got = kitcolours.palette(img, ALL)
+    assert len(got) == 3 and all(close(c, e) for c, e in zip(got, (NAVY, YELLOW, RED)))
+    assert len(kitcolours.palette(img, ALL, n=2)) == 2
+    assert kitcolours.palette(img, np.zeros((N, N), bool)) == []

@@ -18,11 +18,13 @@ import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import cv2
+import numpy as np
 from PIL import Image
 
 from flkm.game import logos
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, cutout, lower, mapping, models
+from flkm.photokit import PhotoKitError, cutout, kitcolours, lower, mapping, models, uvraster
 from flkm.photokit.build import build_team
 from flkm.photokit.draft import draft_team, write_team_json
 from flkm.photokit.maker import find_maker, save_maker
@@ -200,8 +202,8 @@ def make_team(
     write_team_json(path, team)
     if name:
         notes.append(f"maker: {name} ({'new in the cache' if new else 'from the cache'})")
-    for old in folder.glob("*.png"):  # textures of kits made before and not made now
-        if old.stem in SLOTS:
+    for old in folder.glob("*.png"):  # textures of kits made before (and as made, before a colour change)
+        if old.stem in SLOTS or old.stem.removesuffix(MADE) in SLOTS:
             old.unlink()
     chosen = {slot: (kit_models or {}).get(slot, models.KitModels()) for slot in SLOTS.values()}
     if method == "drawn":
@@ -279,6 +281,85 @@ def saved_tones(folder) -> dict[str, str]:
 def _read(path: str) -> dict:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+# ---- the shorts and socks colour, changed after the kits are made: <kit>_made.png keeps the kit as made, <kit>.png
+# is it with the colours chosen, recorded in team.json ("colours": {kit: {"shorts": "#rrggbb", "socks": ...}})
+
+MADE = "_made"
+COLOUR_PARTS = ("shorts", "socks")
+KIT_OF = {slot: kit for kit, slot in SLOTS.items()}
+
+
+def _hex(c) -> str:
+    return "#%02x%02x%02x" % tuple(int(round(float(v))) for v in c)
+
+
+def _rgb(h: str) -> np.ndarray:
+    return np.array([int(h[i : i + 2], 16) for i in (1, 3, 5)], float)
+
+
+def _as_made(folder: Path, kit: str) -> Path:
+    made = folder / f"{kit}{MADE}.png"
+    return made if made.is_file() else folder / f"{kit}.png"
+
+
+def _fit(mask: np.ndarray, size: int) -> np.ndarray:
+    """a model's texel mask at the texture's size"""
+    if mask.shape[0] == size:
+        return mask
+    return cv2.resize(mask.astype(np.uint8), (size, size), interpolation=cv2.INTER_NEAREST).astype(bool)
+
+
+def _models(game, kit_models):
+    shirt, low = mapping.load(game, kit_models), lower.load(game, kit_models)
+    if shirt is None or low is None:
+        raise PhotoKitError("the game's kit models were not found: the colours cannot be changed")
+    return shirt, low
+
+
+def kit_palette(game, folder, slot: str, kit_models=models.KitModels()) -> list[str]:
+    """the colours of the kit made for slot ("#rrggbb", most common first), read from its shirt as made"""
+    shirt, _ = _models(game, kit_models)
+    with Image.open(_as_made(Path(folder), KIT_OF[slot])) as im:
+        tex = np.asarray(im.convert("RGB"))
+    return [_hex(c) for c in kitcolours.palette(tex, _fit(uvraster.uv_islands(shirt), tex.shape[0]))]
+
+
+def chosen_colours(folder) -> dict[str, dict[str, str]]:
+    """slot -> part -> the colour chosen for the shorts and socks of the kits made (team.json); none: as made"""
+    path = Path(folder) / "team.json"
+    colours = _read(str(path)).get("colours", {}) if path.is_file() else {}
+    return {SLOTS[k]: v for k, v in colours.items() if k in SLOTS}
+
+
+def recolour_kit(game, folder, makers_dir, slot: str, kit_models=models.KitModels(), shorts=None, socks=None) -> Path:
+    """the kit made for slot with plain shorts and socks in the colours given ("#rrggbb"; None: as made), from the kit
+    as made (kept as <kit>_made.png): the shorts with the crest and the maker's logo, like plain shorts made without
+    their photo. Writes <kit>.png and records the colours in team.json; returns <kit>.png."""
+    folder, kit = Path(folder), KIT_OF[slot]
+    png, made = folder / f"{kit}.png", folder / f"{kit}{MADE}.png"
+    shirt, low = _models(game, kit_models)
+    if not made.is_file():
+        shutil.copyfile(png, made)
+    with Image.open(made) as im:
+        tex = np.asarray(im.convert("RGB"), float)
+    size = tex.shape[0]
+    team = _read(str(folder / "team.json")) if (folder / "team.json").is_file() else {"kits": {}}
+    if shorts:
+        light, _ = kitcolours.kit_pair(tex, _fit(uvraster.uv_islands(shirt), size))
+        crest = Image.open(folder / "crest.png") if (folder / "crest.png").is_file() else None
+        maker_png = Path(makers_dir) / f"{team['maker']}.png" if team.get("maker") else None
+        maker = Image.open(maker_png) if maker_png and maker_png.is_file() else None
+        tex = lower.plain_shorts(tex, _fit(low.shorts_mask(), size), _rgb(shorts), light, crest, maker)
+    if socks:
+        tex[_fit(low.socks_mask(), size)] = _rgb(socks)
+    Image.fromarray(np.clip(tex, 0, 255).astype(np.uint8)).save(png)
+    chosen = {part: c for part, c in (("shorts", shorts), ("socks", socks)) if c}
+    colours = {k: v for k, v in team.get("colours", {}).items() if k != kit}
+    team["colours"] = colours | ({kit: chosen} if chosen else {})
+    write_team_json(str(folder / "team.json"), team)
+    return png
 
 
 def slot_photos(folder) -> dict[str, list[Path]]:

@@ -579,6 +579,15 @@ class MainWindow(QMainWindow):
                 files, team.id, work, makers_folder(), crest=crest, tones=tones, method=method, kit_models=kit_models
             )
 
+        def own(slot: str) -> models.KitModels:
+            return kit_models.get(slot, models.KitModels())
+
+        def palette(slot: str) -> list[str]:
+            return photo_team.kit_palette(files, work, slot, own(slot))
+
+        def recolour(slot: str, shorts: str | None, socks: str | None) -> Path:
+            return photo_team.recolour_kit(files, work, makers_folder(), slot, own(slot), shorts, socks)
+
         tones = photo_team.saved_tones(work)
         made = photo_team.made_before(work)
         if made is not None:
@@ -594,6 +603,9 @@ class MainWindow(QMainWindow):
             view=self.page.view,
             made=made,
             method=self.settings.kit_method,
+            palette=palette,
+            recolour=recolour,
+            colours=photo_team.chosen_colours(work),
         )
         dialog.method_box.currentIndexChanged.connect(lambda: self._save(kit_method=dialog.method()))
         if dialog.exec() != QDialog.Accepted:

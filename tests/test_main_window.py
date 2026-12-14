@@ -1639,3 +1639,21 @@ def test_delete_a_version_asks_first(qtbot, game, photo_dialogs, dialogs):
     assert not w.page.cards[0].delete_version_button.isVisibleTo(w.page.cards[0])
     w.delete_version("p1", "default")
     assert dialogs.warnings == ["The default version cannot be deleted: it is the game's own kit, or it is gone."]
+
+
+def test_the_dialog_changes_the_colours_in_the_teams_work_folder(qtbot, game, photo_dialogs, dialogs, monkeypatch):
+    w = bologna(qtbot, game)
+    asked = []
+    monkeypatch.setattr(photo_team, "kit_palette", lambda files, work, slot, own: asked.append(own) or ["#000000"])
+
+    def recolour(files, work, makers, slot, own, shorts, socks):
+        asked.append((work, makers, slot, own, shorts, socks))
+        return work / "home.png"
+
+    monkeypatch.setattr(photo_team, "recolour_kit", recolour)
+    photo_dialogs.accept = False
+    w.page.photos_button.click()
+    d = photo_dialogs.opened[0]
+    assert d.palette("p2") == ["#000000"] and d.colours == {}
+    assert d.recolour("p1", "#000000", None) == work_folder() / "home.png"
+    assert asked == [models.KitModels(), (work_folder(), makers_folder(), "p1", models.KitModels(), "#000000", None)]

@@ -404,3 +404,85 @@ def test_make_team_by_mapping_without_the_models_or_photos(fake_game, mapped, tm
 def test_make_team_unknown_method(fake_game, tmp_path):
     with pytest.raises(PhotoKitError, match="no method painted: mapping or drawn"):
         team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="painted")
+
+
+# ---- the shorts and socks colour, changed after the kits are made
+
+
+def colour_masks():
+    import fake_shirt
+    from flkm.photokit import lower
+
+    low = lower.Lower(*fake_shirt.lower_meshes())
+    return low.shorts_mask(), low.socks_mask()
+
+
+def test_change_the_shorts_and_socks_colour(fake_game, mapped, tmp_path):
+    work, _ = mapped
+    makers = tmp_path / "makers"
+    made = team.make_team(fake_game, 186, work, makers)
+    as_made = np.asarray(Image.open(made.textures["p1"]).convert("RGB"))
+    hexes = team.kit_palette(fake_game, work, "p1")
+    assert np.abs(team._rgb(hexes[0]) - RED).max() <= 3 and "#ffffff" in hexes  # red with a white band
+    assert team.chosen_colours(work) == {}
+    png = team.recolour_kit(fake_game, work, makers, "p1", shorts="#ffffff", socks="#000000")
+    shorts, socks = colour_masks()
+    tex = np.asarray(Image.open(png).convert("RGB"))
+    assert png == work / "home.png" and (np.asarray(Image.open(work / "home_made.png").convert("RGB")) == as_made).all()
+    assert (tex[socks] == 0).all() and (tex[shorts] == 255).mean() > 0.9
+    crest = tex[199:210, 11:22].reshape(-1, 3)
+    assert (np.abs(crest.astype(int) - CREST_COLOUR[:3]).max(-1) < 10).any()  # the crest stays on the shorts
+    maker = tex[199:210, 237:247].reshape(-1, 3)
+    assert (maker.max(-1) < 60).any()  # the maker's logo: the kit's light colour is white too, so black
+    assert team.chosen_colours(work) == {"p1": {"shorts": "#ffffff", "socks": "#000000"}}
+    assert team.kit_palette(fake_game, work, "p1") == hexes  # read from the kit as made
+
+    png = team.recolour_kit(fake_game, work, makers, "p1", socks="#00ff00")  # the shorts as made again
+    tex = np.asarray(Image.open(png).convert("RGB"))
+    assert (tex[shorts] == as_made[shorts]).all() and (tex[socks] == (0, 255, 0)).all()
+    assert team.chosen_colours(work) == {"p1": {"socks": "#00ff00"}}
+    team.recolour_kit(fake_game, work, makers, "p1")
+    assert team.chosen_colours(work) == {} and (np.asarray(Image.open(png).convert("RGB")) == as_made).all()
+
+    team.recolour_kit(fake_game, work, makers, "p1", socks="#00ff00")
+    team.make_team(fake_game, 186, work, makers)  # made again: as made, no colours chosen
+    assert not (work / "home_made.png").exists() and team.chosen_colours(work) == {}
+
+
+def test_change_the_colours_without_crest_maker_or_team_json(fake_game, mapped, tmp_path):
+    work, _ = mapped
+    team.make_team(fake_game, 186, work, tmp_path / "makers")
+    other = tmp_path / "other"
+    other.mkdir()
+    shutil.copyfile(work / "home.png", other / "home.png")
+    team.recolour_kit(fake_game, other, tmp_path / "makers", "p1", shorts="#0000ff")
+    t = json.loads((other / "team.json").read_text(encoding="utf-8"))
+    assert t == {"colours": {"home": {"shorts": "#0000ff"}}, "kits": {}}
+    t["maker"] = "gone"  # a maker no longer in the cache
+    (other / "team.json").write_text(json.dumps(t), encoding="utf-8")
+    png = team.recolour_kit(fake_game, other, tmp_path / "makers", "p1", shorts="#0000ff")
+    shorts, _ = colour_masks()
+    assert (np.asarray(Image.open(png).convert("RGB"))[shorts] == (0, 0, 255)).all()  # no crest, no logo
+
+
+def test_chosen_colours_read_from_team_json(tmp_path):
+    assert team.chosen_colours(tmp_path) == {}
+    colours = {"away": {"socks": "#111111"}, "fourth": {"socks": "#222222"}}
+    (tmp_path / "team.json").write_text(json.dumps({"colours": colours, "kits": {}}), encoding="utf-8")
+    assert team.chosen_colours(tmp_path) == {"p2": {"socks": "#111111"}}
+
+
+def test_colours_without_the_games_models(fake_game, mapped, tmp_path, monkeypatch):
+    work, _ = mapped
+    team.make_team(fake_game, 186, work, tmp_path / "makers")
+    monkeypatch.setattr(team.lower, "load", lambda game, kit_models: None)
+    with pytest.raises(PhotoKitError, match="the colours cannot be changed"):
+        team.kit_palette(fake_game, work, "p1")
+
+
+def test_masks_fitted_to_the_texture_size():
+    mask = np.zeros((4, 4), bool)
+    mask[:2, :2] = True
+    assert team._fit(mask, 4) is mask
+    big = team._fit(mask, 8)
+    assert big.shape == (8, 8) and big[:4, :4].all() and not big[4:].any()

@@ -272,6 +272,18 @@ def maker_colour(shorts, light) -> np.ndarray:
     return kitcolours.black_or_white(shorts)
 
 
+def plain_shorts(tex, mask, colour, light, crest=None, maker=None) -> np.ndarray:
+    """a copy of tex with plain shorts (the texels in mask) in colour, the crest on the right leg and the maker's logo
+    on the left one, drawn in the kit's lighter colour `light` (black or white when that is not readable)"""
+    out = np.asarray(tex, float).copy()
+    out[mask] = colour
+    if crest is not None:
+        out = paste_logo(out, crest, CREST_BOX)
+    if maker is not None:
+        out = paste_logo(out, maker, MAKER_BOX, maker_colour(colour, light))
+    return out
+
+
 def kit(shirt: mapping.Shirt, low: Lower, photos: dict, sess, crest=None, maker=None) -> Kit:
     """the whole kit: the shirt, then the shorts and socks from their photos (photos["shorts"], photos["socks"]) or
     plain in the kit's colours; plain shorts get the crest and the maker's logo (images, optional)"""
@@ -280,11 +292,7 @@ def kit(shirt: mapping.Shirt, low: Lower, photos: dict, sess, crest=None, maker=
     shorts_colour = dark if photos.get("shorts") is None else None
     socks_colour = light if photos.get("socks") is None else None
     if shorts_colour is not None:
-        tex[low.shorts_mask()] = shorts_colour
-        if crest is not None:
-            tex = paste_logo(tex, crest, CREST_BOX)
-        if maker is not None:
-            tex = paste_logo(tex, maker, MAKER_BOX, maker_colour(shorts_colour, light))
+        tex = plain_shorts(tex, low.shorts_mask(), shorts_colour, light, crest, maker)
     if socks_colour is not None:
         tex[low.socks_mask()] = socks_colour
     if photos.get("shorts") is not None:

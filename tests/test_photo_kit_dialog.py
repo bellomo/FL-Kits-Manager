@@ -586,3 +586,84 @@ def test_the_method_chosen_first_and_the_kits_on_their_own_models(qtbot, tmp_pat
     d.make_kits()
     assert asked == ["drawn"] and drawn == [(models.KitModels(collar=40), False), (None, True)]
     assert make(qtbot, tmp_path, method="painted").method() == "mapping"  # not a method: the first one
+
+
+# ---- the shorts and socks colour of the kits made
+
+
+class Recolour:
+    """stands in for the team's palette and recolour: the colours of each kit, and the kit repainted (a new file)"""
+
+    def __init__(self, tmp_path, fail=None):
+        self.tmp_path, self.fail, self.calls = tmp_path, fail, []
+
+    def palette(self, slot):
+        if slot == "p2":
+            raise photo_kit_dialog.PhotoKitError("the game's kit models were not found")
+        return ["#c81e28", "#ffffff"]
+
+    def recolour(self, slot, shorts, socks):
+        self.calls.append((slot, shorts, socks))
+        if self.fail:
+            raise self.fail
+        return texture(self.tmp_path / "work", f"{slot}_new.png", (0, 0, 200))
+
+
+def colour_dialog(qtbot, tmp_path, **kw):
+    r = Recolour(tmp_path, **kw)
+    d = make(qtbot, tmp_path, palette=r.palette, recolour=r.recolour, colours={"p1": {"socks": "#ffffff"}})
+    d.show_result(made_team(tmp_path))
+    return d, r
+
+
+def test_the_shorts_and_socks_colour_of_a_kit_made(qtbot, tmp_path):
+    d, r = colour_dialog(qtbot, tmp_path)
+    assert set(d.colour_boxes) == {"p1"}  # the away kit: no models, as made only
+    shorts, socks = d.colour_boxes["p1"]["shorts"], d.colour_boxes["p1"]["socks"]
+    assert [shorts.itemText(i) for i in range(shorts.count())] == ["As made", "#c81e28", "#ffffff"]
+    assert shorts.currentData() is None and socks.currentData() == "#ffffff"  # chosen before
+    assert not shorts.itemIcon(1).isNull() and "crest" in shorts.toolTip() and "crest" not in socks.toolTip()
+    texts = [getattr(d.result_grid.itemAt(i).widget(), "text", str)() for i in range(d.result_grid.count())]
+    assert "<b>Colours</b>" in texts
+    shorts.setCurrentIndex(1)
+    shorts.activated.emit(1)
+    assert r.calls == [("p1", "#c81e28", "#ffffff")]
+    assert d.made.textures["p1"] == tmp_path / "work" / "p1_new.png"
+    assert d.colours == {"p1": {"shorts": "#c81e28", "socks": "#ffffff"}}
+    assert d.colour_boxes["p1"]["shorts"].currentData() == "#c81e28"  # drawn again with the choice
+    socks = d.colour_boxes["p1"]["socks"]
+    socks.setCurrentIndex(0)
+    socks.activated.emit(0)
+    assert r.calls[-1] == ("p1", "#c81e28", None) and d.colours == {"p1": {"shorts": "#c81e28"}}
+
+
+def test_colours_that_cannot_be_changed(qtbot, tmp_path, monkeypatch):
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: warned.append((title, text)))
+    d, r = colour_dialog(qtbot, tmp_path, fail=OSError("disk full"))
+    d.colour_boxes["p1"]["shorts"].setCurrentIndex(2)
+    d.colour_boxes["p1"]["shorts"].activated.emit(2)
+    assert warned == [("Kits from photos: Crotone", "The colours could not be changed: disk full")]
+    assert d.made.textures["p1"] == tmp_path / "work" / "p1.png" and d.colours == {"p1": {"socks": "#ffffff"}}
+    assert QApplication.overrideCursor() is None
+
+
+def test_kits_made_again_are_as_made(qtbot, tmp_path):
+    r = Recolour(tmp_path)
+    d = make(
+        qtbot,
+        tmp_path,
+        lambda c, t, m: made_team(tmp_path),
+        chosen={("home", "shirt"): photo(tmp_path, "home_1.png")},
+        palette=r.palette,
+        recolour=r.recolour,
+        colours={"p1": {"socks": "#ffffff"}},
+    )
+    d.make_button.click()
+    assert d.colours == {} and d.colour_boxes["p1"]["socks"].currentData() is None
+
+
+def test_without_palette_no_colours(qtbot, tmp_path):
+    d = make(qtbot, tmp_path)
+    d.show_result(made_team(tmp_path))
+    assert d.palettes == {} and d.colour_boxes == {}
