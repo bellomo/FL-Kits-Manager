@@ -363,6 +363,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/game/kits.py` | Which kits a team wears (kitserver folder or game files) |
 | `flkm/game/logos.py` | Team crests and competition logos: their game files, the one the game uses, new ones from a picture |
 | `flkm/photokit/cutout.py` | Pixel mapping: the garment cut out of a photo (U2-Net with onnxruntime, GrabCut without the model), white balance |
+| `flkm/photokit/deshade.py` | Pixel mapping: folds and shadows taken away from a garment photo, its printed parts found |
+| `flkm/photokit/smoothmap.py` | Pixel mapping: a smooth, nearly affine map from the model to the photo, robust to bad points |
 | `flkm/photokit/photo.py` | Kits from photos: what a photo shows (from its file name), where the garment is on it |
 | `flkm/photokit/colour.py` | Hex colours, colours measured on a photo (body, sleeves, collar), contrast |
 | `flkm/photokit/logo.py` | Logos on a shirt photo (maker, crest, sponsors): found, cut out with their colours, measured |
