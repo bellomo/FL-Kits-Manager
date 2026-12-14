@@ -179,6 +179,15 @@ cut from the photos and kept in `%APPDATA%\FLKitsManager\makers`, so the next te
 when their photos hide it. **Add to changes** stages the kits like **Replace…**: they wait for Deploy. The photos stay
 in the team's work folder (`%APPDATA%\FLKitsManager\photokits\<team id>`), and the dialog opens with them next time.
 
+**Kit versions.** Each kit accepted with Add to changes becomes a new version of that kit, named by its method and
+numbered (`mapping 1`, `mapping 2`, `drawn 1`, ...), and the game's own kit is kept as `default` (the kit as the game
+has it without what the app installed). Each version keeps its texture, the photos it was made from and its notes, in
+`%APPDATA%\FLKitsManager\versions\<team id>\<kit>\<version>`; the same kits accepted again are not a new version.
+So you can try other photos and keep every result. Under each kit that has versions, **Version** chooses the one the
+game is to have: it waits for Deploy like Replace…, and `· in the game` marks the one the game has (read from the
+deploys, so it follows Undo too). **Delete a version** deletes one for good, after asking (never the default, nor the
+one in the game or waiting for Deploy).
+
 To undo a try: **Cancel** before Add to changes stages nothing; after it, **Keep the current kit** or Changes →
 **Discard all changes**. **Clear** deletes the team's work folder (the copies of the photos, the
 pictures pasted, the logos cut from them, the kits made) after asking: it cannot be undone, and your own photo files
@@ -309,9 +318,11 @@ again).
 | M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long; the long sleeves' cuffs share the texture with the shorts) and back without a photo, number colour | ✅ [`7f471e9`](https://github.com/bellomo/FL-Kits-Manager/commit/7f471e9) |
 | M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ [`9a29974`](https://github.com/bellomo/FL-Kits-Manager/commit/9a29974) |
 | M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ [`7f8813a`](https://github.com/bellomo/FL-Kits-Manager/commit/7f8813a) |
-| M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ |
-| M18 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
-| M19 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
+| M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ [`8dae11e`](https://github.com/bellomo/FL-Kits-Manager/commit/8dae11e) |
+| M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ⏳ |
+| M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ⏳ |
+| M20 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
+| M21 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -341,7 +352,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id |
-| `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin or as texture, Replace…, Kits from photos… and kits waiting for Deploy |
+| `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
+| `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |
 | `flkm/competition_page.py` | Competition page: the three variants of its logo on light and dark, Replace logo… |
 | `flkm/photo_kit_dialog.py` | Kits from photos dialog: photos added, dropped or pasted in boxes, kits made in the background, current and new |

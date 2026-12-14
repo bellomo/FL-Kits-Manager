@@ -266,6 +266,49 @@ def test_made_before(tmp_path):
     (tmp_path / "crest.png").write_bytes(b"png")
     made = team.made_before(tmp_path)
     assert (made.folder, made.textures, made.maker, made.notes) == (tmp_path, {"p2": tmp_path / "away.png"}, None, [])
+    assert made.method == "drawn"  # no team.json, or one made before the methods: drawn
+    (tmp_path / "team.json").write_text(json.dumps({"method": "mapping", "kits": {}}), encoding="utf-8")
+    assert team.made_before(tmp_path).method == "mapping"
+    (tmp_path / "team.json").write_text(json.dumps({"kits": {}}), encoding="utf-8")
+    assert team.made_before(tmp_path).method == "drawn"
+
+
+def test_slot_photos_and_notes(tmp_path):
+    ref = tmp_path / "ref"
+    ref.mkdir()
+    for name in ("home_1.png", "back_home_1.jpg", "away_socks_1.png", "pasted.png"):
+        (ref / name).write_bytes(b"")
+    assert {s: [p.name for p in ps] for s, ps in team.slot_photos(tmp_path).items()} == {
+        "p1": ["back_home_1.jpg", "home_1.png"],
+        "p2": ["away_socks_1.png"],
+    }
+    assert team.slot_photos(tmp_path / "none") == {}
+    notes = ["maker: x (from the cache)", "home: no photo of the socks", "gk: no shirt front", "away: own models"]
+    assert team.slot_notes(notes, ["p1", "p2"]) == {
+        "p1": ["maker: x (from the cache)", "home: no photo of the socks"],
+        "p2": ["maker: x (from the cache)", "away: own models"],
+    }
+
+
+def test_keep_versions(tmp_path, home):
+    from flkm.kit_versions import TeamVersions
+
+    png = tmp_path / "home.png"
+    Image.new("RGB", (256, 256), RED).save(png)
+    (tmp_path / "ref").mkdir()
+    (tmp_path / "ref" / "home_1.png").write_bytes(b"photo")
+    old = tmp_path / "u186p1.ftex"
+    old.write_bytes(build_ftex(4, 4, 4, [dxt5_block(0)]))
+    versions = TeamVersions(home, 186)
+    made = team.MadeTeam(tmp_path, {"p1": png, "p2": png}, None, notes=["home: no photo of the socks"])
+    kept = team.keep_versions(versions, made, {"p1": kits.Kit(186, "p1", "kitserver", file=old)})
+    assert kept.textures == {s: versions.get(s, "mapping 1").texture for s in ("p1", "p2")}
+    assert [v.name for v in versions.list("p1")] == ["default", "mapping 1"]
+    assert [v.name for v in versions.list("p2")] == ["mapping 1"]  # the game has no away kit: no default
+    assert versions.get("p1", "default").texture.read_bytes() == old.read_bytes()
+    first = versions.get("p1", "mapping 1")
+    assert [p.name for p in first.photos] == ["home_1.png"] and first.notes == ("home: no photo of the socks",)
+    assert versions.get("p2", "mapping 1").photos == () and made.textures["p1"] == png  # made itself unchanged
 
 
 # ---- the mapping method (the fake shirt model of fake_shirt.py, small textures)

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 import flkm
-from flkm import catalog, claude, claude_kits, claude_run, deploy, logo_pack, mannequin, pack, settings
+from flkm import catalog, claude, claude_kits, claude_run, deploy, kit_versions, logo_pack, mannequin, pack, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_kits_window import Job, KitProgressWindow
 from flkm.competition_page import CompetitionPage
@@ -47,7 +47,7 @@ from flkm.photokit.maker import makers_folder
 from flkm.photokit import models
 from flkm.photokit import team as photo_team
 from flkm.staging import Staging
-from flkm.team_page import PENDING_COLOUR, TeamPage, common_folder, kit_picture, slot_name
+from flkm.team_page import PENDING_COLOUR, TeamPage, VersionChoice, common_folder, kit_picture, slot_name
 from flkm.team_tree import TeamTree
 
 APP_NAME = "FL Kits Manager"
@@ -260,6 +260,8 @@ class MainWindow(QMainWindow):
         self.page.crest_replace_requested.connect(self.replace_crest)
         self.page.crest_discard_requested.connect(self.keep_crest)
         self.page.photos_requested.connect(self.kits_from_photos)
+        self.page.version_chosen.connect(self.choose_version)
+        self.page.version_delete_requested.connect(self.delete_version)
         self.comp_tree.competition_selected.connect(self.show_competition)
         self.comp_page.replace_requested.connect(self.replace_logo)
         self.comp_page.discard_requested.connect(self.keep_logo)
@@ -314,10 +316,30 @@ class MainWindow(QMainWindow):
         elif team_id is not None and self.catalog.get(team_id) and not self.tree.select_team(team_id):
             self.show_team(team_id)  # the search hides it
 
+    def _versions(self, team_id: int) -> kit_versions.TeamVersions:
+        return kit_versions.TeamVersions(settings.home(), team_id)
+
+    def _version_choices(self, team_id: int, staged: dict) -> dict[str, VersionChoice]:
+        """slot -> the versions of each kit that has some, the one in the game and the one chosen"""
+        versions = self._versions(team_id)
+        installed = deploy.installed(settings.home(), team_id)
+        out = {}
+        for slot in versions.slots():
+            listed = versions.list(slot)
+            in_game = versions.in_game(slot, installed)
+            chosen = versions.of_source(slot, staged[slot].source) if slot in staged else in_game
+            tips = {v.name: "\n".join([v.made.replace("T", " "), *v.notes]).strip() for v in listed}
+            out[slot] = VersionChoice(tuple(v.name for v in listed), in_game, chosen, tips)
+        return out
+
     def show_team(self, team_id: int) -> None:
         staged = self.staging.for_team(team_id)
+        versions = self._version_choices(team_id, staged)
 
         def label(c) -> str:
+            version = versions[c.slot].chosen if c.slot in versions else None
+            if version:
+                return f"Version {version}, not deployed yet"
             if c.kind == "kit":
                 return f"New kit from {c.source.split(': ')[0]}, not deployed yet"  # the pack; its folder: tooltip
             return f"New kit, not deployed yet: {Path(c.source).name}"
@@ -328,7 +350,11 @@ class MainWindow(QMainWindow):
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.page.show_team(
-                self.catalog.get(team_id), self.catalog.kits(team_id), pending, self._made_from_photos(team_id)
+                self.catalog.get(team_id),
+                self.catalog.kits(team_id),
+                pending,
+                self._made_from_photos(team_id),
+                versions,
             )
         finally:
             QGuiApplication.restoreOverrideCursor()
@@ -573,10 +599,45 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.Accepted:
             return
         try:
-            photo_team.stage_textures(self.staging, team.id, team.name, dialog.made, game_kits)
+            photo_team.stage_textures(self.staging, team.id, team.name, dialog.made, game_kits)  # usable kits only
+            originals = {k.slot: k for k in kit_versions.original_kits(files, team.id)}  # kept as "default"
+            made = photo_team.keep_versions(self._versions(team.id), dialog.made, originals)
+            photo_team.stage_textures(self.staging, team.id, team.name, made, game_kits)  # staged as the versions
         except (ftex.FtexError, ValueError, OSError) as e:
             QMessageBox.warning(self, APP_NAME, f"The kits from the photos cannot be used: {e}")
         self._changes_made()
+
+    def choose_version(self, slot: str, name: str) -> None:
+        """the version of a kit the game is to have: staged like Replace…, or nothing staged when the game has it"""
+        team, versions = self.catalog.get(self.team_id), self._versions(self.team_id)
+        version = versions.get(slot, name)
+        if version is None:
+            return
+        if name == versions.in_game(slot, deploy.installed(settings.home(), team.id)):
+            self.staging.remove(team.id, slot)
+        else:
+            try:
+                kit = next((k for k in self.catalog.kits(team.id) if k.slot == slot), None)
+                header = kit.texture().data[:0x40] if kit else None
+                self.staging.add(team.id, team.name, slot, version.texture, header)
+            except (ftex.FtexError, ValueError, OSError) as e:
+                QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be used for this kit: {e}")
+                return
+        self._changes_made()
+
+    def delete_version(self, slot: str, name: str) -> None:
+        team = self.catalog.get(self.team_id)
+        question = (
+            f"Delete the {name} version of the {slot_name(slot)} kit of {team.name}? Its texture and its photos are "
+            "deleted for good."
+        )
+        if not self._ask(question):
+            return
+        try:
+            self._versions(team.id).delete(slot, name)
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be deleted: {e}")
+        self.show_team(team.id)
 
     def keep_kit(self, slot: str) -> None:
         self.staging.remove(self.team_id, slot)

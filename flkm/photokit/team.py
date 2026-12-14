@@ -15,7 +15,7 @@ stage_textures then stages them like Replace… does: they wait for Deploy.
 
 import json
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from PIL import Image
@@ -261,7 +261,10 @@ def made_before(folder) -> MadeTeam | None:
     them; None when there are none."""
     folder = Path(folder)
     textures = {slot: folder / f"{kit}.png" for kit, slot in SLOTS.items() if (folder / f"{kit}.png").is_file()}
-    return MadeTeam(folder, textures, None) if textures else None
+    if not textures:
+        return None
+    method = _read(str(folder / "team.json")).get("method", "drawn") if (folder / "team.json").is_file() else "drawn"
+    return MadeTeam(folder, textures, None, method=method)  # team.json before the methods: drawn
 
 
 def saved_tones(folder) -> dict[str, str]:
@@ -276,6 +279,42 @@ def saved_tones(folder) -> dict[str, str]:
 def _read(path: str) -> dict:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def slot_photos(folder) -> dict[str, list[Path]]:
+    """slot -> every photo of that kit in <folder>\\ref (copy_photos names them)"""
+    ref = Path(folder) / "ref"
+    out: dict[str, list[Path]] = {}
+    for p in photos_in_folder(ref) if ref.is_dir() else []:
+        kit, _ = kit_part(p.name)
+        if kit:
+            out.setdefault(SLOTS[kit], []).append(p)
+    return out
+
+
+def slot_notes(notes: list[str], slots) -> dict[str, list[str]]:
+    """slot -> the notes about that kit ("<kit>: ...") and the ones about every kit"""
+    kit_of = {f"{kit}:": slot for kit, slot in SLOTS.items()}
+    out: dict[str, list[str]] = {slot: [] for slot in slots}
+    for note in notes:
+        slot = kit_of.get(note.split(" ", 1)[0])
+        for s in [slot] if slot else slots:
+            if s in out:
+                out[s].append(note)
+    return out
+
+
+def keep_versions(versions, made: MadeTeam, originals: dict) -> MadeTeam:
+    """keeps each kit of made as a new version of its kit (kit_versions.TeamVersions), with its photos and notes, and
+    the game's own kit as the default version (originals: slot -> the game's Kit, without the app's installs);
+    returns made with the versions' textures"""
+    photos, notes = slot_photos(made.folder), slot_notes(made.notes, made.textures)
+    textures = {}
+    for slot, png in made.textures.items():
+        if slot in originals:
+            versions.keep_default(slot, originals[slot].texture().data)
+        textures[slot] = versions.add(slot, made.method, png, photos.get(slot, []), notes[slot]).texture
+    return replace(made, textures=textures)
 
 
 def stage_textures(staging, team_id: int, team_name: str, made: MadeTeam, current: dict) -> list:

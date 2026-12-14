@@ -20,6 +20,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   is for them only. New dependencies: onnxruntime, OpenCV, SciPy.
 - The exe holds the U2-Net model (fetched once by the build and checked by its SHA256; `--check-model` checks the
   exe opens it), `THIRD_PARTY_LICENSES.md` and a `licenses` folder with the third-party license texts.
+- Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...)
+  with its photos and notes; **Version** under each kit chooses the one the game is to have (Deploy installs it,
+  `· in the game` marks the one installed); **Delete a version** after asking.
 
 ## 0.0.1
 

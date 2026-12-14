@@ -366,6 +366,21 @@ def history(home: Path) -> list[Deployment]:
     return out
 
 
+def installed(home: Path, team_id: int) -> dict[str, str]:
+    """slot -> the source of the team's kit the app has in the game now: the newest deploy not undone that installed
+    it (a kit no deploy installed is not here: the game has its own)"""
+    folder = Path(home) / "deploys"
+    out: dict[str, str] = {}
+    for d in sorted(folder.iterdir(), reverse=True) if folder.is_dir() else []:
+        m = _manifest(d)
+        if m.get("undone", False):
+            continue
+        for c in m["changes"]:
+            if c["team_id"] == team_id and c.get("kind") != "logo":
+                out.setdefault(c["slot"], c["source"])
+    return out
+
+
 def _prune(path: Path, stop: set[Path]) -> None:
     """removes the empty folders above a removed file, up to the folders the app writes into"""
     parent = path.parent

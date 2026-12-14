@@ -1,6 +1,7 @@
 """The team page: the team's crest, name and details, and its kits worn by the mannequin or as their texture."""
 
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
@@ -8,6 +9,7 @@ from PySide6.QtCore import QEvent, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -29,6 +31,8 @@ TITLE_EXTRA = 6  # the team name is this many points larger than the text
 COLUMNS = {"mannequin": 2, "texture": 3}
 PENDING_COLOUR = "#d9822b"  # kits waiting for Deploy
 CREST_SIZE = 96  # the crest next to the team name
+IN_GAME = " · in the game"  # after the version the game has, in a kit's Version box
+NOT_A_VERSION = "Another kit (not a version)"
 CREST_VARIANTS = {  # background the version is made for, what the tooltip says
     "b": ((240, 240, 240, 255), "Dark version, for light backgrounds"),
     "w": ((32, 32, 32, 255), "White version, for dark backgrounds"),
@@ -94,6 +98,21 @@ def kit_picture(kit, view: str) -> Image.Image:
     return render.picture(img, view, KIT_HEIGHT, models.of_kit(kit), kit.slot.startswith("g"))
 
 
+@dataclass(frozen=True)
+class VersionChoice:
+    """the versions of a kit (kit_versions.py), as its card shows them"""
+
+    names: tuple  # in order: default, mapping 1, ...
+    in_game: str | None  # the version the game has (None: a kit that is not a version)
+    chosen: str | None  # the version the game will have after Deploy (None: a kit that is not a version)
+    tips: dict = field(default_factory=dict)  # name -> what it is (when made, its notes)
+
+    @property
+    def deletable(self) -> list[str]:
+        """the versions that can be deleted: not the default, not the one in the game or waiting for Deploy"""
+        return [n for n in self.names if n not in ("default", self.in_game, self.chosen)]
+
+
 class KitCard(QWidget):
     """one kit; `pending` = a kit waiting for Deploy, `added` = a kit the team does not have yet (from a pack)"""
 
@@ -105,8 +124,9 @@ class KitCard(QWidget):
         added: bool = False,
         text: str | None = None,
         parent: QWidget | None = None,
+        versions: VersionChoice | None = None,
     ):
-        """text: where the kit is (default: kit.source)"""
+        """text: where the kit is (default: kit.source); versions: the kit's versions (None: it has none)"""
         super().__init__(parent)
         self.kit, self.pending = kit, pending
         self.name = QLabel(slot_name(kit.slot) + (" · new" if pending else ""))
@@ -139,16 +159,48 @@ class KitCard(QWidget):
         )
         self.check_actions = model_menu(self.check_button)
         self.check_button.setVisible(False)  # only a kit made from photos
+        self.version_box = QComboBox(self)
+        self.version_box.setToolTip("The version of this kit the game will have: Deploy installs the one chosen")
+        self.delete_version_button = QPushButton("Delete a version", self)
+        self.delete_version_button.setToolTip(
+            "Delete a version of this kit for good: its texture and its photos (not the default, nor the one in the "
+            "game or waiting for Deploy)"
+        )
+        self.delete_actions: dict[str, QAction] = {}
+        self.version_row = QWidget(self)
+        row = QHBoxLayout(self.version_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel("Version:"))
+        row.addWidget(self.version_box, 1)
+        row.addWidget(self.delete_version_button)
+        self.show_versions(versions)
         buttons = QHBoxLayout()
         buttons.addWidget(self.replace_button)
         buttons.addWidget(self.discard_button)
         buttons.addWidget(self.check_button)
         buttons.addStretch()
         layout = QVBoxLayout(self)
-        for w in (self.name, self.picture, self.source):
+        for w in (self.name, self.picture, self.source, self.version_row):
             layout.addWidget(w)
         layout.addLayout(buttons)
         self.draw(view)
+
+    def show_versions(self, versions: VersionChoice | None) -> None:
+        self.version_row.setVisible(versions is not None)
+        self.version_box.clear()
+        self.delete_actions = {}
+        if versions is None:
+            return
+        if versions.chosen is None:
+            self.version_box.addItem(NOT_A_VERSION, None)
+        for name in versions.names:
+            self.version_box.addItem(name + (IN_GAME if name == versions.in_game else ""), name)
+            self.version_box.setItemData(self.version_box.count() - 1, versions.tips.get(name, ""), Qt.ToolTipRole)
+        self.version_box.setCurrentIndex(self.version_box.findData(versions.chosen))
+        menu = QMenu(self.delete_version_button)
+        self.delete_version_button.setMenu(menu)
+        self.delete_actions = {name: menu.addAction(name) for name in versions.deletable}
+        self.delete_version_button.setVisible(bool(self.delete_actions))
 
     def draw(self, view: str) -> None:
         try:
@@ -173,6 +225,8 @@ class TeamPage(QWidget):
     photos_requested = Signal()  # Kits from photos…
     check_requested = Signal(str, str)  # slot, model: Check with Claude… of a kit made from photos
     team_check_requested = Signal(str)  # model: Check kits with Claude… (all the team's kits made from photos)
+    version_chosen = Signal(str, str)  # slot, version: the version of a kit the game is to have
+    version_delete_requested = Signal(str, str)  # slot, version
 
     def __init__(self, view: str = "mannequin", parent: QWidget | None = None):
         super().__init__(parent)
@@ -276,10 +330,13 @@ class TeamPage(QWidget):
             self._title_font()
         super().changeEvent(event)
 
-    def show_team(self, team: Team, kits: list, pending: dict | None = None, checkable=frozenset()) -> None:
+    def show_team(
+        self, team: Team, kits: list, pending: dict | None = None, checkable=frozenset(), versions: dict | None = None
+    ) -> None:
         """kits: the team's kits; pending: slot -> kit waiting for Deploy, shown instead of the current one;
-        checkable: the slots of the kits made from photos (they have Check with Claude…)"""
-        pending = pending or {}
+        checkable: the slots of the kits made from photos (they have Check with Claude…); versions: slot -> the kit's
+        versions (VersionChoice)"""
+        pending, versions = pending or {}, versions or {}
         self.title.setText(team.name)
         self.details.setText(
             " · ".join(str(v) for v in (f"id {team.id}", team.abbr, team.league, team.country, team.federation) if v)
@@ -293,25 +350,38 @@ class TeamPage(QWidget):
 
         def card(k) -> KitCard:
             if k.slot in pending:
-                return KitCard(pending[k.slot], self.view, pending=True)
+                return KitCard(pending[k.slot], self.view, pending=True, versions=versions.get(k.slot))
             path = k.folder / k.file_name
-            c = KitCard(k, self.view, text=str(path.relative_to(self.folder) if self.folder else path))
+            text = str(path.relative_to(self.folder) if self.folder else path)
+            c = KitCard(k, self.view, text=text, versions=versions.get(k.slot))
             c.source.setToolTip(str(path))
             return c
 
         self.cards = [card(k) for k in kits]
-        self.cards += [KitCard(pending[s], self.view, pending=True, added=True) for s in pending if s not in have]
+        self.cards += [
+            KitCard(pending[s], self.view, pending=True, added=True, versions=versions.get(s))
+            for s in pending
+            if s not in have
+        ]
         self.cards.sort(key=lambda c: (c.kit.slot[0] == "g", int(c.kit.slot[1:])))  # players first, then goalkeepers
         for card in self.cards:
             slot = card.kit.slot
             card.replace_button.clicked.connect(lambda _=False, s=slot: self.replace_requested.emit(s))
             card.discard_button.clicked.connect(lambda _=False, s=slot: self.discard_requested.emit(s))
             card.check_button.setVisible(slot in checkable)
+            box = card.version_box
+            box.activated.connect(lambda i, s=slot, b=box: self._version_chosen(s, b.itemData(i)))
+            for name, action in card.delete_actions.items():
+                action.triggered.connect(lambda _=False, s=slot, n=name: self.version_delete_requested.emit(s, n))
             for model, action in card.check_actions.items():
                 action.triggered.connect(lambda _=False, s=slot, m=model: self.check_requested.emit(s, m))
         self.team_check_button.setVisible(bool(checkable))
         self._place()
         self.empty.setVisible(not self.cards)
+
+    def _version_chosen(self, slot: str, name: str | None) -> None:
+        if name is not None:  # not "another kit": nothing to choose
+            self.version_chosen.emit(slot, name)
 
     def show_crest(
         self,

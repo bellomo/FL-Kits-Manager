@@ -8,7 +8,7 @@ from pathlib import Path, PurePath
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QWidget
 
 import flkm
@@ -1522,3 +1522,120 @@ def test_kits_from_photos_remembers_the_method(qtbot, game, photo_dialogs, dialo
     assert settings.load().kit_method == "drawn"
     w.page.photos_button.click()
     assert photo_dialogs.opened[1].method() == "drawn"
+
+
+# ---- kit versions: the game's kit kept as "default", each kit from photos a new version, chosen on the team page
+
+
+def make_versions(w, photo_dialogs, *colours, method="mapping"):
+    """accepts kits made from photos once per colour: a home kit (and an away one the game does not have)"""
+    for colour in colours:
+        textures = {
+            "p1": kit_png(work_folder() / "home.png", colour=colour),
+            "p2": kit_png(work_folder() / "away.png", colour=colour),
+        }
+        kit_png(work_folder() / "ref" / "home_1.png", 60)
+        photo_dialogs.made = MadeTeam(
+            work_folder(), textures, None, notes=["home: no photo of the socks"], method=method
+        )
+        w.page.photos_button.click()
+
+
+def version_texts(card):
+    return [card.version_box.itemText(i) for i in range(card.version_box.count())]
+
+
+def staged_source(w, slot):
+    return next(c.source for c in w.staging.changes if c.slot == slot)
+
+
+def test_kits_from_photos_are_kept_as_versions_and_staged(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255))
+    versions = w._versions(186)
+    assert [v.name for v in versions.list("p1")] == ["default", "mapping 1"]
+    assert [v.name for v in versions.list("p2")] == ["mapping 1"]  # the game has no away kit
+    assert versions.get("p1", "default").texture.read_bytes() == OLD  # the game's own kit
+    first = versions.get("p1", "mapping 1")
+    assert [p.name for p in first.photos] == ["home_1.png"] and staged_source(w, "p1") == str(first.texture)
+    home, away = w.page.cards
+    assert home.version_row.isVisibleTo(home) and version_texts(home) == ["default · in the game", "mapping 1"]
+    assert home.version_box.currentData() == "mapping 1" and home.source.text() == "Version mapping 1, not deployed yet"
+    assert "home: no photo of the socks" in home.version_box.itemData(1, Qt.ToolTipRole)
+    assert not home.delete_version_button.isVisibleTo(home)  # nothing to delete: default, and the one chosen
+    assert version_texts(away) == ["mapping 1"] and away.version_box.currentData() == "mapping 1"
+    make_versions(w, photo_dialogs, (0, 0, 255))  # the same kits accepted again: no new version
+    assert [v.name for v in versions.list("p1")] == ["default", "mapping 1"]
+
+
+def test_a_kit_without_versions_has_no_version_box(qtbot, game, dialogs):
+    w = bologna(qtbot, game)
+    assert not w.page.cards[0].version_row.isVisibleTo(w.page.cards[0])
+
+
+def test_choose_a_version(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255), (0, 255, 0), method="drawn")
+    home = w.page.cards[0]
+    assert version_texts(home) == ["default · in the game", "drawn 1", "drawn 2"]
+    assert list(home.delete_actions) == ["drawn 1"]
+    home.version_box.activated.emit(0)  # default: the game has it, nothing waits for Deploy
+    assert "p1" not in w.staging.for_team(186) and not w.page.cards[0].pending
+    w.page.cards[0].version_box.activated.emit(1)
+    assert staged_source(w, "p1") == str(w._versions(186).get("p1", "drawn 1").texture)
+    w.choose_version("p1", "drawn 9")  # gone meanwhile: nothing happens
+    assert staged_source(w, "p1").endswith("texture.png")
+
+
+def test_a_version_deployed_is_in_the_game_and_the_default_goes_back(qtbot, game, photo_dialogs, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255))
+    w.deploy_action.trigger()
+    home = w.page.cards[0]
+    assert version_texts(home) == ["default", "mapping 1 · in the game"] and not home.pending
+    home.version_box.activated.emit(0)
+    change = w.staging.for_team(186)["p1"]
+    assert change.source == str(w._versions(186).get("p1", "default").texture)
+    assert w.staging.path(change).read_bytes() == OLD and w.page.cards[0].source.text() == (
+        "Version default, not deployed yet"
+    )
+    w.deploy_action.trigger()
+    assert app_texture(game).read_bytes() == OLD
+    assert w.page.cards[0].version_box.currentText() == "default · in the game"
+
+
+def test_a_kit_that_is_not_a_version(qtbot, game, photo_dialogs, dialogs, tmp_path):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255))
+    dialogs.file = str(new_texture(tmp_path))
+    w.page.cards[0].replace_button.click()
+    home = w.page.cards[0]
+    assert version_texts(home)[0] == "Another kit (not a version)" and home.version_box.currentData() is None
+    assert list(home.delete_actions) == ["mapping 1"]
+    home.version_box.activated.emit(0)  # choosing it again changes nothing
+    assert w.staging.for_team(186)["p1"].source == dialogs.file
+
+
+def test_a_version_that_cannot_be_used(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255), (0, 255, 0))
+    w._versions(186).get("p1", "mapping 1").texture.write_bytes(b"not a picture")
+    w.choose_version("p1", "mapping 1")
+    assert dialogs.warnings[0].startswith("The mapping 1 version cannot be used for this kit:")
+    assert staged_source(w, "p1") == str(w._versions(186).get("p1", "mapping 2").texture)
+
+
+def test_delete_a_version_asks_first(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255), (0, 255, 0))
+    dialogs.answers = [False]
+    w.page.cards[0].delete_actions["mapping 1"].trigger()
+    assert dialogs.asked[0] == (
+        "Delete the mapping 1 version of the Home kit of Bologna FC? Its texture and its photos are deleted for good."
+    )
+    assert w._versions(186).get("p1", "mapping 1") is not None
+    w.page.cards[0].delete_actions["mapping 1"].trigger()
+    assert [v.name for v in w._versions(186).list("p1")] == ["default", "mapping 2"]
+    assert not w.page.cards[0].delete_version_button.isVisibleTo(w.page.cards[0])
+    w.delete_version("p1", "default")
+    assert dialogs.warnings == ["The default version cannot be deleted: it is the game's own kit, or it is gone."]
