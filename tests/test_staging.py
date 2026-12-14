@@ -193,3 +193,18 @@ def test_logo_files_stay_in_the_game_folders_of_logos(home):
         with pytest.raises(ValueError, match="Not a logo file"):
             s.add_logo(186, "Bologna FC", "crest", {bad: b"x"}, "x.png")
     assert s.changes == []
+
+
+def test_a_source_change_has_no_files_and_is_not_a_kit(tmp_path):
+    s = Staging(tmp_path / "staging")
+    s.add_source(7, "Inter", "fan\\Inter")
+    s.add_source(7, "Inter", "Game")  # replaces the first
+    assert [(c.slot, c.kind, c.source) for c in Staging(tmp_path / "staging").changes] == [("source", "source", "Game")]
+    assert s.source_for(7).source == "Game" and s.source_for(8) is None
+    assert s.for_team(7) == {}
+    s.keep_copy(tmp_path / "kept")
+    other = Staging(tmp_path / "other")
+    assert [c.source for c in other.take(tmp_path / "kept")] == ["Game"]
+    assert other.source_for(7).source == "Game"
+    s.remove(7, "source")
+    assert s.changes == []

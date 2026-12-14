@@ -6,6 +6,10 @@ Where a kit goes:
   team to the copy (the kitserver takes the last line of a team);
 - otherwise (kits from the game files): the texture goes to livecpk/FLKitsManager/<game path>, and that root is put
   first in sider.ini (the first root wins).
+A new source for all the team's kits (kit_sources.py) is installed first: the team's folder in the app gets exactly
+the files of the kitserver folder chosen, plus source.txt naming it; for the game's own kits it keeps only
+source.txt saying "Game" (no kit list: the kitserver leaves the game its kits), and it goes away when map.txt names
+no other folder for the team or the source chosen is the one map.txt names.
 Crests and competition logos always go to livecpk/FLKitsManager/<game path>.
 
 Nothing is written while the game runs. map.txt and sider.ini get a <file>.bak-<date> copy before their first change
@@ -22,8 +26,9 @@ import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
+from flkm import kit_sources
 from flkm.game import kitmap, kits, process, sider_ini
 from flkm.staging import Staging
 
@@ -179,11 +184,18 @@ def _link(paths: _Paths, journal: _Journal, today: datetime.date) -> None:
         _write_text(journal, paths.ini, new, bom, today)
 
 
+def _game_marker(folder: Path) -> bool:
+    """the app's folder of a team only says that its kits are the game's own"""
+    marker = folder / kit_sources.SOURCE_FILE
+    return marker.is_file() and marker.read_text(encoding="utf-8").strip() == kit_sources.GAME
+
+
 def _kit_folder(paths: _Paths, kit_map: kitmap.KitMap, team_id: int) -> Path | None:
-    """the team's kitserver folder: the app's copy, else the folder map.txt names (if it exists)"""
+    """the team's kitserver folder: the app's copy (None when it says the game's own kits), else the folder map.txt
+    names (if it exists)"""
     folder = paths.app_folder(team_id)
     if folder is not None:
-        return folder
+        return None if _game_marker(folder) else folder
     source = kit_map.path_of(team_id)
     return source if source is not None and source.is_dir() else None
 
@@ -210,16 +222,55 @@ def _put_kit(journal: _Journal, folder: Path, staging: Staging, change, listed: 
         _list_kit(journal, folder, change.slot)
 
 
+def _source_folder(paths: _Paths, folder: str) -> Path | None:
+    """the kitserver folder of a source change (None: the game's own kits)"""
+    return None if folder == kit_sources.GAME else paths.kits / PureWindowsPath(folder)
+
+
+def _empty_folders(folder: Path) -> None:
+    """removes the empty folders in folder, and folder itself when it is left empty"""
+    for d in sorted((p for p in folder.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        if not any(d.iterdir()):
+            d.rmdir()
+    if not any(folder.iterdir()):
+        folder.rmdir()
+
+
+def _put_source(paths: _Paths, journal: _Journal, original: kitmap.KitMap, change) -> None:
+    """the team's folder in the app gets the kits of the source chosen (see the module's text)"""
+    folder = paths.app_folder(change.team_id) or paths.app_kits / f"{change.team_id} {_safe(change.team_name)}"
+    for f in sorted(p for p in folder.rglob("*") if p.is_file()) if folder.is_dir() else []:
+        journal.remove(f)
+    entry = original.entries.get(change.team_id)
+    source = _source_folder(paths, change.source)
+    if source is not None and not (entry and entry.folder.lower() == change.source.lower()):
+        for f in sorted(p for p in source.rglob("*") if p.is_file()):
+            journal.write(folder / f.relative_to(source), f.read_bytes())
+    if (source is not None or entry) and not (entry and entry.folder.lower() == change.source.lower()):
+        journal.write(folder / kit_sources.SOURCE_FILE, change.source.encode("utf-8"))
+    if folder.is_dir():
+        _empty_folders(folder)
+
+
 def _install(paths: _Paths, journal: _Journal, staging: Staging) -> None:
     """writes the staged kits, whole kits first (a texture may go into a kit folder they make); _check_slots has made
     sure that every texture for a kitserver team has a kit to go into"""
+    original = kitmap.parse(kitmap.with_app_block(_read(paths.map)[0], []))
+    for change in (c for c in staging.changes if c.kind == "source"):
+        _put_source(paths, journal, original, change)
     kit_map = kitmap.load(paths.map)
     made: set[Path] = set()  # kit folders this deploy makes from nothing (it keeps their kit lists)
     for change in (c for c in staging.changes if c.kind == "logo"):
         for path, data in staging.logo_files(change).items():
             journal.write(paths.app_root / path, data)
-    for change in sorted((c for c in staging.changes if c.kind != "logo"), key=lambda c: c.kind != "kit"):
+    for change in sorted((c for c in staging.changes if c.kind in ("kit", "texture")), key=lambda c: c.kind != "kit"):
         folder = paths.app_folder(change.team_id)
+        if folder is not None and _game_marker(folder):
+            if change.kind == "kit":  # a kit of its own: the folder is no longer a mark
+                journal.remove(folder / kit_sources.SOURCE_FILE)
+                made.add(folder)
+            else:
+                folder = None
         if folder is None:
             source = _kit_folder(paths, kit_map, change.team_id)
             if source is not None or change.kind == "kit":
@@ -240,10 +291,16 @@ def _install(paths: _Paths, journal: _Journal, staging: Staging) -> None:
 
 
 def _check_slots(paths: _Paths, staging: Staging) -> None:
-    """refuses, before anything is written, a texture for a kit that the team's kitserver folder will not have"""
+    """refuses, before anything is written, a source folder that is gone and a texture for a kit that the team's
+    kitserver folder will not have"""
     kit_map = kitmap.load(paths.map)
+    for change in (c for c in staging.changes if c.kind == "source"):
+        source = _source_folder(paths, change.source)
+        if source is not None and not source.is_dir():
+            raise DeployError(f"{change.team_name}: the kit folder {change.source} is gone.")
     for change in (c for c in staging.changes if c.kind == "texture"):
-        folder = _kit_folder(paths, kit_map, change.team_id)
+        chosen = staging.source_for(change.team_id)
+        folder = _source_folder(paths, chosen.source) if chosen else _kit_folder(paths, kit_map, change.team_id)
         new_kits = any(c.kind == "kit" for c in staging.changes if c.team_id == change.team_id)
         if folder is None and not new_kits:
             continue  # kits from the game files: the texture goes to the app's livecpk root
@@ -340,6 +397,8 @@ def _manifest(folder: Path) -> dict:
 
 
 def _item(c: dict) -> str:
+    if c.get("kind") == "source":
+        return f"{c['team_name']}: kits from {c['source']}"
     what = {"crest": "crest", "emblem": "logo"}.get(c["slot"]) or kits.slot_name(c["slot"])
     return f"{c['team_name']}: {what}"
 
@@ -366,19 +425,24 @@ def history(home: Path) -> list[Deployment]:
     return out
 
 
-def installed(home: Path, team_id: int) -> dict[str, str]:
-    """slot -> the source of the team's kit the app has in the game now: the newest deploy not undone that installed
+def installed_all(home: Path) -> dict[int, dict[str, str]]:
+    """team -> slot -> the source of the kit the app has in the game now: the newest deploy not undone that installed
     it (a kit no deploy installed is not here: the game has its own)"""
     folder = Path(home) / "deploys"
-    out: dict[str, str] = {}
+    out: dict[int, dict[str, str]] = {}
     for d in sorted(folder.iterdir(), reverse=True) if folder.is_dir() else []:
         m = _manifest(d)
         if m.get("undone", False):
             continue
         for c in m["changes"]:
-            if c["team_id"] == team_id and c.get("kind") != "logo":
-                out.setdefault(c["slot"], c["source"])
+            if c.get("kind") not in ("logo", "source"):
+                out.setdefault(c["team_id"], {}).setdefault(c["slot"], c["source"])
     return out
+
+
+def installed(home: Path, team_id: int) -> dict[str, str]:
+    """slot -> the source of the team's kit the app has in the game now (installed_all)"""
+    return installed_all(home).get(team_id, {})
 
 
 def _prune(path: Path, stop: set[Path]) -> None:

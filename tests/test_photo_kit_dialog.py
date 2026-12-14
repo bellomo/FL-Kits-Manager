@@ -711,7 +711,7 @@ def test_save_keeps_the_kits_without_adding_them(qtbot, tmp_path):
 
 def test_a_colour_in_two_tones_takes_the_front_or_back_tone(qtbot, tmp_path):
     d, r = colour_dialog(qtbot, tmp_path, colours={"p1": {"tones": [["#c81e28", "#b41e28", "back"]]}})
-    [(front, back, box)] = d.tone_boxes["p1"]
+    [(front, back, box)] = d.pair_boxes["p1"]
     assert (front, back) == ("#c81e28", "#b41e28") and box.toolTip() == photo_kit_dialog.TONE_HELP
     assert [box.itemText(i) for i in range(box.count())] == ["As made", "Front #c81e28", "Back #b41e28"]
     assert box.currentData() == "back" and not box.itemIcon(2).isNull()  # chosen before
@@ -719,8 +719,9 @@ def test_a_colour_in_two_tones_takes_the_front_or_back_tone(qtbot, tmp_path):
     box.activated.emit(1)
     assert r.calls == [("p1", None, None, [("#c81e28", "#b41e28", "front")])]
     assert d.colours == {"p1": {"tones": [["#c81e28", "#b41e28", "front"]]}}
-    [(_, _, box)] = d.tone_boxes["p1"]  # drawn again with the choice
+    [(_, _, box)] = d.pair_boxes["p1"]  # drawn again with the choice
     assert box.currentData() == "front"
     box.setCurrentIndex(0)
     box.activated.emit(0)
     assert r.calls[-1] == ("p1", None, None, []) and d.colours == {"p1": {}}
+    assert d.tones() == {}  # make the kits again: the photos' colours boxes are not the tone boxes

@@ -1,8 +1,11 @@
 """The team list: a tree federation > country > league > team with the number of teams of each group, and a search box
-(name or id) that shows only the teams found, opened up when they are few. Choosing a team tells the window which."""
+(name or id) that shows only the teams found, opened up when they are few. Choosing a team tells the window which.
+The Sources filter shows only the teams with kits from the sources ticked (all of them with 'Only these sources', the
+ones in the game with 'Kits in the game now')."""
 
 from PySide6.QtCore import Qt
 
+from flkm import kit_sources
 from flkm.catalog import Catalog, Team
 from flkm.team_tree import TeamTree
 
@@ -96,3 +99,59 @@ def test_without_a_catalog_the_tree_is_empty(qtbot):
     qtbot.addWidget(t)
     t.search.setText("x")
     assert t.tree.topLevelItemCount() == 0
+
+
+class FakeIndex:
+    """kit_sources.Index: what each team has and what the game uses now"""
+
+    HAVE = {186: {"Game", "fan"}, 98: {"fan", "Photos"}, 73947: {"_FL26Megapack"}}
+    NOW = {186: {"fan"}, 98: {"fan", "Photos"}, 73947: {"_FL26Megapack"}}
+
+    def all_names(self):
+        return ["Game", "Photos", "_FL26Megapack", "fan"]
+
+    def names(self, team_id):
+        return self.HAVE.get(team_id, set())
+
+    def now(self, team_id):
+        return self.NOW.get(team_id, {"Game"})
+
+
+def shown(tree):
+    out = []
+    for item in top(tree):
+        stack = [item]
+        while stack:
+            i = stack.pop()
+            if i.data(0, Qt.UserRole) is not None:
+                out.append(i.data(0, Qt.UserRole))
+            stack += [i.child(n) for n in range(i.childCount())]
+    return sorted(out)
+
+
+def test_filter_by_sources(qtbot):
+    t = make_tree(qtbot)
+    t.set_sources(FakeIndex())
+    assert list(t.source_actions) == ["Game", "Photos", "_FL26Megapack", "fan"] and t.source_button.text() == "Sources"
+    assert shown(t) == [12, 98, 101, 186, 900, 73947]  # nothing ticked: every team
+    t.source_actions["fan"].setChecked(True)
+    assert shown(t) == [98, 186] and t.source_button.text() == "Sources (1)"
+    assert top(t)[0].isExpanded()  # few teams: opened up
+    t.only_action.setChecked(True)
+    assert shown(t) == []  # both have another source
+    t.source_actions["Photos"].setChecked(True)
+    assert shown(t) == [98]
+    t.only_action.setChecked(False)
+    t.source_actions["Photos"].setChecked(False)
+    t.source_actions["Game"].setChecked(True)
+    t.now_action.setChecked(True)
+    assert shown(t) == [12, 98, 101, 186, 900]  # Aalborg uses Mod Studio's kits
+    t.set_sources(FakeIndex())  # read again: the ticks stay
+    assert t.chosen == {"fan", "Game"} and t.source_actions["fan"].isChecked()
+    t.show_all()
+    assert t.chosen == set() and shown(t) == [12, 98, 101, 186, 900, 73947]
+
+
+def test_a_tree_without_sources_keeps_every_team(qtbot):
+    t = make_tree(qtbot)
+    assert t._kept(TEAMS[0]) and kit_sources.GAME == "Game"

@@ -40,6 +40,7 @@ from flkm import (
     claude_run,
     deploy,
     export,
+    kit_sources,
     kit_versions,
     logo_pack,
     mannequin,
@@ -60,7 +61,15 @@ from flkm.photokit.maker import makers_folder
 from flkm.photokit import models
 from flkm.photokit import team as photo_team
 from flkm.staging import Staging
-from flkm.team_page import PENDING_COLOUR, TeamPage, VersionChoice, common_folder, kit_picture, slot_name
+from flkm.team_page import (
+    PENDING_COLOUR,
+    SourceChoice,
+    TeamPage,
+    VersionChoice,
+    common_folder,
+    kit_picture,
+    slot_name,
+)
 from flkm.team_tree import TeamTree
 
 APP_NAME = "FL Kits Manager"
@@ -130,6 +139,7 @@ class MainWindow(QMainWindow):
         self.settings = settings.load()
         self.staging = Staging(settings.home() / "staging")
         self.catalog: catalog.Catalog | None = None
+        self.sources: kit_sources.Index | None = None  # where every team's kits can come from
         self.game_dir: Path | None = None
         self.team_id: int | None = None  # the team whose page is open
         self.comp_id: int | None = None  # the competition whose page is open
@@ -282,6 +292,7 @@ class MainWindow(QMainWindow):
         self.page.version_chosen.connect(self.choose_version)
         self.page.version_delete_requested.connect(self.delete_version)
         self.page.version_edit_requested.connect(self.edit_version)
+        self.page.source_chosen.connect(self.choose_source)
         self.comp_tree.competition_selected.connect(self.show_competition)
         self.comp_page.replace_requested.connect(self.replace_logo)
         self.comp_page.discard_requested.connect(self.keep_logo)
@@ -312,9 +323,12 @@ class MainWindow(QMainWindow):
         try:
             self.catalog = catalog.load(game_dir)
             mannequin.use(self.catalog.files)  # the game's models wear the kits (the texture without them)
+            home = settings.home()
+            self.sources = kit_sources.build(self.catalog.files, home, deploy.installed_all(home))
         finally:
             QGuiApplication.restoreOverrideCursor()
         self.game_dir, self.team_id, self.comp_id = game_dir, None, None
+        self.tree.set_sources(self.sources)
         self.tree.set_catalog(self.catalog)
         self.comp_tree.set_catalog(self.catalog)
         self.start_text.setText("Choose a team on the left.")
@@ -352,6 +366,32 @@ class MainWindow(QMainWindow):
             out[slot] = VersionChoice(tuple(v.name for v in listed), in_game, chosen, tips)
         return out
 
+    def _source_choice(self, team_id: int) -> SourceChoice:
+        """the sources all the team's kits can come from (not the photos: their kits are versions of each kit)"""
+        options = [(s.name, s.folder or s.name) for s in self.sources.sources(team_id) if s.name != kit_sources.PHOTOS]
+        in_game = self.sources.now_folder(team_id) or kit_sources.GAME
+        if in_game not in [value for _, value in options]:  # e.g. the app's own folder of whole kits imported
+            options.insert(0, (kit_sources.source_name(in_game), in_game))
+        staged = self.staging.source_for(team_id)
+        return SourceChoice(tuple(options), in_game, staged.source if staged else in_game)
+
+    def _team_kits(self, team_id: int) -> list:
+        """the team's kits: the game's now, or the ones of the source waiting for Deploy"""
+        staged = self.staging.source_for(team_id)
+        if staged is None:
+            return self.catalog.kits(team_id)
+        folder = None if staged.source == kit_sources.GAME else staged.source
+        return kit_sources.source_kits(self.catalog.files, team_id, folder)
+
+    def choose_source(self, value: str) -> None:
+        """where all the team's kits are to come from: staged, or nothing staged when the game has it"""
+        team = self.catalog.get(self.team_id)
+        if value == self._source_choice(team.id).in_game:
+            self.staging.remove(team.id, "source")
+        else:
+            self.staging.add_source(team.id, team.name, value)
+        self._changes_made()
+
     def show_team(self, team_id: int) -> None:
         staged = self.staging.for_team(team_id)
         versions = self._version_choices(team_id, staged)
@@ -371,13 +411,14 @@ class MainWindow(QMainWindow):
         try:
             self.page.show_team(
                 self.catalog.get(team_id),
-                self.catalog.kits(team_id),
+                self._team_kits(team_id),
                 pending,
                 self._made_from_photos(team_id),
                 versions,
             )
         finally:
             QGuiApplication.restoreOverrideCursor()
+        self.page.show_sources(self._source_choice(team_id))
         for card in self.page.cards:
             if card.pending:
                 card.source.setToolTip(staged[card.kit.slot].source)  # the whole path of the chosen file or pack
@@ -739,7 +780,10 @@ class MainWindow(QMainWindow):
     def deploy_changes(self) -> None:
         changes = self.staging.changes
         listing = "\n".join(
-            f"{c.team_name}: {slot_name(c.slot)}{' (whole kit)' if c.kind == 'kit' else ''}" for c in changes
+            f"{c.team_name}: kits from {c.source}"
+            if c.kind == "source"
+            else f"{c.team_name}: {slot_name(c.slot)}{' (whole kit)' if c.kind == 'kit' else ''}"
+            for c in changes
         )
         what = _waiting(changes)
         question = (

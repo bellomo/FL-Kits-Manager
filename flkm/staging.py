@@ -5,6 +5,8 @@
 - "kit": a whole kitserver kit from a pack, <folder>/files/u<team><slot>/ with config.txt and its textures.
 - "logo": a team's crest (slot "crest") or a competition's logo (slot "emblem", team_id = the competition's id),
   <folder>/files/<slot>_<id>/<game path of each PNG>.
+- "source": where all the team's kits come from (slot "source", no files): a kitserver folder as map.txt names it,
+  or "Game" for the game's own kits (kit_sources.py).
 A new change for the same kit replaces the old one; a new logo keeps the staged files it does not replace.
 """
 
@@ -16,6 +18,7 @@ from pathlib import Path
 from flkm.game import ftex, ftex_write
 
 LOGO_FOLDER = "common/render/symbol/"  # crests and competition logos are below this game folder
+SOURCE = "source"  # the slot of a source change
 
 
 @dataclass(frozen=True)
@@ -25,7 +28,7 @@ class Change:
     slot: str
     file: str  # name of the copy in <folder>/files (a file for a texture, a folder for a kit)
     source: str  # where it comes from: the file the user chose, or the pack and its team folder
-    kind: str = "texture"  # "texture", "kit" or "logo"
+    kind: str = "texture"  # "texture", "kit", "logo" or "source"
     texture: str = ""  # kit: the name of the kit's texture in its folder
 
 
@@ -118,6 +121,13 @@ class Staging:
             target.write_bytes(data)
         return self._put(change)
 
+    def add_source(self, team_id: int, team_name: str, folder: str) -> Change:
+        """stages where all the team's kits come from: a kitserver folder (as map.txt names it) or "Game" """
+        return self._put(Change(team_id, team_name, SOURCE, f"{SOURCE}_{team_id}", folder, kind=SOURCE))
+
+    def source_for(self, team_id: int) -> Change | None:
+        return next((c for c in self.changes if c.kind == SOURCE and c.team_id == team_id), None)
+
     def logo(self, slot: str, owner_id: int) -> Change | None:
         return next((c for c in self.changes if c.kind == "logo" and (c.slot, c.team_id) == (slot, owner_id)), None)
 
@@ -127,7 +137,7 @@ class Staging:
 
     def for_team(self, team_id: int) -> dict[str, Change]:
         """the team's kits waiting for Deploy, by slot"""
-        return {c.slot: c for c in self.changes if c.team_id == team_id and c.kind != "logo"}
+        return {c.slot: c for c in self.changes if c.team_id == team_id and c.kind in ("texture", "kit")}
 
     def remove(self, team_id: int, slot: str) -> None:
         for c in [c for c in self.changes if (c.team_id, c.slot) == (team_id, slot)]:
@@ -138,7 +148,9 @@ class Staging:
     def keep_copy(self, folder: Path) -> None:
         """copies the staged changes (list and files) to folder, a staging area of its own"""
         copy = Staging(folder)
-        shutil.copytree(self.folder / "files", copy.folder / "files")
+        copy.folder.mkdir(parents=True, exist_ok=True)
+        if (self.folder / "files").is_dir():  # not with source changes only
+            shutil.copytree(self.folder / "files", copy.folder / "files")
         copy.changes = list(self.changes)
         copy._save()
 
@@ -151,7 +163,7 @@ class Staging:
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.is_dir():
                 shutil.copytree(src, dst)
-            else:
+            elif src.is_file():  # a source change has no file
                 shutil.copy2(src, dst)
             self._put(change)
         return other.changes

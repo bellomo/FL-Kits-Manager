@@ -1,8 +1,13 @@
-"""The team list: a tree federation > country > league > team, with a search box (name or id)."""
+"""The team list: a tree federation > country > league > team, with a search box (name or id) and a filter by the
+sources of the teams' kits (kit_sources.py)."""
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
+    QHBoxLayout,
     QLineEdit,
+    QMenu,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QTreeWidgetItemIterator,
@@ -10,11 +15,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from flkm import kit_sources
 from flkm.catalog import Catalog
 
 OPEN_UP = 50  # a search that finds at most this many teams shows them all opened up
 NONE_NAMES = ("Other", "Unknown country", "No league")  # names for a missing federation, country, league
 _TEAM_ID = Qt.UserRole
+SOURCES_HELP = (
+    "Show only the teams with kits from the sources ticked: Game (the game's own kits), Photos (kits made from "
+    "photos) or a kitserver folder (fan, _FL26Megapack for Mod Studio, ...). 'Only these sources': the team has no "
+    "other source. 'Kits in the game now': the sources of the kits the game uses now, not all the ones it has."
+)
 
 
 class TeamTree(QWidget):
@@ -25,11 +36,27 @@ class TeamTree(QWidget):
         self.catalog: Catalog | None = None
         self.search = QLineEdit(placeholderText="Search a team by name or id")
         self.search.setClearButtonEnabled(True)
+        self.sources: kit_sources.Index | None = None
+        self.chosen: set[str] = set()
+        self.source_button = QToolButton(text="Sources", popupMode=QToolButton.InstantPopup)
+        self.source_button.setToolTip(SOURCES_HELP)
+        self.source_menu = QMenu(self.source_button)
+        self.source_button.setMenu(self.source_menu)
+        self.source_actions: dict[str, QAction] = {}
+        self.only_action = QAction("Only these sources", self, checkable=True)
+        self.now_action = QAction("Kits in the game now", self, checkable=True)
+        self.all_action = QAction("Show all teams", self)
+        self.only_action.toggled.connect(self._refill)
+        self.now_action.toggled.connect(self._refill)
+        self.all_action.triggered.connect(self.show_all)
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.search)
+        row = QHBoxLayout()
+        row.addWidget(self.search, 1)
+        row.addWidget(self.source_button)
+        layout.addLayout(row)
         layout.addWidget(self.tree)
         self.search.textChanged.connect(self._fill)
         self.tree.currentItemChanged.connect(self._chosen)
@@ -38,11 +65,47 @@ class TeamTree(QWidget):
         self.catalog = catalog
         self._fill(self.search.text())
 
+    def set_sources(self, index: kit_sources.Index) -> None:
+        """the sources of every team: the filter offers the ones some team has (the ticked ones stay ticked)"""
+        self.sources = index
+        names = index.all_names()
+        self.chosen &= set(names)
+        self.source_menu.clear()
+        self.source_actions = {}
+        for name in names:
+            action = self.source_menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(name in self.chosen)
+            action.toggled.connect(lambda on, n=name: self._choose(n, on))
+            self.source_actions[name] = action
+        self.source_menu.addSeparator()
+        for action in (self.only_action, self.now_action, self.all_action):
+            self.source_menu.addAction(action)
+        self._refill()
+
+    def _choose(self, name: str, on: bool) -> None:
+        (self.chosen.add if on else self.chosen.discard)(name)
+        self._refill()
+
+    def show_all(self) -> None:
+        for action in self.source_actions.values():
+            action.setChecked(False)
+
+    def _refill(self) -> None:
+        self.source_button.setText(f"Sources ({len(self.chosen)})" if self.chosen else "Sources")
+        self._fill(self.search.text())
+
+    def _kept(self, team) -> bool:
+        if self.sources is None:
+            return True
+        have = self.sources.now(team.id) if self.now_action.isChecked() else self.sources.names(team.id)
+        return kit_sources.keep_team(have, self.chosen, self.only_action.isChecked())
+
     def _fill(self, text: str) -> None:
         self.tree.clear()
         if self.catalog is None:
             return
-        found = self.catalog.search(text)
+        found = [t for t in self.catalog.search(text) if self._kept(t)]
         if not found:
             item = QTreeWidgetItem(["No team found"])
             item.setFlags(Qt.ItemIsEnabled)
@@ -58,7 +121,7 @@ class TeamTree(QWidget):
                         item = QTreeWidgetItem(league_item, [t.name])
                         item.setData(0, _TEAM_ID, t.id)
                         item.setToolTip(0, f"id {t.id} · {t.abbr}")
-        if text.strip() and len(found) <= OPEN_UP:
+        if (text.strip() or self.chosen) and len(found) <= OPEN_UP:
             self.tree.expandAll()
 
     def _group(self, parent: QTreeWidgetItem | None, name: str | None, level: int, count: int) -> QTreeWidgetItem:

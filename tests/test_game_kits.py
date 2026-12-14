@@ -134,3 +134,16 @@ def test_team_ids_of_five_digits_keep_all_digits(game, make_cpk):
 def test_team_with_no_kits(game, make_cpk):
     gf, km, _ = make_game(game, make_cpk)
     assert kits.team_kits(999, km, gf) == []
+
+
+def test_a_kitserver_folder_without_kits_leaves_the_game_its_own(tmp_path):
+    folder = tmp_path / "kits" / "FLKitsManager" / "5 Team"
+    folder.mkdir(parents=True)
+    (folder / "source.txt").write_text("Game", encoding="utf-8")
+    kit_map = kitmap.parse('5, "FLKitsManager\\5 Team"\n', kits_folder=tmp_path / "kits")
+
+    class Game:
+        def find(self, path):
+            return files.Found(path, "game.cpk", file=tmp_path / "x.ftex") if path.endswith("u0005p1.ftex") else None
+
+    assert [(k.slot, k.source) for k in kits.team_kits(5, kit_map, Game())] == [("p1", "game.cpk")]

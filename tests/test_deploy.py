@@ -511,3 +511,90 @@ def test_clear_history_deletes_the_deploys_chosen_and_the_older_installed_ones(g
     undo(game, home)
     with pytest.raises(deploy.NothingToUndo):
         undo(game, home)
+
+
+FAN = "fan\\DEN\\Aalborg BK"
+ORIGINAL = "_World\\1. division\\Aalborg"
+
+
+def fan_folder(game):
+    """a second kitserver folder for Aalborg: home kit only, no goalkeeper"""
+    fan = sider(game) / "content" / "kits" / "fan" / "DEN" / "Aalborg BK"
+    (fan / "p1").mkdir(parents=True)
+    (fan / "p1" / "config.txt").write_text("KitFile=aab_home\n", encoding="utf-8")
+    (fan / "p1" / "aab_home.ftex").write_bytes(NEWER)
+    (fan / "order.ini").write_text("p1\n", encoding="utf-8")
+    return fan
+
+
+def stage_source(home, team_id, name, folder):
+    s = Staging(home / "staging")
+    s.add_source(team_id, name, folder)
+    return s
+
+
+def app_files(game):
+    folder = app_kit(game)
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")) if folder.is_dir() else None
+
+
+def test_a_new_source_puts_its_folder_in_the_app_and_undo_takes_it_away(game, home, tmp_path):
+    make_game(game)
+    fan_folder(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))  # the app's copy
+    result = run(game, home, stage_source(home, 73947, "Aalborg Boldspilklub", FAN))
+    assert app_files(game) == ["order.ini", "p1", "p1/aab_home.ftex", "p1/config.txt", "source.txt"]
+    assert app_kit(game, "source.txt").read_text(encoding="utf-8") == FAN
+    assert deploy.history(home)[0].items == (f"Aalborg Boldspilklub: kits from {FAN}",)
+    assert deploy.installed(home, 73947) == {"p2": str(tmp_path / "in_73947p2.ftex")}  # a source is not a kit
+    text = (sider(game) / "content" / "kits" / "map.txt").read_text(encoding="utf-8-sig")
+    assert kitmap.app_block(text) == [(73947, "73947 Aalborg Boldspilklub")]
+    deploy.undo(game, home, game_running=lambda: False, to=result.id)
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEW and not app_kit(game, "source.txt").exists()
+    assert deploy.installed_all(home) == {73947: {"p2": str(tmp_path / "in_73947p2.ftex")}}
+
+
+def test_the_source_map_txt_names_takes_the_apps_folder_away(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))
+    run(game, home, stage_source(home, 73947, "Aalborg Boldspilklub", ORIGINAL))
+    assert app_files(game) is None
+    text = (sider(game) / "content" / "kits" / "map.txt").read_text(encoding="utf-8-sig")
+    assert kitmap.app_block(text) is None and kitmap.parse(text).entries[73947].folder == ORIGINAL
+
+
+def test_the_games_own_kits_leave_a_mark_and_textures_go_to_the_app_root(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage_source(home, 73947, "Aalborg Boldspilklub", "Game"))
+    assert app_files(game) == ["source.txt"] and app_kit(game, "source.txt").read_text(encoding="utf-8") == "Game"
+    text = (sider(game) / "content" / "kits" / "map.txt").read_text(encoding="utf-8-sig")
+    assert kitmap.app_block(text) == [(73947, "73947 Aalborg Boldspilklub")]  # a folder without kits: the game's
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p1", NEW)))
+    assert app_texture(game, "u73947p1.ftex").read_bytes() == NEW and app_files(game) == ["source.txt"]
+    run(game, home, stage_kits(home, (73947, "Aalborg Boldspilklub", "p2", "aab_away")))
+    assert app_files(game) == ["order.ini", "p2", "p2/aab_away.ftex", "p2/aab_away_name.ftex", "p2/config.txt"]
+
+
+def test_the_games_own_kits_for_a_team_map_txt_does_not_name(game, home):
+    make_game(game)
+    run(game, home, stage_kits(home, (186, "Bologna FC", "p1", "bfc_home")))
+    folder = sider(game) / "content" / "kits" / "FLKitsManager" / "186 Bologna FC"
+    run(game, home, stage_source(home, 186, "Bologna FC", "Game"))
+    assert not folder.exists()
+    run(game, home, stage_source(home, 186, "Bologna FC", "Game"))  # nothing there: nothing to take away
+    assert not folder.exists()
+
+
+def test_a_source_folder_gone_and_a_texture_it_has_no_kit_for_are_refused(game, home, tmp_path):
+    make_game(game)
+    with pytest.raises(deploy.DeployError, match="the kit folder fan\\\\Gone is gone"):
+        run(game, home, stage_source(home, 73947, "Aalborg Boldspilklub", "fan\\Gone"))
+    fan_folder(game)
+    s = stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "g1", NEW))
+    s.add_source(73947, "Aalborg Boldspilklub", FAN)
+    with pytest.raises(deploy.DeployError, match="no g1 kit"):
+        run(game, home, s)
+    s.remove(73947, "g1")
+    s.add(73947, "Aalborg Boldspilklub", "p1", tmp_path / "in_73947g1.ftex")
+    run(game, home, s)
+    assert app_kit(game, "p1", "aab_home.ftex").read_bytes() == NEW  # the texture goes into the new source's kit

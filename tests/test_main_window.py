@@ -1800,3 +1800,54 @@ def test_edit_a_version_that_cannot_be_opened(qtbot, game, photo_dialogs, dialog
     monkeypatch.setattr(photo_team, "open_version", broken)
     w.edit_version("p1", "mapping 1")
     assert dialogs.warnings == ["The mapping 1 version cannot be opened: locked"] and len(photo_dialogs.opened) == 1
+
+
+def sources_game(game):
+    """the fake game: Bologna's home kit in the game files, a Mod Studio folder (in map.txt) and a fan folder (in a
+    note of map.txt) with an away kit each"""
+    kit_game(game)
+    kits = game / "SiderAddons" / "content" / "kits"
+    for folder, colour in (("_World/Serie A/Bologna", OLD), ("fan/ITA/Bologna FC", NEW)):
+        (kits / folder / "p2").mkdir(parents=True)
+        (kits / folder / "p2" / "u186p2.ftex").write_bytes(colour)
+        (kits / folder / "order.ini").write_text("p2\n", encoding="utf-8")
+    (kits / "map.txt").write_text(
+        '186, "_World\\Serie A\\Bologna"  # FL26 Mod Studio: Serie A/0 (was: "fan\\ITA\\Bologna FC")\n',
+        encoding="utf-8",
+    )
+    return game
+
+
+def test_kits_from_another_source_wait_for_deploy(qtbot, game, dialogs, closed_game):
+    w = make_window(qtbot, game_dir=sources_game(game))
+    assert w.tree.source_actions.keys() == {"Game", "Photos", "_World", "fan"}
+    w.tree.source_actions["fan"].setChecked(True)
+    assert w.tree.select_team(186) and not w.tree.select_team(98)
+    box = w.page.source_box
+    assert [box.itemText(i) for i in range(box.count())] == [
+        "_World: _World\\Serie A\\Bologna (in the game)",
+        "fan: fan\\ITA\\Bologna FC",
+        "Game: the game's own kits",
+    ]
+    assert w.page.source_row.isVisibleTo(w) and [c.kit.slot for c in w.page.cards] == ["p2"]
+    box.activated.emit(1)
+    assert w.staging.source_for(186).source == "fan\\ITA\\Bologna FC" and w.deploy_action.isEnabled()
+    assert box.currentIndex() == 1 and w.page.cards[0].kit.texture().data == ftex.parse(NEW).data
+    box.activated.emit(2)
+    assert [c.kit.slot for c in w.page.cards] == ["p1"]  # the game's own kits
+    w.deploy_changes()
+    assert "Bologna FC: kits from Game" in dialogs.asked[-1]
+    folder = game / "SiderAddons" / "content" / "kits" / "FLKitsManager" / "186 Bologna FC"
+    assert (folder / "source.txt").read_text(encoding="utf-8") == "Game"
+    assert w.tree.select_team(186)
+    assert w.page.source_box.currentText() == "Game: the game's own kits (in the game)"
+    assert [c.kit.slot for c in w.page.cards] == ["p1"]
+    w.page.source_box.activated.emit(0)
+    assert w.staging.source_for(186).source == "_World\\Serie A\\Bologna"
+    w.page.source_box.activated.emit(2)  # back to the one in the game: nothing waits
+    assert w.staging.source_for(186) is None and not w.deploy_action.isEnabled()
+
+
+def test_a_team_with_one_source_has_no_kits_from_box(qtbot, game):
+    w = bologna(qtbot, game)
+    assert not w.page.source_row.isVisibleTo(w) and w.page.source_box.count() == 1

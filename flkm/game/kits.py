@@ -88,9 +88,12 @@ def folder_kits(team_id: int, folder: Path, label: str) -> list[Kit]:
 
 
 def team_kits(team_id: int, kit_map: KitMap, game: GameFiles) -> list[Kit]:
+    """the kits of the team's kitserver folder; with none (no folder, or a folder without kits: the kitserver then
+    leaves the game its kits) the game's own"""
     folder = kit_map.path_of(team_id)
-    if folder is not None and folder.is_dir():
-        return folder_kits(team_id, folder, kit_map.entries[team_id].folder)
+    found = folder_kits(team_id, folder, kit_map.entries[team_id].folder) if folder and folder.is_dir() else []
+    if found:
+        return found
     out = []
     for slot in GAME_SLOTS:
         found = game.find(f"{TEXTURES}u{team_id:04d}{slot}.ftex")

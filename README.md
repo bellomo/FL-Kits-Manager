@@ -107,6 +107,18 @@ their country, as *National team*); type a name or an id to search. A team's pag
   is opened) or as its **Texture** (the whole square picture the game uses);
 - where the files are: *Crest in* and *Kits in* give the folder once, each with **Open folder**; under each kit
   is only its file name (`<cpk> › <file>` for one inside a game archive).
+- **Kits from**, when the team's kits can come from more than one source: the game's own kits (**Game**) or a
+  kitserver folder, named by the folder it is in under `content\kits` (`fan` for the fan packs, `_FL26Megapack`
+  for Mod Studio, `FotoKits`, ...). The sources are the folders `map.txt` names for the team: on its line, on a
+  line put out of use (`#id, "..."`) or in a note (`was: "..."`). Choosing one shows its kits and waits for
+  Deploy, which copies that folder into the app's folder of the team (all its kits from one source); for the
+  game's own kits it leaves there only `source.txt` saying `Game` (the kitserver then leaves the game its kits).
+  The kits made from photos stay versions of each kit (**Version**), on top of the source.
+
+**Sources filter.** **Sources** next to the search shows only the teams with kits from the sources ticked: Game,
+Photos (kits made from photos) and every kitserver source found. **Only these sources**: the team has no other
+source. **Kits in the game now**: the sources of the kits the game uses now, not all the ones the team has.
+**Show all teams** unticks them.
 
 **Competitions.** The **Competitions** tab lists the game's competitions by federation and country (continental and
 world competitions under *International*); the ones Mod Studio adds are named as Mod Studio named them. A
@@ -366,7 +378,8 @@ again).
 | M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ✅ [`6de00ab`](https://github.com/bellomo/FL-Kits-Manager/commit/6de00ab) |
 | M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ✅ [`e7ed932`](https://github.com/bellomo/FL-Kits-Manager/commit/e7ed932) |
 | M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ✅ [`2281421`](https://github.com/bellomo/FL-Kits-Manager/commit/2281421) |
-| M23 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
+| M23 | Kit sources: every source of a team's kits (the game's own, each kitserver folder map.txt names for it, by the name of its top folder) in **Kits from** on the team page, Deploy switching all the team's kits to the one chosen; the team list filtered by source (one or more, only these, in the game now) | ⏳ |
+| M24 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -395,8 +408,9 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
-| `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id |
+| `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source |
 | `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
+| `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folders map.txt names for each team, the kits from photos; the one in the game now, the filter of the team list |
 | `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |
 | `flkm/competition_page.py` | Competition page: the three variants of its logo on light and dark, Replace logo… |

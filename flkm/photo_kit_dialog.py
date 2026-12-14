@@ -278,7 +278,7 @@ class PhotoKitDialog(QDialog):
         self.view = view
         self.palette, self.recolour, self.tone_pairs = palette, recolour, tone_pairs
         self.pairs: dict[str, list[tuple[str, str]]] = {}
-        self.tone_boxes: dict[str, list[tuple[str, str, QComboBox]]] = {}
+        self.pair_boxes: dict[str, list[tuple[str, str, QComboBox]]] = {}
         self.colours: dict = {slot: dict(c) for slot, c in (colours or {}).items()}
         self.palettes: dict[str, list[str]] = {}
         self.colour_boxes: dict[str, dict[str, QComboBox]] = {}
@@ -679,7 +679,7 @@ class PhotoKitDialog(QDialog):
             layout.addWidget(combo, row, 1)
             self.colour_boxes[slot][part] = combo
         chosen = {(f, b): use for f, b, use in self.colours.get(slot, {}).get("tones", [])}
-        self.tone_boxes[slot] = []
+        self.pair_boxes[slot] = []
         for n, (front, back) in enumerate(self.pairs.get(slot, []), 1):
             combo = QComboBox()
             combo.setToolTip(TONE_HELP)
@@ -692,13 +692,13 @@ class PhotoKitDialog(QDialog):
             label.setToolTip(TONE_HELP)
             layout.addWidget(label, len(COLOUR_PARTS) + n - 1, 0)
             layout.addWidget(combo, len(COLOUR_PARTS) + n - 1, 1)
-            self.tone_boxes[slot].append((front, back, combo))
+            self.pair_boxes[slot].append((front, back, combo))
         return box
 
     def change_colours(self, slot: str) -> None:
         """the kit made for slot with the shorts and socks colours chosen in its boxes"""
         chosen = {part: box.currentData() for part, box in self.colour_boxes[slot].items()}
-        tones = [(f, b, box.currentData()) for f, b, box in self.tone_boxes.get(slot, []) if box.currentData()]
+        tones = [(f, b, box.currentData()) for f, b, box in self.pair_boxes.get(slot, []) if box.currentData()]
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             png = self.recolour(slot, chosen["shorts"], chosen["socks"], tones)

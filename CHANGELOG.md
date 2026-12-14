@@ -31,6 +31,12 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`).
 - Export kits (**File > Export kits (zip)…**): check teams, leagues or nations and save one zip with their kit
   folders (`SiderAddons/content/kits/...`) and a `map.txt` with their lines, to install them in another game.
+- Kit sources: **Kits from** on the team page lists every source of the team's kits (the game's own, and each
+  kitserver folder map.txt names for it, named by its top folder: `fan`, `_FL26Megapack`, `FotoKits`, ...);
+  choosing one shows its kits and Deploy switches all the team's kits to it (the folder copied into the app's
+  folder of the team, with `source.txt`). **Sources** next to the team search filters the teams by source
+  (Game, Photos, each kitserver source; only these sources; kits in the game now).
+- A team whose kitserver folder has no kits shows the game's own (as the kitserver does).
 - Front and back tones: in Kits from photos, a shirt colour seen in two tones on the front and back photos gets a
   **Tone** box: the front photo's tone or the back photo's tone on the whole shirt, or as made (kept in the version).
 - Save and edit kits from photos: **Save** keeps the kits made as versions without adding them to the changes

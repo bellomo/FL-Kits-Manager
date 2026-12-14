@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from flkm import render
 from flkm.catalog import Team
 from flkm.game.kits import slot_name
+from flkm.kit_sources import GAME
 from flkm.photokit import models
 
 KIT_HEIGHT = 320  # height of a kit's picture on the page
@@ -116,6 +117,22 @@ class VersionChoice:
     def editable(self) -> list[str]:
         """the versions that open again in Kits from photos: the ones made from photos (not the default)"""
         return [n for n in self.names if n != "default"]
+
+
+@dataclass(frozen=True)
+class SourceChoice:
+    """where all the team's kits can come from (kit_sources.py)"""
+
+    options: tuple[tuple[str, str], ...]  # (name, value): value = a kitserver folder as map.txt names it, or "Game"
+    in_game: str  # the value of the kits the game uses now
+    chosen: str  # the value waiting for Deploy, else in_game
+
+
+SOURCE_HELP = (
+    "Where all the team's kits come from: the game's own kits, or a kitserver folder (fan, _FL26Megapack for Mod "
+    "Studio, ...). Deploy copies the folder chosen into the app's folder of the team; the kits made from photos "
+    "stay versions of each kit."
+)
 
 
 class KitCard(QWidget):
@@ -244,6 +261,7 @@ class TeamPage(QWidget):
     version_chosen = Signal(str, str)  # slot, version: the version of a kit the game is to have
     version_delete_requested = Signal(str, str)  # slot, version
     version_edit_requested = Signal(str, str)  # slot, version: opened again in Kits from photos
+    source_chosen = Signal(str)  # a kitserver folder or "Game": where all the team's kits are to come from
 
     def __init__(self, view: str = "mannequin", parent: QWidget | None = None):
         super().__init__(parent)
@@ -271,6 +289,15 @@ class TeamPage(QWidget):
             "Crest", "team's crest"
         )
         self.open_crest_folder_button.clicked.connect(lambda: open_folder(self.crest_folder))
+        self.source_box = QComboBox()
+        self.source_box.setToolTip(SOURCE_HELP)
+        self.source_box.activated.connect(lambda i: self.source_chosen.emit(self.source_box.itemData(i)))
+        self.source_row = QWidget()
+        source_layout = QHBoxLayout(self.source_row)
+        source_layout.setContentsMargins(0, 0, 0, 0)
+        source_layout.addWidget(QLabel("Kits from:"))
+        source_layout.addWidget(self.source_box, 1)
+        self.source_row.setVisible(False)
         self.empty = QLabel("No kits found for this team.")
         self.grid = QGridLayout()
         grid_widget = QWidget()
@@ -333,6 +360,7 @@ class TeamPage(QWidget):
         layout.addLayout(header)
         layout.addWidget(self.crest_folder_row)
         layout.addWidget(self.folder_row)
+        layout.addWidget(self.source_row)
         layout.addWidget(self.empty)
         layout.addWidget(scroll, 1)
 
@@ -397,6 +425,16 @@ class TeamPage(QWidget):
         self.team_check_button.setVisible(bool(checkable))
         self._place()
         self.empty.setVisible(not self.cards)
+
+    def show_sources(self, choice: SourceChoice | None) -> None:
+        """the Kits from box: shown when the team's kits can come from more than one source"""
+        self.source_box.clear()
+        for name, value in choice.options if choice else ():
+            text = "Game: the game's own kits" if value == GAME else f"{name}: {value}"
+            self.source_box.addItem(text + (" (in the game)" if value == choice.in_game else ""), value)
+        if choice:
+            self.source_box.setCurrentIndex(self.source_box.findData(choice.chosen))
+        self.source_row.setVisible(bool(choice) and len(choice.options) > 1)
 
     def _version_chosen(self, slot: str, name: str | None) -> None:
         if name is not None:  # not "another kit": nothing to choose

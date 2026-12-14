@@ -299,3 +299,19 @@ def test_every_button_has_a_tooltip(qtbot):
     p = make_page(qtbot)
     p.show_team(BOLOGNA, [FakeKit("p1")], {"p2": FakeKit("p2")})
     assert len(p.cards) == 2 and buttons_without_tooltip(p) == []
+
+
+def test_kits_from_lists_the_sources_and_tells_the_one_chosen(qtbot):
+    from flkm.team_page import SourceChoice
+
+    page = TeamPage()
+    qtbot.addWidget(page)
+    choice = SourceChoice((("fan", "fan\\Inter"), ("Game", "Game")), "Game", "fan\\Inter")
+    page.show_sources(choice)
+    assert page.source_box.currentText() == "fan: fan\\Inter" and page.source_row.isVisibleTo(page)
+    assert page.source_box.itemText(1) == "Game: the game's own kits (in the game)"
+    with qtbot.waitSignal(page.source_chosen) as signal:
+        page.source_box.activated.emit(1)
+    assert signal.args == ["Game"]
+    page.show_sources(None)
+    assert page.source_box.count() == 0 and not page.source_row.isVisibleTo(page)
