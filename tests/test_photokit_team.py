@@ -13,6 +13,7 @@ from conftest import build_ftex, dxt5_block, shirt_photo
 from flkm.game import ftex, kits
 from flkm.game.files import GameFiles
 from flkm.photokit import PhotoKitError, models, team
+from flkm.photokit.draft import write_team_json
 from flkm.photokit.maker import save_maker
 from flkm.staging import Staging
 
@@ -522,3 +523,59 @@ def test_masks_fitted_to_the_texture_size():
     assert team._fit(mask, 4) is mask
     big = team._fit(mask, 8)
     assert big.shape == (8, 8) and big[:4, :4].all() and not big[4:].any()
+
+
+# ---- saved versions: kept with their colours, opened again in the work folder
+
+
+def colours_work(work, colours):
+    (work / "ref").mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (8, 8), (200, 0, 0)).save(work / "ref" / "home_1.png")
+    Image.new("RGB", (8, 8), (1, 2, 3)).save(work / "home.png")
+    Image.new("RGB", (8, 8), (4, 5, 6)).save(work / "home_made.png")
+    write_team_json(str(work / "team.json"), {"kits": {}, "method": "mapping", "colours": colours})
+
+
+def test_keep_and_open_again_a_version_with_its_colours(tmp_path):
+    from flkm import kit_versions
+
+    work = tmp_path / "work"
+    colours_work(work, {"home": {"socks": "#000000"}})
+    versions = kit_versions.TeamVersions(tmp_path / "home", 186)
+    team.keep_versions(versions, team.MadeTeam(work, {"p1": work / "home.png"}, None, method="mapping"), {})
+    v = versions.get("p1", "mapping 1")
+    assert v.colours == {"socks": "#000000"} and v.as_made.read_bytes() == (work / "home_made.png").read_bytes()
+    # the kits are made again with other photos, then the version is opened again
+    (work / "home_made.png").unlink()
+    (work / "ref" / "home_1.png").unlink()
+    Image.new("RGB", (8, 8), (0, 0, 200)).save(work / "ref" / "home_2.png")
+    Image.new("RGB", (8, 8), (0, 200, 0)).save(work / "ref" / "away_1.png")
+    Image.new("RGB", (8, 8), (7, 8, 9)).save(work / "home.png")
+    write_team_json(
+        str(work / "team.json"), {"kits": {}, "method": "drawn", "colours": {"away": {"shorts": "#ffffff"}}}
+    )
+    team.open_version(work, "p1", v)
+    assert sorted(p.name for p in (work / "ref").iterdir()) == ["away_1.png", "home_1.png"]
+    assert (work / "home.png").read_bytes() == v.texture.read_bytes()
+    assert (work / "home_made.png").read_bytes() == v.as_made.read_bytes()
+    t = json.loads((work / "team.json").read_text(encoding="utf-8"))
+    assert t["method"] == "mapping"
+    assert t["colours"] == {"away": {"shorts": "#ffffff"}, "home": {"socks": "#000000"}}
+
+
+def test_open_again_a_version_as_made_into_an_empty_work_folder(tmp_path):
+    from flkm import kit_versions
+
+    work = tmp_path / "work"
+    colours_work(work, {})
+    versions = kit_versions.TeamVersions(tmp_path / "home", 186)
+    team.keep_versions(versions, team.MadeTeam(work, {"p1": work / "home.png"}, None, method="drawn"), {})
+    v = versions.get("p1", "drawn 1")
+    assert v.as_made is None and v.colours == {}  # its colours were not changed: no kit as made kept
+    other = tmp_path / "other"
+    other.mkdir()
+    Image.new("RGB", (8, 8), (4, 5, 6)).save(other / "home_made.png")  # from colours changed before
+    team.open_version(other, "p1", v)
+    assert not (other / "home_made.png").exists() and (other / "ref" / "home_1.png").is_file()
+    t = json.loads((other / "team.json").read_text(encoding="utf-8"))
+    assert (t["method"], t["colours"]) == ("drawn", {})

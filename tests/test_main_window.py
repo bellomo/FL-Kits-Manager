@@ -24,7 +24,7 @@ from flkm.history_dialog import DeployHistoryDialog
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.main_window import MainWindow
-from flkm.photo_kit_dialog import PhotoKitDialog
+from flkm.photo_kit_dialog import SAVED, PhotoKitDialog
 from flkm.photokit import models
 from flkm.photokit import team as photo_team
 from flkm.photokit.maker import makers_folder
@@ -1001,6 +1001,7 @@ class PhotoDialogs:
 
     def __init__(self, monkeypatch):
         self.opened, self.accept, self.made, self.chosen = [], True, None, None
+        self.result = QDialog.Accepted  # Add to changes; photo_kit_dialog.SAVED: Save
         monkeypatch.setattr(PhotoKitDialog, "exec", lambda dialog: self._exec(dialog))
 
     def _exec(self, dialog):
@@ -1009,7 +1010,7 @@ class PhotoDialogs:
             return QDialog.Rejected
         chosen = self.chosen if self.chosen is not None else dialog.chosen
         dialog.made = self.made or dialog.make(chosen, dialog.tones(), dialog.method())
-        return QDialog.Accepted
+        return self.result
 
 
 @pytest.fixture
@@ -1734,3 +1735,63 @@ def test_export_error(qtbot, game, exporting, monkeypatch):
     monkeypatch.setattr(export, "export_kits", broken)
     w.export_kits()
     assert exporting["warnings"] == ["The kits could not be exported: disk full"]
+
+
+# --- saving kits without Deploy, editing a version again -------------------------------------------------------------
+
+
+def test_save_keeps_the_kits_as_versions_without_staging_them(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    photo_dialogs.result = SAVED
+    make_versions(w, photo_dialogs, (0, 0, 255))
+    assert w.staging.changes == []
+    assert [v.name for v in w._versions(186).list("p1")] == ["default", "mapping 1"]
+    assert version_texts(w.page.cards[0]) == ["default \u00b7 in the game", "mapping 1"]
+
+
+def test_save_error_is_shown(qtbot, game, photo_dialogs, dialogs, monkeypatch):
+    w = bologna(qtbot, game)
+    photo_dialogs.result = SAVED
+
+    def broken(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(photo_team, "keep_versions", broken)
+    make_versions(w, photo_dialogs, (0, 0, 255))
+    assert dialogs.warnings == ["The kits from the photos cannot be saved: disk full"]
+
+
+def test_edit_a_version_opens_it_again_in_kits_from_photos(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    photo_dialogs.result = SAVED
+    make_versions(w, photo_dialogs, (0, 0, 255), (0, 255, 0))
+    home = w.page.cards[0]
+    assert list(home.edit_actions) == ["mapping 1", "mapping 2"]
+    photo_dialogs.accept = False
+    home.edit_actions["mapping 1"].trigger()
+    assert len(photo_dialogs.opened) == 3
+    first = w._versions(186).get("p1", "mapping 1")
+    assert (work_folder() / "home.png").read_bytes() == first.texture.read_bytes()
+    assert photo_dialogs.opened[-1].made.textures["p1"] == work_folder() / "home.png"
+
+
+def test_edit_neither_the_default_nor_a_version_gone(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    photo_dialogs.result = SAVED
+    make_versions(w, photo_dialogs, (0, 0, 255))
+    w.edit_version("p1", "default")
+    w.edit_version("p1", "mapping 9")
+    assert len(photo_dialogs.opened) == 1
+
+
+def test_edit_a_version_that_cannot_be_opened(qtbot, game, photo_dialogs, dialogs, monkeypatch):
+    w = bologna(qtbot, game)
+    photo_dialogs.result = SAVED
+    make_versions(w, photo_dialogs, (0, 0, 255))
+
+    def broken(*a):
+        raise OSError("locked")
+
+    monkeypatch.setattr(photo_team, "open_version", broken)
+    w.edit_version("p1", "mapping 1")
+    assert dialogs.warnings == ["The mapping 1 version cannot be opened: locked"] and len(photo_dialogs.opened) == 1

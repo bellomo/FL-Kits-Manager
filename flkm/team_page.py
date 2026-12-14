@@ -112,6 +112,11 @@ class VersionChoice:
         """the versions that can be deleted: not the default, not the one in the game or waiting for Deploy"""
         return [n for n in self.names if n not in ("default", self.in_game, self.chosen)]
 
+    @property
+    def editable(self) -> list[str]:
+        """the versions that open again in Kits from photos: the ones made from photos (not the default)"""
+        return [n for n in self.names if n != "default"]
+
 
 class KitCard(QWidget):
     """one kit; `pending` = a kit waiting for Deploy, `added` = a kit the team does not have yet (from a pack)"""
@@ -167,11 +172,18 @@ class KitCard(QWidget):
             "game or waiting for Deploy)"
         )
         self.delete_actions: dict[str, QAction] = {}
+        self.edit_version_button = QPushButton("Edit a version", self)
+        self.edit_version_button.setToolTip(
+            "Open a version of this kit again in Kits from photos, with its photos and colours: change the shorts "
+            "and socks colour, or change or add photos and make the kits again (saved as a new version)"
+        )
+        self.edit_actions: dict[str, QAction] = {}
         self.version_row = QWidget(self)
         row = QHBoxLayout(self.version_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(QLabel("Version:"))
         row.addWidget(self.version_box, 1)
+        row.addWidget(self.edit_version_button)
         row.addWidget(self.delete_version_button)
         self.show_versions(versions)
         buttons = QHBoxLayout()
@@ -188,7 +200,7 @@ class KitCard(QWidget):
     def show_versions(self, versions: VersionChoice | None) -> None:
         self.version_row.setVisible(versions is not None)
         self.version_box.clear()
-        self.delete_actions = {}
+        self.delete_actions, self.edit_actions = {}, {}
         if versions is None:
             return
         if versions.chosen is None:
@@ -201,6 +213,10 @@ class KitCard(QWidget):
         self.delete_version_button.setMenu(menu)
         self.delete_actions = {name: menu.addAction(name) for name in versions.deletable}
         self.delete_version_button.setVisible(bool(self.delete_actions))
+        menu = QMenu(self.edit_version_button)
+        self.edit_version_button.setMenu(menu)
+        self.edit_actions = {name: menu.addAction(name) for name in versions.editable}
+        self.edit_version_button.setVisible(bool(self.edit_actions))
 
     def draw(self, view: str) -> None:
         try:
@@ -227,6 +243,7 @@ class TeamPage(QWidget):
     team_check_requested = Signal(str)  # model: Check kits with Claude… (all the team's kits made from photos)
     version_chosen = Signal(str, str)  # slot, version: the version of a kit the game is to have
     version_delete_requested = Signal(str, str)  # slot, version
+    version_edit_requested = Signal(str, str)  # slot, version: opened again in Kits from photos
 
     def __init__(self, view: str = "mannequin", parent: QWidget | None = None):
         super().__init__(parent)
@@ -373,6 +390,8 @@ class TeamPage(QWidget):
             box.activated.connect(lambda i, s=slot, b=box: self._version_chosen(s, b.itemData(i)))
             for name, action in card.delete_actions.items():
                 action.triggered.connect(lambda _=False, s=slot, n=name: self.version_delete_requested.emit(s, n))
+            for name, action in card.edit_actions.items():
+                action.triggered.connect(lambda _=False, s=slot, n=name: self.version_edit_requested.emit(s, n))
             for model, action in card.check_actions.items():
                 action.triggered.connect(lambda _=False, s=slot, m=model: self.check_requested.emit(s, m))
         self.team_check_button.setVisible(bool(checkable))

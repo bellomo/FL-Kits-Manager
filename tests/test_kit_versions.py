@@ -75,6 +75,15 @@ def other_png(tmp_path, n):
     return p
 
 
+def test_a_version_keeps_the_kit_as_made_and_its_colours(versions, png, tmp_path):
+    made = other_png(tmp_path, 1)
+    v = versions.add("p1", "mapping", png, as_made=made, colours={"shorts": "#000000"})
+    assert v.as_made == v.folder / "made.png" and v.as_made.read_bytes() == made.read_bytes()
+    assert v.colours == {"shorts": "#000000"}
+    plain = versions.add("p1", "mapping", other_png(tmp_path, 2))
+    assert plain.as_made is None and plain.colours == {}
+
+
 def test_the_same_texture_again_is_the_version_it_already_is(versions, png, tmp_path):
     first = versions.add("p1", "mapping", png)
     assert versions.add("p1", "mapping", png) == first

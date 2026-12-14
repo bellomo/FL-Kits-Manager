@@ -3,8 +3,9 @@
 - "default": the game's own kit (its texture as the game has it without the app's installs), kept the first time a
   version of that kit is made;
 - "mapping 1", "mapping 2", "drawn 1", ...: the kits made from photos, one version each time they are accepted, named
-  by the method and numbered; each keeps its texture (texture.png), the photos it was made from (photos/) and
-  version.json (the method, when, the notes).
+  by the method and numbered; each keeps its texture (texture.png), the photos it was made from (photos/),
+  the kit as made before its shorts and socks colours were changed (made.png, when they were) and version.json
+  (the method, when, the notes, the colours chosen).
 
 Choosing a version stages its texture like Replace... does (the change's source is the version's texture), and Deploy
 installs it. Which version the game has is read from the deploys (deploy.installed): the version whose texture the
@@ -24,6 +25,7 @@ from flkm.game.files import GameFiles
 DEFAULT = "default"
 METHOD_ORDER = (DEFAULT, "mapping", "drawn")
 TEXTURES = ("texture.ftex", "texture.png")  # default: the game's FTEX; made from photos: a PNG
+AS_MADE = "made.png"  # a version whose shorts and socks colours were changed: the kit as made
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,8 @@ class Version:
     made: str = ""  # when (ISO time)
     notes: tuple = ()
     photos: tuple = field(default=(), compare=False)  # the photos it was made from
+    as_made: Path | None = field(default=None, compare=False)  # the kit before its colours were changed
+    colours: dict = field(default_factory=dict, compare=False, hash=False)  # part -> colour chosen ("#rrggbb")
 
     @property
     def number(self) -> int:
@@ -59,7 +63,9 @@ def _version(d: Path) -> Version | None:
     info = _read(d / "version.json")
     method = DEFAULT if d.name == DEFAULT else d.name.rsplit(" ", 1)[0]
     photos = tuple(sorted(p for p in (d / "photos").iterdir() if p.is_file())) if (d / "photos").is_dir() else ()
-    return Version(d.name, d, texture, method, info.get("made", ""), tuple(info.get("notes", [])), photos)
+    as_made = d / AS_MADE if (d / AS_MADE).is_file() else None
+    notes, colours = tuple(info.get("notes", [])), info.get("colours", {})
+    return Version(d.name, d, texture, method, info.get("made", ""), notes, photos, as_made, colours)
 
 
 def _key(v: Version) -> tuple:
@@ -95,10 +101,21 @@ class TeamVersions:
             (d / TEXTURES[0]).write_bytes(data)
         return self.get(slot, DEFAULT)
 
-    def add(self, slot: str, method: str, png: Path, photos=(), notes=(), now: datetime.datetime | None = None):
+    def add(
+        self,
+        slot: str,
+        method: str,
+        png: Path,
+        photos=(),
+        notes=(),
+        now: datetime.datetime | None = None,
+        as_made: Path | None = None,
+        colours: dict | None = None,
+    ):
         """a new version of the slot made from photos: "<method> <n>", n one more than the highest so far; png and
-        the photos are copied into it. The same texture accepted again (the kits not made again) is the version it
-        already is."""
+        the photos are copied into it, and as_made (the kit before its shorts and socks colours were changed) with
+        the colours chosen (part -> "#rrggbb") when given. The same texture accepted again (the kits not made again)
+        is the version it already is."""
         if method == DEFAULT or not method or " " in method:
             raise ValueError(f"Not a method: {method!r}")
         data = Path(png).read_bytes()
@@ -113,8 +130,10 @@ class TeamVersions:
             (d / "photos").mkdir()
             for p in photos:
                 shutil.copyfile(p, d / "photos" / Path(p).name)
+        if as_made:
+            shutil.copyfile(as_made, d / AS_MADE)
         made = (now or datetime.datetime.now()).isoformat(timespec="seconds")
-        info = {"method": method, "made": made, "notes": list(notes)}
+        info = {"method": method, "made": made, "notes": list(notes)} | ({"colours": colours} if colours else {})
         (d / "version.json").write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
         return self.get(slot, d.name)
 

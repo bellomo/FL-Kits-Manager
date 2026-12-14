@@ -55,7 +55,7 @@ from flkm.history_dialog import DeployHistoryDialog, describe
 from flkm.export_dialog import ExportDialog
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
-from flkm.photo_kit_dialog import PhotoKitDialog, run_in_thread
+from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
 from flkm.photokit.maker import makers_folder
 from flkm.photokit import models
 from flkm.photokit import team as photo_team
@@ -281,6 +281,7 @@ class MainWindow(QMainWindow):
         self.page.photos_requested.connect(self.kits_from_photos)
         self.page.version_chosen.connect(self.choose_version)
         self.page.version_delete_requested.connect(self.delete_version)
+        self.page.version_edit_requested.connect(self.edit_version)
         self.comp_tree.competition_selected.connect(self.show_competition)
         self.comp_page.replace_requested.connect(self.replace_logo)
         self.comp_page.discard_requested.connect(self.keep_logo)
@@ -656,7 +657,16 @@ class MainWindow(QMainWindow):
             colours=photo_team.chosen_colours(work),
         )
         dialog.method_box.currentIndexChanged.connect(lambda: self._save(kit_method=dialog.method()))
-        if dialog.exec() != QDialog.Accepted:
+        result = dialog.exec()
+        if result == SAVED:
+            try:
+                originals = {k.slot: k for k in kit_versions.original_kits(files, team.id)}
+                photo_team.keep_versions(self._versions(team.id), dialog.made, originals)  # not staged
+            except (ftex.FtexError, ValueError, OSError) as e:
+                QMessageBox.warning(self, APP_NAME, f"The kits from the photos cannot be saved: {e}")
+            self.show_team(team.id)
+            return
+        if result != QDialog.Accepted:
             return
         try:
             photo_team.stage_textures(self.staging, team.id, team.name, dialog.made, game_kits)  # usable kits only
@@ -684,6 +694,20 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be used for this kit: {e}")
                 return
         self._changes_made()
+
+    def edit_version(self, slot: str, name: str) -> None:
+        """a version made from photos back in Kits from photos, with its photos and colours (photo_team.open_version):
+        made again or with other colours, it is saved as a new version"""
+        team = self.catalog.get(self.team_id)
+        version = self._versions(team.id).get(slot, name)
+        if version is None or version.method == kit_versions.DEFAULT:
+            return
+        try:
+            photo_team.open_version(settings.home() / "photokits" / str(team.id), slot, version)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be opened: {e}")
+            return
+        self.kits_from_photos()
 
     def delete_version(self, slot: str, name: str) -> None:
         team = self.catalog.get(self.team_id)

@@ -197,6 +197,13 @@ game is to have: it waits for Deploy like Replace…, and `· in the game` marks
 deploys, so it follows Undo too). **Delete a version** deletes one for good, after asking (never the default, nor the
 one in the game or waiting for Deploy).
 
+**Save and edit.** **Save** (next to Add to changes) keeps the kits made as new versions without adding them to
+the changes: nothing waits for Deploy, and you can choose them later under **Version**. A version keeps the
+colours chosen for its shorts and socks too (and the kit as made, `made.png`). **Edit a version** under a kit
+opens one again in Kits from photos, with its photos and colours: change the shorts and socks colour, or change or
+add photos and **Make kits** again; Save or Add to changes keeps the result as a new version (the one edited is
+not changed).
+
 To undo a try: **Cancel** before Add to changes stages nothing; after it, **Keep the current kit** or Changes →
 **Discard all changes**. **Clear** deletes the team's work folder (the copies of the photos, the
 pictures pasted, the logos cut from them, the kits made) after asking: it cannot be undone, and your own photo files
@@ -351,7 +358,7 @@ again).
 | M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ✅ [`534c8b8`](https://github.com/bellomo/FL-Kits-Manager/commit/534c8b8) |
 | M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ✅ [`62a1b31`](https://github.com/bellomo/FL-Kits-Manager/commit/62a1b31) |
 | M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ✅ [`6de00ab`](https://github.com/bellomo/FL-Kits-Manager/commit/6de00ab) |
-| M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
+| M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ✅ [`e7ed932`](https://github.com/bellomo/FL-Kits-Manager/commit/e7ed932) |
 | M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ⏳ |
 | M23 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 

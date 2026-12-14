@@ -10,7 +10,8 @@ photos mapped onto the game's models of each kit (the default) or the kits drawn
 before Add to changes. Clear
 deletes the team's work folder (the copies of the photos, the logos cut from them, the kits made), after asking.
 Once the kits are made, the colour of each kit's shorts and socks can be changed to one of the kit's colours
-(plain, the shorts with the crest and the maker's logo), or set back to the kit as made.
+(plain, the shorts with the crest and the maker's logo), or set back to the kit as made. Add to changes stages
+the kits (they wait for Deploy); Save keeps them as versions only (the dialog's result is SAVED).
 """
 
 import io
@@ -54,6 +55,7 @@ PART_NAMES = {"shirt": "Shirt (front)", "back": "Shirt (back)", "shorts": "Short
 CELL_MIME = "application/x-flkm-photo-cell"  # a photo dragged from one box to another
 THUMB = 112  # photo boxes, pixels
 PICTURE = 300  # width of the kit pictures of the comparison
+SAVED = 2  # the dialog's result after Save: the kits kept as versions, not added to the changes
 AS_MADE = "As made"  # a shorts or socks colour box: the kit as it was made
 COLOUR_PARTS = {"shorts": "Shorts", "socks": "Socks"}
 PHOTO_FILTER = "Photos (" + " ".join(f"*{e}" for e in EXTENSIONS) + ")"
@@ -569,14 +571,21 @@ class PhotoKitDialog(QDialog):
         self.add_button = QPushButton("Add to changes")
         self.add_button.setToolTip("Add the new kits to the changes (installed by Deploy)")
         self.add_button.setDefault(True)
+        self.save_button = QPushButton("Save")
+        self.save_button.setToolTip(
+            "Keep the new kits as versions without adding them to the changes: no Deploy now (choose them later "
+            "under Version, or edit them again with Edit a version)"
+        )
         cancel = QPushButton("Cancel")
         cancel.setToolTip("Close without adding the new kits (the photos stay for next time)")
         self.view_photos_button.clicked.connect(lambda: self.stack.setCurrentIndex(0))
         self.add_button.clicked.connect(self.accept)
+        self.save_button.clicked.connect(lambda: self.done(SAVED))
         cancel.clicked.connect(self.reject)
         bottom = QHBoxLayout()
         bottom.addWidget(self.view_photos_button)
         bottom.addStretch()
+        bottom.addWidget(self.save_button)
         bottom.addWidget(self.add_button)
         bottom.addWidget(cancel)
         layout = QVBoxLayout(page)

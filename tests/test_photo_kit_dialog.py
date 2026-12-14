@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from conftest import buttons_without_tooltip
 from flkm import photo_kit_dialog
-from flkm.photo_kit_dialog import CELL_MIME, PhotoCell, PhotoKitDialog, pil_image, read_mime, run_in_thread
+from flkm.photo_kit_dialog import CELL_MIME, SAVED, PhotoCell, PhotoKitDialog, pil_image, read_mime, run_in_thread
 from flkm.photokit import models
 from flkm.photokit.team import MadeTeam
 
@@ -694,3 +694,12 @@ def test_without_palette_no_colours(qtbot, tmp_path):
     d = make(qtbot, tmp_path)
     d.show_result(made_team(tmp_path))
     assert d.palettes == {} and d.colour_boxes == {}
+
+
+def test_save_keeps_the_kits_without_adding_them(qtbot, tmp_path):
+    d = make(
+        qtbot, tmp_path, lambda c, t, m, p: made_team(tmp_path), chosen={("home", "shirt"): photo(tmp_path, "h.png")}
+    )
+    d.make_kits()
+    d.save_button.click()
+    assert d.result() == SAVED

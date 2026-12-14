@@ -31,6 +31,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`).
 - Export kits (**File > Export kits (zip)…**): check teams, leagues or nations and save one zip with their kit
   folders (`SiderAddons/content/kits/...`) and a `map.txt` with their lines, to install them in another game.
+- Save and edit kits from photos: **Save** keeps the kits made as versions without adding them to the changes
+  (no Deploy); a version keeps its shorts and socks colours; **Edit a version** opens it again in Kits from
+  photos with its photos and colours, to change the colours or the photos and make the kits again.
 
 ## 0.0.1
 

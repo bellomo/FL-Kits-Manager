@@ -417,12 +417,44 @@ def keep_versions(versions, made: MadeTeam, originals: dict) -> MadeTeam:
     the game's own kit as the default version (originals: slot -> the game's Kit, without the app's installs);
     returns made with the versions' textures"""
     photos, notes = slot_photos(made.folder), slot_notes(made.notes, made.textures)
+    colours = chosen_colours(made.folder)
     textures = {}
     for slot, png in made.textures.items():
         if slot in originals:
             versions.keep_default(slot, originals[slot].texture().data)
-        textures[slot] = versions.add(slot, made.method, png, photos.get(slot, []), notes[slot]).texture
+        as_made = Path(made.folder) / f"{KIT_OF[slot]}{MADE}.png"
+        as_made = as_made if slot in colours and as_made.is_file() else None
+        version = versions.add(
+            slot, made.method, png, photos.get(slot, []), notes[slot], as_made=as_made, colours=colours.get(slot)
+        )
+        textures[slot] = version.texture
     return replace(made, textures=textures)
+
+
+def open_version(folder, slot: str, version) -> None:
+    """Puts a saved version of a kit made from photos (kit_versions.Version) back into the team's work folder, to
+    change it in Kits from photos: its photos take the place of that kit's photos in ref, its texture (and the kit as
+    made, when its colours were changed) the place of the kit made, and its colours and method go into team.json."""
+    folder, kit = Path(folder), KIT_OF[slot]
+    ref = folder / "ref"
+    ref.mkdir(parents=True, exist_ok=True)
+    for p in photos_in_folder(ref):
+        if kit_part(p.name)[0] == kit:
+            p.unlink()
+    for p in version.photos:
+        shutil.copyfile(p, ref / Path(p).name)
+    shutil.copyfile(version.texture, folder / f"{kit}.png")
+    made = folder / f"{kit}{MADE}.png"
+    if version.as_made:
+        shutil.copyfile(version.as_made, made)
+    else:
+        made.unlink(missing_ok=True)
+    path = folder / "team.json"
+    team = _read(str(path)) if path.is_file() else {"kits": {}}
+    colours = {k: v for k, v in team.get("colours", {}).items() if k != kit}
+    team["colours"] = colours | ({kit: dict(version.colours)} if version.colours else {})
+    team["method"] = version.method
+    write_team_json(str(path), team)
 
 
 def stage_textures(staging, team_id: int, team_name: str, made: MadeTeam, current: dict) -> list:
