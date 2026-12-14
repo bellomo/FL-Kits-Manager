@@ -15,6 +15,7 @@ stage_textures then stages them like Replace… does: they wait for Deploy.
 
 import json
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -162,6 +163,21 @@ def _cached_maker(folder: Path, team: dict, makers_dir, name: str | None) -> tup
     return (found, False) if found else (save_maker(logo, makers_dir), True)
 
 
+class _Steps:
+    """the steps of make_team said to progress(done, total, text): before each step, and (total, total, "done") at
+    the end; done never goes past total"""
+
+    def __init__(self, progress: Callable[[int, int, str], None], total: int):
+        self.progress, self.total, self.done = progress, total, 0
+
+    def __call__(self, text: str) -> None:
+        self.progress(min(self.done, self.total), self.total, text)
+        self.done += 1
+
+    def end(self) -> None:
+        self.progress(self.total, self.total, "done")
+
+
 def make_team(
     game: GameFiles,
     team_id: int,
@@ -173,13 +189,16 @@ def make_team(
     tones: dict | None = None,
     method: str = "mapping",
     kit_models: dict | None = None,
+    progress: Callable[[int, int, str], None] | None = None,
 ):
     """The kit textures of a team from the photos in <folder>\\ref (see copy_photos), made in folder; maker: the name
     of the team's maker in the cache, when known; crest: a picture to use instead of the game's crest (a new crest
     waiting for Deploy); tones: kit -> which photo gives the colours of a kit with front and back photos in two tones
     ("front" or "back"; "auto" when not given, see pattern.read_kit_pattern; the drawn method only). The logos cut
     before are cut again unless keep_logos (kept: logos joined by hand). method: "mapping" or "drawn" (see above);
-    kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given). Returns a
+    kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given);
+    progress(done, total, text): told each step (the draft, the maker's logo, then for each kit with a shirt photo
+    its shirt and its shorts and socks, or its drawing), from any thread. Returns a
     MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
     or for the mapping without the game's kit models."""
     if method not in METHODS:
@@ -191,12 +210,16 @@ def make_team(
             raise PhotoKitError(f"the game has no crest for team {team_id}")
         crest = logos.picture(found)
     crest.save(folder / "crest.png")
+    shirts = [k for k, parts in _kit_photos(folder / "ref").items() if "shirt" in parts]
+    step = _Steps(progress or (lambda done, total, text: None), 2 + len(shirts) * (1 if method == "drawn" else 2))
+    step("draft from the photos")
     if not keep_logos:
         shutil.rmtree(folder / "logos", ignore_errors=True)
     path, missing, notes = draft_team(str(folder), crest="crest.png", force=True, tones=tones)
     if method != "drawn":
         notes = []  # the draft's notes are about the kits it draws (logos cut, name and number left out)
     team = _read(path)
+    step("maker's logo")
     name, new = _cached_maker(folder, team, makers_dir, maker)
     team = {"crest": team["crest"], **({"maker": name} if name else {}), "method": method, "kits": team["kits"]}
     write_team_json(path, team)
@@ -208,11 +231,12 @@ def make_team(
     chosen = {slot: (kit_models or {}).get(slot, models.KitModels()) for slot in SLOTS.values()}
     if method == "drawn":
         notes += deduced_notes(team)
-        done = build_team(str(folder), str(makers_dir))
+        done = build_team(str(folder), str(makers_dir), lambda kit: step(f"{kit}: drawing"))
     else:
         maker_png = Path(makers_dir) / f"{name}.png" if name else None
-        done = _mapped_team(game, folder, crest, maker_png, chosen, notes)
+        done = _mapped_team(game, folder, crest, maker_png, chosen, notes, step)
     textures = {SLOTS[k]: Path(p) for k, p in done.items()}
+    step.end()
     return MadeTeam(folder, textures, name, new, missing, notes, method, {s: chosen[s] for s in textures})
 
 
@@ -226,8 +250,9 @@ def _kit_photos(ref: Path) -> dict[str, dict[str, Path]]:
     return out
 
 
-def _mapped_team(game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list) -> dict[str, str]:
-    """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo, in kit order"""
+def _mapped_team(game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list, step) -> dict[str, str]:
+    """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo, in kit order;
+    step(text) before the shirt and before the shorts and socks of each kit"""
     sess = cutout.session()
     if sess is None:
         notes.append("no U2-Net model: the garments were cut out of the photos with GrabCut (check their edges)")
@@ -244,7 +269,9 @@ def _mapped_team(game, folder: Path, crest: Image.Image, maker_png, chosen: dict
             raise PhotoKitError("the game's kit models were not found: make the kits with the drawn method")
         views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
         photos = {view: Image.open(parts[part]).convert("RGB") if part in parts else None for view, part in views}
+        step(f"{kit}: cut-out and mapping of the shirt")
         shirt = mapping.shirt(meshes, photos, None, sess)
+        step(f"{kit}: shorts and socks")
         made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)
         done[kit] = str(folder / f"{kit}.png")
         Image.fromarray(made.texture).save(done[kit])

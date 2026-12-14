@@ -106,6 +106,20 @@ def test_make_team_end_to_end(fake_game, tmp_path):
     assert not (work / "away.png").exists() and "maker: maker_1 (from the cache)" in again.notes
 
 
+def test_make_team_drawn_says_its_steps(fake_game, tmp_path):
+    src, work = photos(tmp_path), tmp_path / "work"
+    team.copy_photos({"home": {"shirt": [src / "home front.png"]}, "away": {"shirt": [src / "away.png"]}}, work)
+    said = []
+    team.make_team(fake_game, 186, work, tmp_path / "makers", method="drawn", progress=lambda *s: said.append(s))
+    assert said == [
+        (0, 4, "draft from the photos"),
+        (1, 4, "maker's logo"),
+        (2, 4, "home: drawing"),
+        (3, 4, "away: drawing"),
+        (4, 4, "done"),
+    ]
+
+
 def test_deduced_notes():
     kits = {
         "home": {"_draft": {"deduced": []}},
@@ -137,7 +151,7 @@ def fake_steps(monkeypatch, kits_json):
 
     drafted = []
     monkeypatch.setattr(team, "draft_team", draft)
-    monkeypatch.setattr(team, "build_team", lambda folder, makers: {})
+    monkeypatch.setattr(team, "build_team", lambda folder, makers, on_kit=None: {})
     return drafted
 
 
@@ -399,6 +413,28 @@ def test_make_team_by_mapping_without_the_models_or_photos(fake_game, mapped, tm
         team.make_team(fake_game, 186, work, tmp_path / "makers")
     shutil.rmtree(work / "ref")
     assert team.make_team(fake_game, 186, work, tmp_path / "makers").textures == {}
+
+
+def test_make_team_by_mapping_says_its_steps(fake_game, mapped, tmp_path):
+    work, _ = mapped
+    said = []
+    team.make_team(fake_game, 186, work, tmp_path / "makers", progress=lambda *s: said.append(s))
+    assert said == [
+        (0, 4, "draft from the photos"),
+        (1, 4, "maker's logo"),
+        (2, 4, "home: cut-out and mapping of the shirt"),
+        (3, 4, "home: shorts and socks"),
+        (4, 4, "done"),
+    ]
+
+
+def test_steps_never_go_past_the_total():
+    said = []
+    step = team._Steps(lambda *s: said.append(s), 1)
+    step("one")
+    step("two")  # more steps than counted (a kit drawn without a photo of its own)
+    step.end()
+    assert said == [(0, 1, "one"), (1, 1, "two"), (1, 1, "done")]
 
 
 def test_make_team_unknown_method(fake_game, tmp_path):

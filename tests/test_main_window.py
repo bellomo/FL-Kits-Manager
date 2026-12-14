@@ -1081,7 +1081,9 @@ def test_the_kits_are_made_from_the_photos_chosen_with_the_crest_waiting_for_dep
     w.tree.select_team(186)
     calls = []
 
-    def make_team(files, team_id, folder, makers_dir, crest=None, tones=None, method=None, kit_models=None):
+    def make_team(
+        files, team_id, folder, makers_dir, crest=None, tones=None, method=None, kit_models=None, progress=None
+    ):
         calls.append((files, team_id, folder, makers_dir, crest, tones, method, kit_models))
         return MadeTeam(folder, {}, None)
 

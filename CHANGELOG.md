@@ -27,6 +27,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   the kit's colours (plain shorts with the crest and the maker's logo, plain socks) or **As made**.
 - Fixed: kits in DXT3 textures (FTEX format 3, as in the English National League packs) could not be read; DDS
   files in DXT3/BC2 can be used too.
+- Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
+  and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`).
 
 ## 0.0.1
 

@@ -7,8 +7,9 @@ Claude sessions on real photos).
 The photos are named like the window saves them (home_1.png, back_home_1.png, home_shorts_1.png, home_socks_1.png;
 the short names h1, hs, hso work too); --photos can also be the app's work folder of a team (its photos are in ref).
 The game is only read. Everything is written into --out: the textures (<kit>.png, 2048x2048), the work files of the
-method, report.txt (what is printed) and, with --preview, preview_<kit>.png (photos, the kit worn by the game's model
-from the front, the side and the back, texture). Nothing is staged or deployed.
+method, report.txt (what is printed, without the progress bar) and, with --preview, preview_<kit>.png (photos,
+the kit worn by the game's model from the front, the side and the back, texture). Nothing is staged or deployed.
+While the kits are made, a progress bar tells each step: [#####...............] 1/4 maker's logo.
 Methods: mapping (the default) lays the photos onto the game's models of each kit, the ones the config.txt of the
 team's kit chooses (collar, shorts, tight kit); drawn draws the kits from the colours and logos read on the photos.
 Exit code 0 when the kits are made, 1 on an error (its message is the last line).
@@ -29,6 +30,7 @@ from flkm.photokit.photo import kit_part
 
 METHODS = photo_team.METHODS  # mapping: the photos laid onto the game's models; drawn: drawn from the photos
 PREVIEW = 512  # height of the preview pictures
+BAR = 20  # width of the progress bar, characters
 
 
 def _kits(value: str) -> list[str]:
@@ -103,7 +105,13 @@ def preview(photos: dict[str, list], texture: Path, target: Path, kit_models=Non
     return target
 
 
-def make(args: argparse.Namespace, say) -> None:
+def bar(done: int, total: int, text: str) -> str:
+    """one line of the progress bar: [#####...............] 1/4 maker's logo"""
+    n = BAR * done // total
+    return f"[{'#' * n}{'.' * (BAR - n)}] {done}/{total} {text}"
+
+
+def make(args: argparse.Namespace, say, steps=print) -> None:
     out = Path(args.out)
     photos, ignored = photos_of(args.photos, args.kits)
     say(f"method: {args.method}")
@@ -119,7 +127,15 @@ def make(args: argparse.Namespace, say) -> None:
     start = time.perf_counter()
     game = open_game(args.game)
     kit_models = team_models(game, args.team)
-    made = photo_team.make_team(game, args.team, out, makers, method=args.method, kit_models=kit_models)
+    made = photo_team.make_team(
+        game,
+        args.team,
+        out,
+        makers,
+        method=args.method,
+        kit_models=kit_models,
+        progress=lambda done, total, text: steps(bar(done, total, text)),
+    )
     kits = {slot: kit for kit, slot in photo_team.SLOTS.items()}
     for slot, png in made.textures.items():
         say(f"{slot} {kits[slot]}: {png}")
@@ -138,8 +154,9 @@ def make(args: argparse.Namespace, say) -> None:
             say(f"preview: {target}")
 
 
-def main(argv: list[str], out=print) -> int:
-    """Runs the command; every line said goes to `out` (printed by default) and to <out>\\report.txt."""
+def main(argv: list[str], out=print, steps=print) -> int:
+    """Runs the command; every line said goes to `out` (printed by default) and to <out>\\report.txt; the
+    progress bar, one line per step, to `steps` only (printed by default)."""
     args = parse_args(argv)
     lines = []
 
@@ -149,7 +166,7 @@ def main(argv: list[str], out=print) -> int:
 
     code = 0
     try:
-        make(args, say)
+        make(args, say, steps)
     except (PhotoKitError, OSError, ValueError) as e:
         say(f"error: {e}")
         code = 1

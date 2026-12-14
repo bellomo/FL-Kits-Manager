@@ -573,10 +573,18 @@ class MainWindow(QMainWindow):
         files, crest = self.catalog.files, self._staged_crest(team.id)
         kit_models = {slot: models.of_kit(kit) for slot, kit in game_kits.items()}  # the models of the kit replaced
 
-        def make(photos: dict, tones: dict, method: str):
+        def make(photos: dict, tones: dict, method: str, progress=None):
             photo_team.copy_photos(photo_team.chosen_to_photos(photos), work)
             return photo_team.make_team(
-                files, team.id, work, makers_folder(), crest=crest, tones=tones, method=method, kit_models=kit_models
+                files,
+                team.id,
+                work,
+                makers_folder(),
+                crest=crest,
+                tones=tones,
+                method=method,
+                kit_models=kit_models,
+                progress=progress,
             )
 
         def own(slot: str) -> models.KitModels:

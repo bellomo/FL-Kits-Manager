@@ -5,8 +5,9 @@ Photos come in every way: Add photos… (files), Add folder…, dragged in from 
 a copied file or picture). A photo named as the kit tools name them (home_1.png, back_home.png, away_shorts.png, h1.jpg)
 goes to its box; the others go to the box chosen (dropped on, or clicked before pasting) or to the first empty one. A
 photo can be dragged to another box (the two swap), replaced by a double click, or removed (right click).
-The kits are made in the background (about a minute), by the method chosen: the photos mapped onto the game's models
-of each kit (the default) or the kits drawn from them; nothing is staged before Add to changes. Clear
+The kits are made in the background (about a minute; a progress bar shows each step), by the method chosen: the
+photos mapped onto the game's models of each kit (the default) or the kits drawn from them; nothing is staged
+before Add to changes. Clear
 deletes the team's work folder (the copies of the photos, the logos cut from them, the kits made), after asking.
 Once the kits are made, the colour of each kit's shorts and socks can be changed to one of the kit's colours
 (plain, the shorts with the crest and the maker's logo), or set back to the kit as made.
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QStackedWidget,
@@ -73,6 +75,14 @@ TONE_HELP = (
     "same colours in two tones. Auto: a back of another colour is kept (a kit really in two colours). From the front "
     "/ From the back: the kit is the colours of that photo, front and back."
 )
+
+
+class _Progress(QObject):
+    """the steps of the kits being made, told from the thread that makes them to the window's thread"""
+
+    moved = Signal(int, int, str)
+
+
 SELECTED = "border: 2px solid palette(highlight);"
 NORMAL = "border: 1px dashed gray;"
 
@@ -218,7 +228,7 @@ class PhotoKitDialog(QDialog):
         self,
         team_name: str,
         folder: Path,
-        make: Callable[[dict, dict], object],
+        make: Callable[[dict, dict, str, Callable[[int, int, str], None]], object],
         current: dict,
         chosen: dict | None = None,
         tones: dict | None = None,
@@ -231,15 +241,15 @@ class PhotoKitDialog(QDialog):
         recolour: Callable[[str, str | None, str | None], Path] | None = None,
         colours: dict | None = None,
     ):
-        """folder: the team's work folder (pasted pictures go there); make(chosen, tones, method) -> MadeTeam, run in
-        the background by run(work, on_done, on_error); current: slot -> view ("mannequin" or "texture") -> picture of
-        the kit the team wears now (raises ValueError or OSError when it cannot be read); view: how the kits are shown
-        first; made: the kits made last time (team.made_before), to view without making them again; chosen:
-        (kit, part) -> photo to start with; tones: kit -> "front" or "back", the photo that gives its colours;
-        method: how the kits are made first (settings.KIT_METHODS); palette(slot) -> the colours of the kit made
-        ("#rrggbb"); recolour(slot, shorts, socks) -> the kit with its shorts and socks in those colours (None: as
-        made); colours: slot -> part -> the colours chosen before. Without palette and recolour the colours of the
-        shorts and socks cannot be changed."""
+        """folder: the team's work folder (pasted pictures go there); make(chosen, tones, method, progress) -> MadeTeam,
+        run in the background by run(work, on_done, on_error), telling progress(done, total, text) each step; current:
+        slot -> view ("mannequin" or "texture") -> picture of the kit the team wears now (raises ValueError or OSError
+        when it cannot be read); view: how the kits are shown first; made: the kits made last time (team.made_before),
+        to view without making them again; chosen: (kit, part) -> photo to start with; tones: kit -> "front" or "back",
+        the photo that gives its colours; method: how the kits are made first (settings.KIT_METHODS); palette(slot) ->
+        the colours of the kit made ("#rrggbb"); recolour(slot, shorts, socks) -> the kit with its shorts and socks in
+        those colours (None: as made); colours: slot -> part -> the colours chosen before. Without palette and recolour
+        the colours of the shorts and socks cannot be changed."""
         super().__init__(parent)
         self.setWindowTitle(f"Kits from photos: {team_name}")
         self.resize(820, 760)
@@ -333,6 +343,11 @@ class PhotoKitDialog(QDialog):
         grid.setColumnStretch(len(PARTS) + 2, 1)  # the boxes stay together on the left
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setToolTip("The kits being made: the step they are at")
+        self.progress_bar.hide()
+        self._progress = _Progress(self)
+        self._progress.moved.connect(self.show_progress)
         self.view_kits_button = QPushButton("View kits")
         self.view_kits_button.setToolTip(
             "See the kits made last, without making them again (Make kits again after changing the photos)"
@@ -363,6 +378,7 @@ class PhotoKitDialog(QDialog):
         layout.addLayout(tools)
         layout.addLayout(grid)
         layout.addStretch()
+        layout.addWidget(self.progress_bar)
         layout.addLayout(bottom)
         return page
 
@@ -497,14 +513,23 @@ class PhotoKitDialog(QDialog):
     def make_kits(self) -> None:
         self.make_button.setEnabled(False)
         self.set_status("Making the kits from the photos… (about a minute)")
-        chosen, tones, method = dict(self.chosen), self.tones(), self.method()
-        self.run(lambda: self.make(chosen, tones, method), self.made_now, self.make_failed)
+        self.progress_bar.setRange(0, 0)  # busy until the first step is told
+        self.progress_bar.show()
+        chosen, tones, method, moved = dict(self.chosen), self.tones(), self.method(), self._progress.moved.emit
+        self.run(lambda: self.make(chosen, tones, method, moved), self.made_now, self.make_failed)
+
+    def show_progress(self, done: int, total: int, text: str) -> None:
+        self.progress_bar.setRange(0, total)
+        self.progress_bar.setValue(done)
+        self.set_status(f"Making the kits: {text}")
 
     def made_now(self, made) -> None:
+        self.progress_bar.hide()
         self.colours = {}  # kits made again: as made
         self.show_result(made)
 
     def make_failed(self, message: str) -> None:
+        self.progress_bar.hide()
         self.make_button.setEnabled(True)
         self.set_status(f"The kits could not be made: {message}")
 

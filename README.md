@@ -171,7 +171,9 @@ Photos come in every way:
 - drag a photo to another box to move it (the two swap), double-click a box to choose its photo, right click to
   remove it.
 
-**Make kits** makes the kits by the method chosen (about a minute) and shows each new kit next to the
+**Make kits** makes the kits by the method chosen (about a minute; a progress bar shows the kit and the step it is
+at: the draft from the photos, the maker's logo, then the shirt and the shorts and socks of each kit, or its
+drawing) and shows each new kit next to the
 one the team wears now, on the **Mannequin** or as **Texture** (the same choice as on the team page). **View photos** goes back to
 the photos and **View kits** comes back to the kits made last, without making them again; the kits made last time
 are there to view when the dialog opens again. The crest comes from the game (or the new crest waiting for Deploy); the kit maker's logo is
@@ -210,6 +212,9 @@ is 1 on an error (the last line says which).
 ```powershell
 .\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview
 ```
+
+While the kits are made it prints a progress bar, one line per step (`[#####...............] 1/4 maker's logo`);
+the bar is not written to `report.txt`.
 
 <a id="replace-many"></a>
 
@@ -326,10 +331,11 @@ again).
 | M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ [`7f8813a`](https://github.com/bellomo/FL-Kits-Manager/commit/7f8813a) |
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ [`8dae11e`](https://github.com/bellomo/FL-Kits-Manager/commit/8dae11e) |
 | M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ✅ [`534c8b8`](https://github.com/bellomo/FL-Kits-Manager/commit/534c8b8) |
-| M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ⏳ |
+| M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ✅ [`62a1b31`](https://github.com/bellomo/FL-Kits-Manager/commit/62a1b31) |
 | M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ⏳ |
 | M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
-| M22 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
+| M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ⏳ |
+| M23 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

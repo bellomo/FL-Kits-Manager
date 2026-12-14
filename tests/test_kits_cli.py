@@ -115,6 +115,20 @@ def test_kits_end_to_end_writes_only_into_out(fake_game, photos, tmp_path):
     assert not list(out.glob("preview_*.png"))
 
 
+def test_kits_progress_bar_is_shown_but_not_in_the_report(fake_game, photos, tmp_path):
+    out, lines, steps = tmp_path / "out", [], []
+    argv = ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--method", "drawn"]
+    assert kits_cli.main(argv, out=lines.append, steps=steps.append) == 0
+    assert steps == [
+        "[....................] 0/4 draft from the photos",
+        "[#####...............] 1/4 maker's logo",
+        "[##########..........] 2/4 home: drawing",
+        "[###############.....] 3/4 away: drawing",
+        "[####################] 4/4 done",
+    ]
+    assert (out / "report.txt").read_text(encoding="utf-8").splitlines() == lines
+
+
 def test_kits_preview_pictures(fake_game, photos, tmp_path):
     out = tmp_path / "out"
     code, lines = run(
@@ -225,7 +239,7 @@ def test_kits_by_mapping_on_the_kits_own_models(fake_game, photos, tmp_path, mon
     kitserver_team(fake_game, "Collar=40\n")
     asked, pictures = [], []
 
-    def make_team(game, team_id, folder, makers, method, kit_models):
+    def make_team(game, team_id, folder, makers, method, kit_models, progress):
         asked.append((method, kit_models))
         png = folder / "home.png"
         Image.new("RGB", (64, 64), RED).save(png)
