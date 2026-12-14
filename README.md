@@ -295,7 +295,7 @@ again).
 | M10 | `kits` command: kits from photos in a terminal, without the window (`--preview` pictures) | ✅ [`ca1343d`](https://github.com/bellomo/FL-Kits-Manager/commit/ca1343d) |
 | M11 | Mannequin: the game's own 3D kit models (FMDL, read from the CPKs) wear the kits, front, side and back; views Mannequin and Texture | ✅ [`e8ae70e`](https://github.com/bellomo/FL-Kits-Manager/commit/e8ae70e) |
 | M12 | Pixel mapping, cutout: the garment cut out of each photo with U2-Net (onnxruntime), GrabCut without the model | ✅ [`b07a56c`](https://github.com/bellomo/FL-Kits-Manager/commit/b07a56c) |
-| M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ⏳ |
+| M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ✅ [`ae30de3`](https://github.com/bellomo/FL-Kits-Manager/commit/ae30de3) |
 | M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long, with cuffs) and back without a photo, number colour | ⏳ |
 | M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ⏳ |
 | M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ⏳ |
