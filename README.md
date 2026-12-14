@@ -359,7 +359,7 @@ again).
 | M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ✅ [`62a1b31`](https://github.com/bellomo/FL-Kits-Manager/commit/62a1b31) |
 | M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ✅ [`6de00ab`](https://github.com/bellomo/FL-Kits-Manager/commit/6de00ab) |
 | M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ✅ [`e7ed932`](https://github.com/bellomo/FL-Kits-Manager/commit/e7ed932) |
-| M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ⏳ |
+| M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ✅ [`2281421`](https://github.com/bellomo/FL-Kits-Manager/commit/2281421) |
 | M23 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
