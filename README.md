@@ -116,7 +116,7 @@ their country, as *National team*); type a name or an id to search. A team's pag
   The kits made from photos stay versions of each kit (**Version**), on top of the source.
 
 **Sources filter.** **Sources** next to the search shows only the teams with kits from the sources ticked: Game,
-Photos (kits made from photos) and every kitserver source found. **Only these sources**: the team has no other
+FLKitsManager (kits made from photos in the app) and every kitserver source found. **Only these sources**: the team has no other
 source. **Kits in the game now**: the sources of the kits the game uses now, not all the ones the team has.
 **Show all teams** unticks them.
 

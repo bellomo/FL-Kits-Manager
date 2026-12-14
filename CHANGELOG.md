@@ -35,7 +35,7 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   kitserver folder map.txt names for it, named by its top folder: `fan`, `_FL26Megapack`, `FotoKits`, ...);
   choosing one shows its kits and Deploy switches all the team's kits to it (the folder copied into the app's
   folder of the team, with `source.txt`). **Sources** next to the team search filters the teams by source
-  (Game, Photos, each kitserver source; only these sources; kits in the game now).
+  (Game, FLKitsManager for the kits made from photos in the app, each kitserver source; only these sources; kits in the game now).
 - A team whose kitserver folder has no kits shows the game's own (as the kitserver does).
 - Front and back tones: in Kits from photos, a shirt colour seen in two tones on the front and back photos gets a
   **Tone** box: the front photo's tone or the back photo's tone on the whole shirt, or as made (kept in the version).

@@ -1820,7 +1820,7 @@ def sources_game(game):
 
 def test_kits_from_another_source_wait_for_deploy(qtbot, game, dialogs, closed_game):
     w = make_window(qtbot, game_dir=sources_game(game))
-    assert w.tree.source_actions.keys() == {"Game", "Photos", "_World", "fan"}
+    assert w.tree.source_actions.keys() == {"Game", "FLKitsManager", "_World", "fan"}
     w.tree.source_actions["fan"].setChecked(True)
     assert w.tree.select_team(186) and not w.tree.select_team(98)
     box = w.page.source_box

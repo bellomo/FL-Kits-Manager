@@ -4,7 +4,7 @@
 - a kitserver folder map.txt names for the team, by the top folder it is in (the source's name): `fan`,
   `_FL26Megapack` (Mod Studio), `FotoKits`, ...; map.txt names it on the team's line, on a line commented out
   (`#73241, "..."`) or in a note of a line (`was: "..."`); the app's own folders (its block) are copies, not sources;
-- "Photos": the kits made from photos (kit_versions.py).
+- "FLKitsManager" (the app's folder): the kits made from photos in the app (kit_versions.py).
 
 A team takes all its kits from one source (its folder in map.txt); Deploy copies the folder chosen into the app's folder
 of the team and writes there SOURCE_FILE, the folder it came from; for the game's own kits of a team that map.txt
@@ -21,7 +21,7 @@ from pathlib import Path, PureWindowsPath
 from flkm.game import kitmap, kits
 
 GAME = "Game"
-PHOTOS = "Photos"
+PHOTOS = kitmap.APP_FOLDER  # the kits made from photos in the app: named by the app's folder
 SOURCE_FILE = "source.txt"  # in the app's folder of a team: the folder (as map.txt names it) its kits were copied from
 _LINE = re.compile(r'^\s*(#?)\s*(\d+)\s*,\s*"([^"]*)"(.*)$')
 _WAS = re.compile(r'was:\s*"([^"]*)"')
@@ -30,7 +30,7 @@ _GAME_KIT = re.compile(r"^u(\d+)[pg]\d+\.ftex$", re.IGNORECASE)  # a kit texture
 
 @dataclass(frozen=True)
 class Source:
-    name: str  # "Game", "Photos", or the top folder of a kitserver folder ("fan", "fan 2" for a second one)
+    name: str  # "Game", "FLKitsManager", or the top folder of a kitserver folder ("fan", "fan 2" for a second one)
     folder: str | None  # the kitserver folder as map.txt names it; None for the game and the photos
 
 

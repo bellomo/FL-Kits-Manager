@@ -104,11 +104,11 @@ def test_without_a_catalog_the_tree_is_empty(qtbot):
 class FakeIndex:
     """kit_sources.Index: what each team has and what the game uses now"""
 
-    HAVE = {186: {"Game", "fan"}, 98: {"fan", "Photos"}, 73947: {"_FL26Megapack"}}
-    NOW = {186: {"fan"}, 98: {"fan", "Photos"}, 73947: {"_FL26Megapack"}}
+    HAVE = {186: {"Game", "fan"}, 98: {"fan", "FLKitsManager"}, 73947: {"_FL26Megapack"}}
+    NOW = {186: {"fan"}, 98: {"fan", "FLKitsManager"}, 73947: {"_FL26Megapack"}}
 
     def all_names(self):
-        return ["Game", "Photos", "_FL26Megapack", "fan"]
+        return ["Game", "FLKitsManager", "_FL26Megapack", "fan"]
 
     def names(self, team_id):
         return self.HAVE.get(team_id, set())
@@ -132,17 +132,20 @@ def shown(tree):
 def test_filter_by_sources(qtbot):
     t = make_tree(qtbot)
     t.set_sources(FakeIndex())
-    assert list(t.source_actions) == ["Game", "Photos", "_FL26Megapack", "fan"] and t.source_button.text() == "Sources"
+    assert (
+        list(t.source_actions) == ["Game", "FLKitsManager", "_FL26Megapack", "fan"]
+        and t.source_button.text() == "Sources"
+    )
     assert shown(t) == [12, 98, 101, 186, 900, 73947]  # nothing ticked: every team
     t.source_actions["fan"].setChecked(True)
     assert shown(t) == [98, 186] and t.source_button.text() == "Sources (1)"
     assert top(t)[0].isExpanded()  # few teams: opened up
     t.only_action.setChecked(True)
     assert shown(t) == []  # both have another source
-    t.source_actions["Photos"].setChecked(True)
+    t.source_actions["FLKitsManager"].setChecked(True)
     assert shown(t) == [98]
     t.only_action.setChecked(False)
-    t.source_actions["Photos"].setChecked(False)
+    t.source_actions["FLKitsManager"].setChecked(False)
     t.source_actions["Game"].setChecked(True)
     t.now_action.setChecked(True)
     assert shown(t) == [12, 98, 101, 186, 900]  # Aalborg uses Mod Studio's kits

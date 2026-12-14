@@ -22,8 +22,9 @@ OPEN_UP = 50  # a search that finds at most this many teams shows them all opene
 NONE_NAMES = ("Other", "Unknown country", "No league")  # names for a missing federation, country, league
 _TEAM_ID = Qt.UserRole
 SOURCES_HELP = (
-    "Show only the teams with kits from the sources ticked: Game (the game's own kits), Photos (kits made from "
-    "photos) or a kitserver folder (fan, _FL26Megapack for Mod Studio, ...). 'Only these sources': the team has no "
+    "Show only the teams with kits from the sources ticked: Game (the game's own kits), FLKitsManager (kits made "
+    "from photos in the app) or a kitserver folder (fan, _FL26Megapack for Mod Studio, ...). 'Only these sources': "
+    "the team has no "
     "other source. 'Kits in the game now': the sources of the kits the game uses now, not all the ones it has."
 )
 
