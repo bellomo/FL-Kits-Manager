@@ -319,7 +319,7 @@ again).
 | M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ [`9a29974`](https://github.com/bellomo/FL-Kits-Manager/commit/9a29974) |
 | M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ [`7f8813a`](https://github.com/bellomo/FL-Kits-Manager/commit/7f8813a) |
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ [`8dae11e`](https://github.com/bellomo/FL-Kits-Manager/commit/8dae11e) |
-| M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ⏳ |
+| M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ✅ [`534c8b8`](https://github.com/bellomo/FL-Kits-Manager/commit/534c8b8) |
 | M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ⏳ |
 | M20 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
 | M21 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
