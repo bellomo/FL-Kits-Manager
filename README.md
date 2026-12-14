@@ -25,6 +25,7 @@
    - [Replace one kit or logo](#replace-one)
    - [Kits from photos](#kits-from-photos)
    - [Replace many: import kits and logos](#replace-many)
+   - [Export kits](#export)
    - [Deploy and what the app writes](#what-the-app-writes)
    - [Claude (optional)](#claude-optional)
 4. [Roadmap](#roadmap)
@@ -238,6 +239,23 @@ waits for Deploy, like a single replacement.
 A pack can have kits, logos or both: the kit dialog comes first, then the logo dialog. A password-protected zip has
 to be extracted first, then imported as a folder.
 
+<a id="export"></a>
+
+### 📤 Export kits
+
+**File > Export kits (zip)…** puts the kits of the teams you choose into one zip, to install them in FL27 on
+another computer. The dialog lists the teams by federation, nation and league, each with a check box: check
+teams, whole leagues or whole nations, in any mix. **Export…** asks where to save the zip, which has:
+
+- `SiderAddons/content/kits/<kit folder>/...`: the kit folder of each team, as `map.txt` names it (the app's
+  own folders included), with its kits (`p1`, `g1`, `config.txt`, `order.ini`...);
+- `map.txt`: the lines of the exported teams, to add to `SiderAddons\content\kits\map.txt` on the other
+  computer.
+
+Only the kits in the game now are exported (deployed ones, not the ones waiting for Deploy). Teams whose kits
+are in the game's own files (no kit folder, shown grey) are left out: the other game has them already. The
+game is only read.
+
 <a id="what-the-app-writes"></a>
 
 ### ✍️ Deploy and what the app writes
@@ -332,7 +350,7 @@ again).
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ [`8dae11e`](https://github.com/bellomo/FL-Kits-Manager/commit/8dae11e) |
 | M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ✅ [`534c8b8`](https://github.com/bellomo/FL-Kits-Manager/commit/534c8b8) |
 | M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ✅ [`62a1b31`](https://github.com/bellomo/FL-Kits-Manager/commit/62a1b31) |
-| M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ⏳ |
+| M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ✅ [`6de00ab`](https://github.com/bellomo/FL-Kits-Manager/commit/6de00ab) |
 | M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
 | M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ⏳ |
 | M23 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
@@ -370,6 +388,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |
 | `flkm/competition_page.py` | Competition page: the three variants of its logo on light and dark, Replace logo… |
 | `flkm/photo_kit_dialog.py` | Kits from photos dialog: photos added, dropped or pasted in boxes, kits made in the background, current and new |
+| `flkm/export.py` | Export kits: the teams chosen by team, league or nation, their kit folders and `map.txt` lines in one zip |
+| `flkm/export_dialog.py` | Export kits dialog: teams by federation, nation and league with check boxes |
 | `flkm/import_dialog.py` | Import dialog: the pack's team folders, the game team of each one, Choose team… |
 | `flkm/logo_import_dialog.py` | Logo import dialog: the pack's logos, a picture of each, where it goes, Choose… |
 | `flkm/pack.py` | Kit packs (folder or zip): team folders, their kits, map lines; matching with the game's teams |

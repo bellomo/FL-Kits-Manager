@@ -29,6 +29,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   files in DXT3/BC2 can be used too.
 - Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`).
+- Export kits (**File > Export kits (zip)…**): check teams, leagues or nations and save one zip with their kit
+  folders (`SiderAddons/content/kits/...`) and a `map.txt` with their lines, to install them in another game.
 
 ## 0.0.1
 

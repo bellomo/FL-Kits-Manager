@@ -13,12 +13,13 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, Q
 
 import flkm
 from conftest import build_ftex, buttons_without_tooltip, competition_record, dxt5_block, team_record, wesys
-from flkm import claude, claude_kits, claude_run, deploy, main_window, settings
+from flkm import claude, claude_kits, claude_run, deploy, export, main_window, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_kits_window import Job
 from flkm.main_window import CHECK_TASK
 from fake_claude import RESET_5H, RESET_7D, FakeClaude, use_fake_claude
 from flkm.game import ftex, process
+from flkm.export_dialog import ExportDialog
 from flkm.history_dialog import DeployHistoryDialog
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
@@ -1659,3 +1660,77 @@ def test_the_dialog_changes_the_colours_in_the_teams_work_folder(qtbot, game, ph
     assert d.palette("p2") == ["#000000"] and d.colours == {}
     assert d.recolour("p1", "#000000", None) == work_folder() / "home.png"
     assert asked == [models.KitModels(), (work_folder(), makers_folder(), "p1", models.KitModels(), "#000000", None)]
+
+
+# --- exporting kits: File > Export kits (zip)… -----------------------------------------------------------------
+
+
+@pytest.fixture
+def exporting(monkeypatch, tmp_path):
+    """the Export kits dialog accepted with Bologna and Inter checked (or cancelled), the zip saved where asked"""
+    state = {"accept": True, "file": str(tmp_path / "out" / "kits.zip"), "infos": [], "warnings": [], "seen": []}
+
+    def exec_(dialog):
+        state["seen"].append(dialog)
+        return QDialog.Accepted if state["accept"] else QDialog.Rejected
+
+    monkeypatch.setattr(ExportDialog, "exec", exec_)
+    monkeypatch.setattr(ExportDialog, "team_ids", lambda self: [186, 98])
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (state["file"], ""))
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, title, text: state["infos"].append(text))
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: state["warnings"].append(text))
+    return state
+
+
+def export_game(game):
+    """the fake game, Bologna with a kitserver folder (map.txt), Inter with its kits in the game's own files"""
+    fake_game(game)
+    kits = game / "SiderAddons" / "content" / "kits"
+    (kits / "Serie A" / "Bologna" / "p1").mkdir(parents=True)
+    (kits / "Serie A" / "Bologna" / "p1" / "u0186p1.ftex").write_bytes(b"B")
+    (kits / "map.txt").write_text('186,"Serie A\\Bologna"\n', encoding="utf-8")
+    return game
+
+
+def test_export_needs_a_game(qtbot):
+    assert not make_window(qtbot).export_action.isEnabled()
+
+
+def test_export_the_teams_checked(qtbot, game, exporting, tmp_path):
+    w = make_window(qtbot, game_dir=export_game(game))
+    assert w.export_action.isEnabled()
+    w.export_action.trigger()
+    assert exporting["seen"][0].catalog is w.catalog
+    with zipfile.ZipFile(exporting["file"]) as z:
+        assert z.read("SiderAddons/content/kits/Serie A/Bologna/p1/u0186p1.ftex") == b"B"
+        assert '186,"Serie A\\Bologna"  # Bologna FC' in z.read("map.txt").decode("utf-8")
+    assert exporting["infos"] == [
+        f"The kits of 1 team are in {exporting['file']}.\n\nLeft out (their kits are in the game's own files): Inter."
+    ]
+
+
+def test_export_cancelled_or_no_file_chosen(qtbot, game, exporting):
+    w = make_window(qtbot, game_dir=export_game(game))
+    exporting["accept"] = False
+    w.export_kits()
+    exporting["accept"], exporting["file"] = True, ""
+    w.export_kits()
+    assert exporting["infos"] == [] and exporting["warnings"] == []
+
+
+def test_export_of_teams_all_with_kits(qtbot, game, exporting, monkeypatch):
+    w = make_window(qtbot, game_dir=export_game(game))
+    monkeypatch.setattr(ExportDialog, "team_ids", lambda self: [186])
+    w.export_kits()
+    assert exporting["infos"] == [f"The kits of 1 team are in {exporting['file']}."]
+
+
+def test_export_error(qtbot, game, exporting, monkeypatch):
+    w = make_window(qtbot, game_dir=export_game(game))
+
+    def broken(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(export, "export_kits", broken)
+    w.export_kits()
+    assert exporting["warnings"] == ["The kits could not be exported: disk full"]

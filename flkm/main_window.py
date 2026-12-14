@@ -33,13 +33,26 @@ from PySide6.QtWidgets import (
 )
 
 import flkm
-from flkm import catalog, claude, claude_kits, claude_run, deploy, kit_versions, logo_pack, mannequin, pack, settings
+from flkm import (
+    catalog,
+    claude,
+    claude_kits,
+    claude_run,
+    deploy,
+    export,
+    kit_versions,
+    logo_pack,
+    mannequin,
+    pack,
+    settings,
+)
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_kits_window import Job, KitProgressWindow
 from flkm.competition_page import CompetitionPage
 from flkm.competition_tree import CompetitionTree
 from flkm.game import ftex, kits, logos, process
 from flkm.history_dialog import DeployHistoryDialog, describe
+from flkm.export_dialog import ExportDialog
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import PhotoKitDialog, run_in_thread
@@ -183,8 +196,13 @@ class MainWindow(QMainWindow):
         self.quit_action = QAction("&Quit", self)
         self.reload_action = QAction("&Reload", self, shortcut=QKeySequence("F5"), enabled=False)
         self.reload_action.setStatusTip("Read the game again (after changing kits, map.txt or the Mod Studio world)")
+        self.export_action = QAction("&Export kits (zip)…", self, enabled=False)
+        self.export_action.setStatusTip(
+            "The kits of the teams, leagues or nations chosen in one zip, with their map.txt lines, for another game"
+        )
         menu.addAction(self.game_action)
         menu.addAction(self.reload_action)
+        menu.addAction(self.export_action)
         menu.addSeparator()
         menu.addAction(self.quit_action)
         view = self.menuBar().addMenu("&View")
@@ -241,6 +259,7 @@ class MainWindow(QMainWindow):
         self.reload_action.triggered.connect(self.reload)
         self.import_folder_action.triggered.connect(self.import_folder)
         self.import_zip_action.triggered.connect(self.import_zip)
+        self.export_action.triggered.connect(self.export_kits)
         self.deploy_action.triggered.connect(self.deploy_changes)
         self.discard_action.triggered.connect(self.discard_changes)
         self.undo_action.triggered.connect(self.undo_deploy)
@@ -466,6 +485,27 @@ class MainWindow(QMainWindow):
         self._changes_made()
 
     # --- changes -----------------------------------------------------------------------------------------------------
+
+    def export_kits(self) -> None:
+        """the kits of the teams checked in the Export kits dialog, with their map.txt lines, in a zip (export.py)"""
+        dialog = ExportDialog(self.catalog, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export kits", "FL27 kits.zip", "Zip files (*.zip)")
+        if not path:
+            return
+        teams = export.chosen_teams(self.catalog.teams, team_ids=dialog.team_ids())
+        try:
+            done = export.export_kits(self.catalog, teams, Path(path))
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"The kits could not be exported: {e}")
+            return
+        n = len(done.exported)
+        text = f"The kits of {n} team{'s' if n != 1 else ''} are in {path}."
+        if done.skipped:
+            names = ", ".join(t.name for t in done.skipped)
+            text += f"\n\nLeft out (their kits are in the game's own files): {names}."
+        QMessageBox.information(self, APP_NAME, text)
 
     def import_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Folder of a kit or logo pack", "")
@@ -816,6 +856,7 @@ class MainWindow(QMainWindow):
         self.relink_action.setEnabled(open_game)
         self.import_folder_action.setEnabled(open_game)
         self.import_zip_action.setEnabled(open_game)
+        self.export_action.setEnabled(open_game)
         self.pending_label.setText(f"{_waiting(self.staging.changes)} waiting for Deploy")
         self.pending_label.setVisible(waiting > 0)
         state = deploy.status(self.game_dir) if open_game else deploy.Status(False, False)
