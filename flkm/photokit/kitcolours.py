@@ -1,0 +1,113 @@
+"""The kit's colours from the texels of the seen torso front (pixel mapping of kits from photos): the main colour (for
+the plain sleeves and back) and the number colour.
+
+User rules (11/12): main = the dominant colour, or on a striped or hooped shirt the lighter stripe colour; number =
+the kit's other, darker colour, black or white when it would not be readable on the shirt.
+"""
+
+import cv2
+import numpy as np
+
+NUMBER_MIN_CONTRAST = 2.5  # WCAG contrast ratio shirt/number below this: the number is black or white
+NUMBER_BLACK = np.array((15.0, 15.0, 15.0))
+NUMBER_WHITE = np.array((250.0, 250.0, 250.0))
+
+
+def to_lab(rgb) -> np.ndarray:
+    """RGB (n, 3) 0..255 -> Lab (L 0..100, a/b centred)"""
+    u8 = np.clip(np.asarray(rgb, float), 0, 255).astype(np.uint8)
+    lab = cv2.cvtColor(u8[:, None, :], cv2.COLOR_RGB2LAB)[:, 0, :].astype(float)
+    lab[:, 0] *= 100.0 / 255.0
+    lab[:, 1:] -= 128.0
+    return lab
+
+
+def dominant_colour(rgb, step=8.0) -> np.ndarray:
+    """the most common colour: Lab in `step` cells, the fullest cell with its neighbours; their median RGB"""
+    rgb = np.asarray(rgb, float)
+    q = np.floor(to_lab(rgb) / step).astype(int)
+    keys, inv, cnt = np.unique(q, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    if len(keys) <= 4000:
+        near = np.abs(keys[:, None, :] - keys[None, :, :]).max(2) <= 1
+    else:
+        near = np.eye(len(keys), dtype=bool)
+    best = int(np.argmax(near.astype(float) @ cnt))
+    return np.median(rgb[near[best][inv]], 0)
+
+
+def stripe_colours(img, mask, de=20.0, min_share=0.2, min_changes=4, purity=0.8):
+    """the two colours (RGB) if the masked area (UV image, rows = height) is striped: two colours alternating at
+    least `min_changes` times across most rows (vertical stripes) or down most columns (hoops), each line along the
+    stripes keeping one colour (`purity`; not a camouflage print). Else None."""
+    rgb = img[mask].astype(float)
+    if len(rgb) < 50:
+        return None
+    lab = to_lab(rgb)
+    c1 = dominant_colour(rgb)
+    l1 = to_lab(c1[None])[0]
+    far = np.linalg.norm(lab - l1, axis=1) > de
+    if far.mean() < min_share:
+        return None
+    c2 = dominant_colour(rgb[far])
+    l2 = to_lab(c2[None])[0]
+    d1, d2 = np.linalg.norm(lab - l1, axis=1), np.linalg.norm(lab - l2, axis=1)
+    lab_id = np.where(np.minimum(d1, d2) > de, -1, (d2 < d1).astype(int))
+    if (lab_id == 1).mean() < min_share:
+        return None
+    ids = np.full(mask.shape, -1)
+    ids[mask] = lab_id
+
+    def across(m):  # rows of m cross the stripes, columns run along them
+        ch = [np.count_nonzero(np.diff(v)) for v in (row[row >= 0] for row in m) if len(v) >= 10]
+        if not ch or np.median(ch) < min_changes:
+            return False
+        pur = [max((v == 0).mean(), (v == 1).mean()) for v in (col[col >= 0] for col in m.T) if len(v) >= 10]
+        return bool(pur) and np.median(pur) >= purity
+
+    if across(ids) or across(ids.T):
+        return c1, c2
+    return None
+
+
+def contrast_ratio(a, b) -> float:
+    """the WCAG contrast ratio (1..21) of two RGB colours"""
+
+    def lum(c):
+        c = np.asarray(c, float) / 255.0
+        c = np.where(c <= 0.03928, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    la, lb = lum(a), lum(b)
+    return float((max(la, lb) + 0.05) / (min(la, lb) + 0.05))
+
+
+def black_or_white(c) -> np.ndarray:
+    return max((NUMBER_BLACK, NUMBER_WHITE), key=lambda x: contrast_ratio(c, x))
+
+
+def two_colours(tex, mask, de=20.0, min_share=0.03):
+    """(main colour, other colour or None) of the texels in mask: striped -> (lighter, darker stripe), else
+    (dominant, dominant of what is more than `de` from it if it covers at least `min_share`). (None, None) for an
+    empty mask."""
+    if not mask.any():
+        return None, None
+    img = np.asarray(tex, float)
+    st = stripe_colours(img, mask)
+    if st is not None:
+        a, b = sorted(st, key=lambda c: -to_lab(np.asarray(c)[None])[0, 0])
+        return a, b
+    rgb = img[mask]
+    main = dominant_colour(rgb)
+    far = np.linalg.norm(to_lab(rgb) - to_lab(main[None])[0], axis=1) > de
+    return main, (dominant_colour(rgb[far]) if far.mean() >= min_share else None)
+
+
+def kit_colours(tex, mask):
+    """(main colour, number colour) of the texels in mask (the seen torso front); (None, None) for an empty mask"""
+    main, num = two_colours(tex, mask)
+    if main is None:
+        return None, None
+    if num is None or contrast_ratio(main, num) < NUMBER_MIN_CONTRAST:  # unreadable: black or white
+        num = black_or_white(main)
+    return main, num

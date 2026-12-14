@@ -365,6 +365,11 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/cutout.py` | Pixel mapping: the garment cut out of a photo (U2-Net with onnxruntime, GrabCut without the model), white balance |
 | `flkm/photokit/deshade.py` | Pixel mapping: folds and shadows taken away from a garment photo, its printed parts found |
 | `flkm/photokit/smoothmap.py` | Pixel mapping: a smooth, nearly affine map from the model to the photo, robust to bad points |
+| `flkm/photokit/mapping.py` | Pixel mapping: a kit's shirt from its photos (torso and back from the photos, plain sleeves and long sleeves, number colour) |
+| `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
+| `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |
+| `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour and number colour from the seen torso front |
+| `flkm/photokit/fill.py` | Pixel mapping: texels no photo saw filled (mirror, stripes, zone colour), stripe edges made straight |
 | `flkm/photokit/photo.py` | Kits from photos: what a photo shows (from its file name), where the garment is on it |
 | `flkm/photokit/colour.py` | Hex colours, colours measured on a photo (body, sleeves, collar), contrast |
 | `flkm/photokit/logo.py` | Logos on a shirt photo (maker, crest, sponsors): found, cut out with their colours, measured |

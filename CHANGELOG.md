@@ -11,8 +11,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   "Unrolled" name are gone (a saved view of 0.0.1 becomes the new one). The checks with Claude and the `kits` previews
   use the mannequin too.
 - Kits from photos, pixel mapping (not used by the app yet): the garment cut out of a photo with the U2-Net model,
-  folds and shadows taken away, a smooth map from the photo to the game's model. New dependencies: onnxruntime,
-  OpenCV, SciPy.
+  folds and shadows taken away, a smooth map from the photo to the game's model, the shirt mapped onto the game's
+  model (sleeves and long sleeves plain in the kit's main colour, the back too without a back photo; the number
+  colour). New dependencies: onnxruntime, OpenCV, SciPy.
 
 ## 0.0.1
 

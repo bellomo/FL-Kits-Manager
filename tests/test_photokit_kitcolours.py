@@ -1,0 +1,139 @@
+"""The kit's colours from the seen torso front (user rules 11/12): the main colour is the dominant one, or the lighter
+stripe colour on a striped or hooped shirt; the number is the kit's other, darker colour, black or white when it
+would not be readable."""
+
+import numpy as np
+
+from flkm.photokit import kitcolours
+
+N = 200
+NAVY, YELLOW, RED, WHITE, BLACK = (
+    np.array(c, float) for c in ((40, 50, 90), (240, 210, 40), (200, 30, 40), (250, 250, 250), (15, 15, 15))
+)
+ALL = np.ones((N, N), bool)
+
+
+def close(a, b, tol=12):
+    return a is not None and np.abs(np.asarray(a, float) - b).max() <= tol
+
+
+def stripes(a=NAVY, b=YELLOW, width=24):
+    u = np.arange(N)[None, :].repeat(N, 0)
+    return np.where(((u % 40) < width)[..., None], a, b)
+
+
+def test_dominant_colour_takes_the_most_common():
+    rgb = np.vstack([np.tile(RED, (700, 1)), np.tile(WHITE, (300, 1))])
+    rgb += np.random.default_rng(0).normal(0, 3, rgb.shape)
+    assert close(kitcolours.dominant_colour(rgb), RED)
+
+
+def test_dominant_colour_of_very_many_colours():
+    """more than 4000 colour cells: each cell on its own"""
+    rgb = np.random.default_rng(1).uniform(0, 255, (20000, 3))
+    rgb[:3000] = RED
+    assert close(kitcolours.dominant_colour(rgb, step=2.0), RED, 1)
+
+
+def test_stripe_colours_of_vertical_stripes_and_hoops():
+    st = kitcolours.stripe_colours(stripes(width=20), ALL)
+    assert st is not None
+    lo, hi = sorted(st, key=lambda c: c[0])
+    assert close(lo, NAVY) and close(hi, YELLOW)
+    hoops = np.swapaxes(stripes(width=20), 0, 1)
+    assert kitcolours.stripe_colours(hoops, ALL) is not None
+
+
+def test_no_stripe_colours_on_plain_shirts():
+    img = np.tile(RED, (N, N, 1))
+    assert kitcolours.stripe_colours(img, ALL) is None  # one colour
+    img[80:120, 60:140] = WHITE  # a sponsor block, not stripes
+    assert kitcolours.stripe_colours(img, ALL) is None
+
+
+def test_no_stripe_colours_from_a_few_texels():
+    m = np.zeros((N, N), bool)
+    m[0, :40] = True
+    assert kitcolours.stripe_colours(stripes(), m) is None
+
+
+def test_no_stripe_colours_when_the_other_colours_are_scattered():
+    """a quarter far from the main colour, but in many different colours: no second colour"""
+    img = np.tile(RED, (N, N, 1))
+    rng = np.random.default_rng(2)
+    img[:, :60] = rng.uniform(0, 255, (N, 60, 3))
+    assert kitcolours.stripe_colours(img, ALL) is None
+
+
+def test_no_stripe_colours_on_a_camouflage_print():
+    """two colours in blobs: they alternate across rows, but no line keeps one colour"""
+    y, x = np.mgrid[0:N, 0:N]
+    blobs = (np.sin(x / 3.0) + np.sin(y / 3.0 + x / 5.0)) > 0
+    img = np.where(blobs[..., None], NAVY, YELLOW)
+    assert kitcolours.stripe_colours(img, ALL) is None
+
+
+def test_no_stripe_colours_without_enough_changes():
+    """two halves: two colours, but they do not alternate"""
+    img = np.tile(RED, (N, N, 1))
+    img[:, N // 2 :] = WHITE
+    assert kitcolours.stripe_colours(img, ALL) is None
+
+
+def test_contrast_ratio():
+    assert abs(kitcolours.contrast_ratio((255, 255, 255), (0, 0, 0)) - 21.0) < 0.01
+    assert kitcolours.contrast_ratio(RED, RED) == 1.0
+
+
+def test_striped_main_lighter_number_darker():
+    main, num = kitcolours.kit_colours(stripes(), ALL)  # navy is the more common one
+    assert close(main, YELLOW) and close(num, NAVY)
+
+
+def test_white_shirt_dark_details_number_dark():
+    img = np.tile(WHITE, (N, N, 1))
+    img[:40] = NAVY  # navy yoke
+    main, num = kitcolours.kit_colours(img, ALL)
+    assert close(main, WHITE) and close(num, NAVY)
+
+
+def test_dark_shirt_number_is_the_other_colour():
+    img = np.tile(RED, (N, N, 1))
+    img[80:120, 40:160] = WHITE  # white sponsor: red shirt, the number must be readable
+    main, num = kitcolours.kit_colours(img, ALL)
+    assert close(main, RED) and close(num, WHITE)
+
+
+def test_one_colour_shirt_number_black_or_white():
+    main, num = kitcolours.kit_colours(np.tile(YELLOW, (N, N, 1)), ALL)
+    assert close(main, YELLOW) and close(num, BLACK, 20)
+    main, num = kitcolours.kit_colours(np.tile(NAVY, (N, N, 1)), ALL)
+    assert close(main, NAVY) and close(num, WHITE, 10)
+
+
+def test_low_contrast_number_dark_shirt_becomes_white():
+    img = np.tile(np.array((44.0, 43, 48)), (N, N, 1))  # black shirt, blue print: blue hard to read
+    img[:, :70] = (47, 95, 182)
+    main, num = kitcolours.kit_colours(img, ALL)
+    assert close(main, (44, 43, 48)) and close(num, WHITE, 10)
+
+
+def test_low_contrast_number_light_shirt_becomes_black():
+    img = np.tile(np.array((213.0, 211, 201)), (N, N, 1))  # cream shirt, light blue print
+    img[:, :70] = (91, 183, 208)
+    main, num = kitcolours.kit_colours(img, ALL)
+    assert close(num, BLACK, 20)
+
+
+def test_only_the_mask_counts():
+    img = np.tile(WHITE, (N, N, 1))
+    img[:, :60] = RED
+    m = np.zeros((N, N), bool)
+    m[:, :60] = True
+    main, _ = kitcolours.kit_colours(img, m)
+    assert close(main, RED)
+
+
+def test_no_colours_from_an_empty_mask():
+    assert kitcolours.kit_colours(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
+    assert kitcolours.two_colours(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
