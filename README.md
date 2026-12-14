@@ -309,7 +309,7 @@ again).
 | M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long; the long sleeves' cuffs share the texture with the shorts) and back without a photo, number colour | ✅ [`7f471e9`](https://github.com/bellomo/FL-Kits-Manager/commit/7f471e9) |
 | M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ [`9a29974`](https://github.com/bellomo/FL-Kits-Manager/commit/9a29974) |
 | M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ [`7f8813a`](https://github.com/bellomo/FL-Kits-Manager/commit/7f8813a) |
-| M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ⏳ |
+| M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ |
 | M18 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
 | M19 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
@@ -395,7 +395,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/models.py` | The game's kit models a kit is worn on, from its `config.txt` (collar, shorts, tight kit), and their meshes |
 | `tests/` | One test file per module, `test_rule_*.py` for repository rules |
 | `tests/fake_claude.py` | A fake Claude Code for the tests: it answers what the real one answers (and can wait to be cancelled) |
-| `scripts/build.ps1` | Builds the one-folder exe and smoke-tests it (local hook and release) |
+| `scripts/build.ps1` | Builds the one-folder exe with the U2-Net model and the license notes, and smoke-tests it (local hook and release) |
+| `flkm/buildfiles.py` | For the build: the U2-Net model fetched once and checked by its SHA256; the packages' license files |
 | `scripts/hooks/post-commit` | Local build after every commit |
 | `.github/workflows/build.yml` | Tests on every push, exe and release on tags |
 
@@ -422,6 +423,13 @@ git config core.hooksPath scripts/hooks
 .\scripts\build.ps1
 ```
 
+The exe holds the U2-Net model of kits from photos (`u2net.onnx`, 168 MB, not in the repository): the build uses the
+copy in `flkm\photokit\models` when its SHA256 is the expected one, else fetches rembg's published copy once and
+checks it (`python -m flkm.buildfiles model`); a file that does not match stops the build. The build then checks
+that the exe opens the model (`FLKitsManager.exe --check-model`), and adds `THIRD_PARTY_LICENSES.md` and a
+`licenses` folder (the license files of the packages the exe holds, and the GPL-3.0, LGPL-3.0 and Apache-2.0 texts).
+Run from the source without the model, kits from photos cut the garments out with GrabCut.
+
 <a id="license"></a>
 
 ## 📄 License
@@ -430,5 +438,8 @@ git config core.hooksPath scripts/hooks
 noncommercial purpose (personal use, hobby, study, non-profit organisations), keeping the `Required Notice` line.
 Commercial use, such as selling the app or using it for profit, is not allowed. This makes the project source
 available rather than open source in the OSI sense.
+
+The exe also holds third-party software and the U2-Net model, each under its own license: see
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

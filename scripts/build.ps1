@@ -14,16 +14,34 @@ if (Get-Process FLKitsManager -ErrorAction SilentlyContinue) {
 }
 
 $root = (Get-Location).Path
+# u2net.onnx (168 MB, not in the repository): the copy there when its SHA256 is the expected one, else rembg's
+# published copy, fetched and checked (flkm\buildfiles.py); the build stops when it does not match
+& $Python -m flkm.buildfiles model
+if ($LASTEXITCODE -ne 0) { throw "the U2-Net model could not be fetched or checked" }
+
 # kit_zones.png: the texture zones of kits from photos (flkm\photokit\texture.py); flkm.ico: the app icon, of the exe
 # and of its windows (flkm\icon.py)
 & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --name FLKitsManager --paths $root `
     --add-data "$root\flkm\photokit\kit_zones.png;flkm\photokit" `
+    --add-data "$root\flkm\photokit\models\u2net.onnx;flkm\photokit\models" `
     --icon "$root\flkm\flkm.ico" --add-data "$root\flkm\flkm.ico;flkm" `
     --distpath "$root\dist" --workpath "$root\build" --specpath "$root\build" "$root\flkm\__main__.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit code $LASTEXITCODE)" }
+if (-not (Test-Path dist\FLKitsManager\_internal\flkm\photokit\models\u2net.onnx)) {
+    throw "the U2-Net model is not in the exe"
+}
+
+# the license notes: THIRD_PARTY_LICENSES.md, the license files of the packages the exe holds, the common texts
+Copy-Item THIRD_PARTY_LICENSES.md dist\FLKitsManager\
+& $Python -m flkm.buildfiles licenses dist\FLKitsManager\licenses
+if ($LASTEXITCODE -ne 0) { throw "the license files could not be collected" }
+New-Item -ItemType Directory -Force dist\FLKitsManager\licenses\common | Out-Null
+Copy-Item licenses\*.txt dist\FLKitsManager\licenses\common\
 
 $env:QT_QPA_PLATFORM = "offscreen"
 $p = Start-Process dist\FLKitsManager\FLKitsManager.exe -ArgumentList "--smoke-test" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "smoke test failed: exit code $($p.ExitCode)" }
+$p = Start-Process dist\FLKitsManager\FLKitsManager.exe -ArgumentList "--check-model" -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "the exe cannot open its U2-Net model: exit code $($p.ExitCode)" }
 
 Write-Output "build of commit $commit OK $(Get-Date -Format s): dist\FLKitsManager\FLKitsManager.exe"

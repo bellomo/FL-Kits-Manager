@@ -32,3 +32,29 @@ def test_release_workflow_uses_the_same_build_script():
     workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     assert "scripts/build.ps1" in workflow
     assert "pyinstaller " not in workflow  # no second copy of the build command
+
+
+def test_the_build_puts_the_checked_u2net_model_in_the_exe():
+    text = BUILD.read_text(encoding="utf-8")
+    fetch = text.index("-m flkm.buildfiles model")
+    assert fetch < text.index("PyInstaller")  # fetched and checked before the exe is made
+    assert r'--add-data "$root\flkm\photokit\models\u2net.onnx;flkm\photokit\models"' in text
+    assert "_internal\\flkm\\photokit\\models\\u2net.onnx" in text and "--check-model" in text
+
+
+def test_the_exe_has_the_license_notes():
+    text = BUILD.read_text(encoding="utf-8")
+    assert "Copy-Item THIRD_PARTY_LICENSES.md dist\\FLKitsManager" in text
+    assert "-m flkm.buildfiles licenses dist\\FLKitsManager\\licenses" in text
+    assert "Copy-Item licenses\\*.txt dist\\FLKitsManager\\licenses\\common" in text
+    names = sorted(p.name for p in (ROOT / "licenses").iterdir())
+    assert names == ["Apache-2.0.txt", "GPL-3.0.txt", "LGPL-3.0.txt"]
+    for name, head in (("Apache-2.0", "Apache License"), ("GPL-3.0", "GNU GENERAL"), ("LGPL-3.0", "GNU LESSER")):
+        assert (ROOT / "licenses" / f"{name}.txt").read_text(encoding="utf-8").lstrip().startswith(head)
+
+
+def test_the_release_workflow_keeps_the_model_between_builds():
+    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    from flkm import buildfiles
+
+    assert f"key: u2net-{buildfiles.MODEL_SHA256}" in workflow

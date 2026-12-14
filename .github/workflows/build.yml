@@ -53,6 +53,11 @@ jobs:
             throw "tag ${{ github.ref_name }} does not match version $v"
           }
           "value=$v" >> $env:GITHUB_OUTPUT
+      - name: U2-Net model (fetched once, checked by its SHA256 in the build)
+        uses: actions/cache@v4
+        with:
+          path: flkm/photokit/models/u2net.onnx
+          key: u2net-8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491
       - name: Build and smoke test (one folder, same script as the local build)
         shell: pwsh
         run: ./scripts/build.ps1 -Python python

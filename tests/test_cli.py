@@ -85,3 +85,12 @@ def test_main_creates_the_application_when_there_is_none(app, monkeypatch):
     monkeypatch.setattr(cli, "QApplication", NoApp)
     assert cli.main(["--smoke-test"]) == 0
     assert created == [sys.argv[:1]]
+
+
+def test_check_model_says_whether_the_model_opens(monkeypatch):
+    from flkm.photokit import cutout
+
+    monkeypatch.setattr(cutout, "session", lambda: "session")
+    assert cli.main(["--check-model"]) == 0
+    monkeypatch.setattr(cutout, "session", lambda: None)
+    assert cli.main(["--check-model"]) == 1

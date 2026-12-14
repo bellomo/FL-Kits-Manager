@@ -18,6 +18,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   socks from their photos, else plain (shorts in the kit's darker colour with the crest and the maker's logo where
   the game's kits have them, socks in the lighter one). The drawn kits stay as the other method; Check with Claude
   is for them only. New dependencies: onnxruntime, OpenCV, SciPy.
+- The exe holds the U2-Net model (fetched once by the build and checked by its SHA256; `--check-model` checks the
+  exe opens it), `THIRD_PARTY_LICENSES.md` and a `licenses` folder with the third-party license texts.
 
 ## 0.0.1
 
