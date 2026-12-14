@@ -2,6 +2,8 @@
 makers' cache, one texture per kit, staged like Replace…"""
 
 import json
+import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,7 +12,7 @@ from PIL import Image
 from conftest import build_ftex, dxt5_block, shirt_photo
 from flkm.game import ftex, kits
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, team
+from flkm.photokit import PhotoKitError, models, team
 from flkm.photokit.maker import save_maker
 from flkm.staging import Staging
 
@@ -78,7 +80,7 @@ def test_make_team_end_to_end(fake_game, tmp_path):
         },
         work,
     )
-    made = team.make_team(fake_game, 186, work, makers)
+    made = team.make_team(fake_game, 186, work, makers, method="drawn")
     assert set(made.textures) == {"p1", "p2"} and made.missing == ["third", "gk"]
     assert (made.maker, made.new_maker) == ("maker_1", True) and (makers / "maker_1.png").is_file()
     assert "maker: maker_1 (new in the cache)" in made.notes
@@ -99,7 +101,7 @@ def test_make_team_end_to_end(fake_game, tmp_path):
 
     # the same team again with the home photos only: the maker comes from the cache, the old away texture goes
     team.copy_photos({"home": {"shirt": [src / "home front.png"]}}, work)
-    again = team.make_team(fake_game, 186, work, makers)
+    again = team.make_team(fake_game, 186, work, makers, method="drawn")
     assert (again.maker, again.new_maker, set(again.textures)) == ("maker_1", False, {"p1"})
     assert not (work / "away.png").exists() and "maker: maker_1 (from the cache)" in again.notes
 
@@ -120,7 +122,7 @@ def test_deduced_notes():
 
 def test_make_team_without_a_crest_in_the_game(fake_game, tmp_path):
     with pytest.raises(PhotoKitError, match="no crest for team 7"):
-        team.make_team(fake_game, 7, tmp_path, tmp_path / "makers")
+        team.make_team(fake_game, 7, tmp_path, tmp_path / "makers", method="drawn")
 
 
 def fake_steps(monkeypatch, kits_json):
@@ -144,11 +146,11 @@ def test_make_team_keeps_the_logos_when_asked_and_has_no_maker(fake_game, tmp_pa
     (tmp_path / "logos").mkdir()
     (tmp_path / "home.png").write_bytes(b"old")
     (tmp_path / "crest.png").write_bytes(b"")
-    made = team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", keep_logos=True)
+    made = team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", keep_logos=True, method="drawn")
     assert (tmp_path / "logos").is_dir() and made.maker is None and made.textures == {}
     assert "maker" not in json.loads((tmp_path / "team.json").read_text(encoding="utf-8"))
     assert not (tmp_path / "home.png").exists() and (tmp_path / "crest.png").stat().st_size > 0
-    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers")
+    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="drawn")
     assert not (tmp_path / "logos").exists()
 
 
@@ -238,8 +240,8 @@ def test_make_team_with_a_crest_given(fake_game, tmp_path, monkeypatch):
 
 def test_make_team_with_the_colours_of_one_photo(fake_game, tmp_path, monkeypatch):
     drafted = fake_steps(monkeypatch, {"home": {"body": "#000000"}})
-    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", tones={"home": "back"})
-    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers")
+    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", tones={"home": "back"}, method="drawn")
+    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="drawn")
     assert drafted == [{"home": "back"}, None]
 
 
@@ -264,3 +266,98 @@ def test_made_before(tmp_path):
     (tmp_path / "crest.png").write_bytes(b"png")
     made = team.made_before(tmp_path)
     assert (made.folder, made.textures, made.maker, made.notes) == (tmp_path, {"p2": tmp_path / "away.png"}, None, [])
+
+
+# ---- the mapping method (the fake shirt model of fake_shirt.py, small textures)
+
+
+@pytest.fixture
+def mapped(monkeypatch, tmp_path):
+    """the mapping on the fake models: textures 256 px, the photos cut out by their backdrop, a draft that finds a
+    maker's logo on the home photo; returns the work folder"""
+    import fake_shirt
+    from flkm.photokit import lower, mapping, uvraster
+
+    monkeypatch.setattr(uvraster, "TEX", 256)
+    monkeypatch.setattr(mapping, "VIEW", 256)
+    asked = []
+
+    def load_shirt(game, kit_models):
+        asked.append(kit_models)
+        return fake_shirt.meshes()
+
+    monkeypatch.setattr(team.mapping, "load", load_shirt)
+    monkeypatch.setattr(team.lower, "load", lambda game, kit_models: lower.Lower(*fake_shirt.lower_meshes()))
+    monkeypatch.setattr(team.cutout, "session", lambda: None)
+
+    def prepare(img, sess):
+        rgb = np.asarray(img.convert("RGB"))
+        return img.convert("RGB"), (np.abs(rgb.astype(int) - fake_shirt.BACKDROP).max(-1) > 3), {}
+
+    monkeypatch.setattr(team.cutout, "prepare", prepare)
+
+    def draft(folder, crest=None, force=False, tones=None):
+        maker_logo(Path(folder) / "logos" / "home_1_c01.png", "bar")
+        path = f"{folder}/team.json"
+        kits = {"home": {"body": "#c81e28", "maker_logo": {"file": "logos/home_1_c01.png"}}}
+        Path(path).write_text(json.dumps({"crest": crest, "kits": kits}), encoding="utf-8")
+        return path, ["third", "gk"], ["home: maker found"]
+
+    monkeypatch.setattr(team, "draft_team", draft)
+    tex = np.zeros((256, 256, 3), np.uint8)
+    tex[:] = RED
+    tex[150:170] = WHITE  # a white band across the shirt
+    work = tmp_path / "work"
+    (work / "ref").mkdir(parents=True)
+    fake_shirt.photo(tex)[0].save(work / "ref" / "home_1.png")
+    fake_shirt.photo(tex, "back")[0].save(work / "ref" / "back_away_1.png")  # away: no shirt front
+    return work, asked
+
+
+def test_make_team_by_mapping(fake_game, mapped, tmp_path):
+    work, asked = mapped
+    (work / "away.png").write_bytes(b"old")
+    own = models.KitModels(collar=40)
+    made = team.make_team(fake_game, 186, work, tmp_path / "makers", kit_models={"p1": own})
+    assert made.method == "mapping" and set(made.textures) == {"p1"} and made.models == {"p1": own}
+    assert asked == [own] and not (work / "away.png").exists()
+    t = json.loads((work / "team.json").read_text(encoding="utf-8"))
+    assert (t["method"], t["maker"]) == ("mapping", "maker_1")
+    assert made.notes[0].startswith("maker: maker_1") and "no U2-Net model" in made.notes[1]  # no draft notes
+    assert made.notes[2] == (
+        "home: no photo of the back (plain), the shorts (the kit's darker colour, with the crest and the maker's "
+        "logo), the socks (the kit's lighter colour)"
+    )
+    assert made.notes[3] == "home: made on the kit's own models (collar 40, shorts 1)"
+    home = np.asarray(Image.open(made.textures["p1"]).convert("RGB"))
+    assert home.shape == (256, 256, 3)
+    crest = home[199:210, 11:22].reshape(-1, 3)
+    assert (np.abs(crest.astype(int) - CREST_COLOUR[:3]).max(-1) < 10).any()  # the game's crest on the shorts
+
+
+def test_make_team_by_mapping_with_the_usual_models_and_a_session(fake_game, mapped, tmp_path, monkeypatch):
+    work, asked = mapped
+    monkeypatch.setattr(team.cutout, "session", lambda: "session")
+    real = team.mapping.shirt
+    monkeypatch.setattr(team.mapping, "shirt", lambda *a: real(*a)._replace(main=None))
+    (work / "ref" / "home_shorts_1.png").write_bytes((work / "ref" / "home_1.png").read_bytes())
+    (work / "ref" / "home_socks_1.png").write_bytes((work / "ref" / "home_1.png").read_bytes())
+    (work / "ref" / "back_home_1.png").write_bytes((work / "ref" / "home_1.png").read_bytes())
+    (work / "ref" / "notes.png").write_bytes(b"x")  # no kit in its name: left out
+    made = team.make_team(fake_game, 186, work, tmp_path / "makers")
+    assert asked == [models.KitModels()] and made.models == {"p1": models.KitModels()}
+    assert made.notes[1:] == ["home: no shirt front found on the photo: the kit's colours could not be read"]
+
+
+def test_make_team_by_mapping_without_the_models_or_photos(fake_game, mapped, tmp_path, monkeypatch):
+    work, _ = mapped
+    monkeypatch.setattr(team.lower, "load", lambda game, kit_models: None)
+    with pytest.raises(PhotoKitError, match="kit models were not found"):
+        team.make_team(fake_game, 186, work, tmp_path / "makers")
+    shutil.rmtree(work / "ref")
+    assert team.make_team(fake_game, 186, work, tmp_path / "makers").textures == {}
+
+
+def test_make_team_unknown_method(fake_game, tmp_path):
+    with pytest.raises(PhotoKitError, match="no method painted: mapping or drawn"):
+        team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="painted")

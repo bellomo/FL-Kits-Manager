@@ -1,5 +1,6 @@
 """The mannequin: the game's own kit models (shirt, sleeves, collar, shorts, socks) worn with a kit texture, seen
-from the front, the side and the back, as in the game but flat (no light or folds).
+from the front, the side and the back, as in the game but flat (no light or folds). A kit is worn on the models its
+config.txt chooses (photokit/models.py: collar, shorts, tight kit), goalkeepers' kits with long sleeves.
 
 The models are read from the game (read only) when it is opened: use(game). Each view is rasterised once, to the
 texture point (u, v) every pixel shows; a kit's picture is then only a look-up in its texture (fast). Without the
@@ -12,32 +13,21 @@ import numpy as np
 from PIL import Image
 
 from flkm.game import fmdl
-from flkm.game.cpk import CpkError
+from flkm.photokit import models
 
-MODELS = {  # part -> path in the game
-    "shirt_out": "Asset/model/character/uniform/nocloth/#Win/shirt_out.fmdl",
-    "sleeve_short_001": "Asset/model/character/uniform/nocloth/#Win/sleeve_short_001.fmdl",
-    "collar_001": "Asset/model/character/uniform/nocloth/#Win/collar_001.fmdl",
-    "pants_001": "Asset/model/character/uniform/cloth/#Win/pants_001.fmdl",
-    "socks_long": "Asset/model/character/#Win/common_package_fpk/Assets/pes16/model/character/common/socks_long.fmdl",
-}
+SHORT_SLEEVES = (models.SHIRT, models.SLEEVE, models.COLLAR, models.SHORTS, models.SOCKS_PART)
+LONG_SLEEVES = (models.SHIRT, models.LONG_SLEEVE, models.COLLAR, models.SHORTS, models.SOCKS_PART)
 SIZE = 600  # height of a view, in pixels
 BACKGROUND = (235, 235, 235)
 MARGIN = 0.04  # around the body, a fraction of SIZE
 
 
-def load(game) -> list[fmdl.Mesh] | None:
-    """The meshes of the kit models of the game (GameFiles), or None without all of them."""
-    out = []
-    for part, path in MODELS.items():
-        found = game.find(path)
-        if found is None:
-            return None
-        try:
-            out += fmdl.meshes(found.read(), part)
-        except (fmdl.FmdlError, CpkError, OSError):
-            return None
-    return out
+def load(game, kit_models: models.KitModels = models.KitModels(), long_sleeves: bool = False):
+    """The meshes of a kit's models in the game (GameFiles): shirt, short or long sleeves, collar, shorts, socks; None
+    without all of them."""
+    parts = LONG_SLEEVES if long_sleeves else SHORT_SLEEVES
+    found = models.meshes(game, kit_models, parts)
+    return None if found is None else [m for part in parts for m in found[part]]
 
 
 def bounds(meshes) -> tuple[np.ndarray, np.ndarray]:
@@ -131,25 +121,41 @@ class Mannequin:
 
 
 _current: tuple[Path, Mannequin | None] | None = None  # (game folder, its mannequin)
+_game = None  # the game of the mannequin (GameFiles)
+_kits: dict = {}  # (models, long sleeves) -> the mannequin of a kit's own models
 
 
 def use(game) -> Mannequin | None:
-    """The mannequin of the game (GameFiles) from now on: made from its models (once per game folder), or None
+    """The mannequin of the game (GameFiles) from now on: made from its usual models (once per game folder), or None
     without them."""
-    global _current
+    global _current, _game
     if _current is None or _current[0] != game.game_dir:
         meshes = load(game)
         _current = (game.game_dir, Mannequin(meshes) if meshes else None)
+        _game = game
+        _kits.clear()
     return _current[1]
 
 
-def current() -> Mannequin | None:
-    return _current[1] if _current else None
+def current(kit_models: models.KitModels | None = None, long_sleeves: bool = False) -> Mannequin | None:
+    """The game's mannequin; with a kit's models (or long sleeves), the one wearing those models (made once; the usual
+    mannequin when the game does not have them)."""
+    usual = _current[1] if _current else None
+    if usual is None or ((kit_models is None or kit_models == models.KitModels()) and not long_sleeves):
+        return usual
+    key = (kit_models or models.KitModels(), long_sleeves)
+    if key not in _kits:
+        meshes = load(_game, *key)
+        _kits[key] = Mannequin(meshes) if meshes else usual
+    return _kits[key]
 
 
-def kit_picture(texture: Image.Image, height: int) -> Image.Image:
-    """The kit worn by the mannequin, `height` pixels high; without a mannequin, its texture (height x height)."""
-    m = current()
+def kit_picture(
+    texture: Image.Image, height: int, kit_models: models.KitModels | None = None, long_sleeves: bool = False
+) -> Image.Image:
+    """The kit worn by the mannequin (the kit's own models when given), `height` pixels high; without a mannequin,
+    its texture (height x height)."""
+    m = current(kit_models, long_sleeves)
     if m is None:
         return texture.convert("RGB").resize((height, height), Image.LANCZOS)
     picture = m.picture(texture)

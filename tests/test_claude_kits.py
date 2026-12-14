@@ -141,7 +141,7 @@ def made(fake_game, tmp_path):
         chosen[(kit, "shirt")] = photos / f"{kit}.png"
     work = tmp_path / "work"
     photo_team.copy_photos(photo_team.chosen_to_photos(chosen), work)
-    photo_team.make_team(fake_game, TEAM.id, work, tmp_path / "makers")
+    photo_team.make_team(fake_game, TEAM.id, work, tmp_path / "makers", method="drawn")
     return work
 
 
@@ -173,6 +173,9 @@ def test_the_kits_made_from_photos(fake_game, tmp_path):
     (work / "away.png").unlink()
     assert ck.made_kits(work) == ["home"]  # its texture is gone
     assert ck.made_kits(tmp_path / "nowhere") == []
+    t = json.loads((work / "team.json").read_text(encoding="utf-8"))
+    (work / "team.json").write_text(json.dumps({**t, "method": "mapping"}), encoding="utf-8")
+    assert ck.made_kits(work) == []  # made by the pixel mapping: Claude does not check them
     (work / "team.json").write_text("[]", encoding="utf-8")
     assert ck.made_kits(work) == []
 

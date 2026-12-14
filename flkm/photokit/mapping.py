@@ -22,12 +22,9 @@ import numpy as np
 from PIL import Image
 
 from flkm.game import fmdl
-from flkm.game.cpk import CpkError
-from flkm.photokit import cutout, deshade, fill, kitcolours, outline, smoothmap, uvraster
+from flkm.photokit import cutout, deshade, fill, kitcolours, models, outline, smoothmap, uvraster
 
-NOCLOTH = "Asset/model/character/uniform/nocloth/#Win/"
-SHIRT, SLEEVE, COLLAR, LONG_SLEEVE = "shirt_out", "sleeve_short_001", "collar_001", "sleeve_long_001"
-MODELS = {part: NOCLOTH + part + ".fmdl" for part in (SHIRT, SLEEVE, COLLAR, LONG_SLEEVE)}
+SHIRT, SLEEVE, COLLAR, LONG_SLEEVE = models.SHIRT, models.SLEEVE, models.COLLAR, models.LONG_SLEEVE
 VIEW = 1024  # worn-view size for the masks and landmarks
 GRAZE = 0.35  # facing (normal . view) below this: seen too obliquely, not taken from the photo
 EDGE_FRAC = 0.01  # photo pixels this close to the outline (a share of the shirt width) are not trusted
@@ -47,18 +44,10 @@ class Shirt(NamedTuple):
     photos: dict  # view -> what the cutout found (mask kind, flags, white balance, palette size)
 
 
-def load(game) -> list[fmdl.Mesh] | None:
-    """the meshes of the shirt models of the game (GameFiles), long sleeves included; None without all of them"""
-    out = []
-    for part, path in MODELS.items():
-        found = game.find(path)
-        if found is None:
-            return None
-        try:
-            out += fmdl.meshes(found.read(), part)
-        except (fmdl.FmdlError, CpkError, OSError):
-            return None
-    return out
+def load(game, kit_models: models.KitModels = models.KitModels()) -> list[fmdl.Mesh] | None:
+    """the meshes of the kit's shirt models in the game (GameFiles), long sleeves included; None without all of them"""
+    found = models.meshes(game, kit_models, (SHIRT, SLEEVE, COLLAR, LONG_SLEEVE))
+    return None if found is None else [m for part in (SHIRT, SLEEVE, COLLAR, LONG_SLEEVE) for m in found[part]]
 
 
 def edge_band(pmask, y_top, frac=EDGE_FRAC) -> np.ndarray:

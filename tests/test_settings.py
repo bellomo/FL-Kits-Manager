@@ -80,3 +80,18 @@ def test_a_game_folder_has_sider(game, tmp_path):
     assert not settings.is_game_dir(game)
     (game / "SiderAddons" / "sider.ini").write_text("", encoding="utf-8")
     assert settings.is_game_dir(game)
+
+
+def test_kit_method_is_remembered(home):
+    assert settings.Settings().kit_method == "mapping"
+    settings.save(settings.Settings(kit_method="drawn"))
+    assert settings.load().kit_method == "drawn"
+    for bad in ('"painted"', "7", "null"):
+        (home / "settings.json").write_text(f'{{"game_dir": "D:/game", "kit_method": {bad}}}', encoding="utf-8")
+        assert settings.load() == settings.Settings(game_dir="D:/game")  # a bad method does not lose the rest
+
+
+def test_the_kit_methods_are_the_ones_of_kits_from_photos():
+    from flkm.photokit import team
+
+    assert settings.KIT_METHODS == team.METHODS

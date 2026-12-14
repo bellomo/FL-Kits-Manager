@@ -10,12 +10,14 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   game's CPKs, never written), front, side and back, or as their **Texture**; the drawn "Folded" kit and the
   "Unrolled" name are gone (a saved view of 0.0.1 becomes the new one). The checks with Claude and the `kits` previews
   use the mannequin too.
-- Kits from photos, pixel mapping (not used by the app yet): the garment cut out of a photo with the U2-Net model,
-  folds and shadows taken away, a smooth map from the photo to the game's model, the shirt mapped onto the game's
-  model (sleeves and long sleeves plain in the kit's main colour, the back too without a back photo; the number
-  colour); the shorts and socks from their photos, else plain (shorts in the kit's darker colour with the crest and
-  the maker's logo where the game's kits have them, socks in the lighter one). New dependencies: onnxruntime, OpenCV,
-  SciPy.
+- Kits from photos, pixel mapping, the new default method (**Method** in the dialog, remembered; `kits --method
+  mapping|drawn`): the garment cut out of a photo with the U2-Net model, folds and shadows taken away, a smooth map
+  from the photo to the game's model, the shirt mapped onto the game's models of the kit (the collar, shorts and
+  tight kit its config.txt chooses; the mannequin shows each kit on them, goalkeepers with long sleeves); sleeves and
+  long sleeves plain in the kit's main colour, the back too without a back photo; the number colour; the shorts and
+  socks from their photos, else plain (shorts in the kit's darker colour with the crest and the maker's logo where
+  the game's kits have them, socks in the lighter one). The drawn kits stay as the other method; Check with Claude
+  is for them only. New dependencies: onnxruntime, OpenCV, SciPy.
 
 ## 0.0.1
 

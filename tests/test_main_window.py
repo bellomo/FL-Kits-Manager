@@ -24,6 +24,7 @@ from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.main_window import MainWindow
 from flkm.photo_kit_dialog import PhotoKitDialog
+from flkm.photokit import models
 from flkm.photokit import team as photo_team
 from flkm.photokit.maker import makers_folder
 from flkm.photokit.team import MadeTeam
@@ -1006,7 +1007,7 @@ class PhotoDialogs:
         if not self.accept:
             return QDialog.Rejected
         chosen = self.chosen if self.chosen is not None else dialog.chosen
-        dialog.made = self.made or dialog.make(chosen, dialog.tones())
+        dialog.made = self.made or dialog.make(chosen, dialog.tones(), dialog.method())
         return QDialog.Accepted
 
 
@@ -1080,8 +1081,8 @@ def test_the_kits_are_made_from_the_photos_chosen_with_the_crest_waiting_for_dep
     w.tree.select_team(186)
     calls = []
 
-    def make_team(files, team_id, folder, makers_dir, crest=None, tones=None):
-        calls.append((files, team_id, folder, makers_dir, crest, tones))
+    def make_team(files, team_id, folder, makers_dir, crest=None, tones=None, method=None, kit_models=None):
+        calls.append((files, team_id, folder, makers_dir, crest, tones, method, kit_models))
         return MadeTeam(folder, {}, None)
 
     monkeypatch.setattr(photo_team, "make_team", make_team)
@@ -1089,7 +1090,8 @@ def test_the_kits_are_made_from_the_photos_chosen_with_the_crest_waiting_for_dep
     photo_dialogs.chosen = {("away", "shorts"): shot}
     w.page.photos_button.click()
     assert sorted(p.name for p in (work_folder() / "ref").iterdir()) == ["away_shorts_1.jpg"]
-    assert calls[0] == (w.catalog.files, 186, work_folder(), makers_folder(), None, {})
+    usual = {"p1": models.KitModels()}  # the kit game's home kit, without config.txt
+    assert calls[0] == (w.catalog.files, 186, work_folder(), makers_folder(), None, {}, "mapping", usual)
     dialogs.file = str(kit_png(tmp_path / "bologna.png", 256, (0, 200, 0)))
     w.page.replace_crest_button.click()
     w.page.photos_button.click()
@@ -1506,3 +1508,17 @@ def test_a_check_running_says_so_in_the_status_bar(qtbot, monkeypatch, game, dia
 
 def test_the_clock_is_utc():
     assert abs(main_window._utc_now() - datetime.datetime.now(datetime.timezone.utc)).total_seconds() < 5
+
+
+def test_kits_from_photos_remembers_the_method(qtbot, game, photo_dialogs, dialogs):
+    w = make_window(qtbot, game_dir=large_kit_game(game))
+    w.tree.select_team(186)
+    kit_png(work_folder() / "home.png", 64)  # a kit made before
+    photo_dialogs.accept = False
+    w.page.photos_button.click()
+    d = photo_dialogs.opened[0]
+    assert d.method() == "mapping" and d.made.models == {"p1": models.KitModels()}
+    d.method_box.setCurrentIndex(d.method_box.findData("drawn"))
+    assert settings.load().kit_method == "drawn"
+    w.page.photos_button.click()
+    assert photo_dialogs.opened[1].method() == "drawn"

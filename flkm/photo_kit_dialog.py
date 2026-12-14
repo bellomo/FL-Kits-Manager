@@ -5,7 +5,8 @@ Photos come in every way: Add photos… (files), Add folder…, dragged in from 
 a copied file or picture). A photo named as the kit tools name them (home_1.png, back_home.png, away_shorts.png, h1.jpg)
 goes to its box; the others go to the box chosen (dropped on, or clicked before pasting) or to the first empty one. A
 photo can be dragged to another box (the two swap), replaced by a double click, or removed (right click).
-The kits are made in the background (about a minute); nothing is staged before Add to changes. Clear
+The kits are made in the background (about a minute), by the method chosen: the photos mapped onto the game's models
+of each kit (the default) or the kits drawn from them; nothing is staged before Add to changes. Clear
 deletes the team's work folder (the copies of the photos, the logos cut from them, the kits made), after asking.
 """
 
@@ -56,6 +57,12 @@ HELP = (
     "it. A kit needs at least the shirt from the front."
 )
 TONE_NAMES = {"auto": "Auto", "front": "From the front", "back": "From the back"}  # see pattern.read_kit_pattern
+METHOD_NAMES = {"mapping": "Photos mapped", "drawn": "Drawn"}  # settings.KIT_METHODS
+METHOD_HELP = (
+    "How the kits are made. Photos mapped: the photos themselves are laid onto the game's models of each kit (its "
+    "collar, shorts and fit), with their prints, folds taken away. Drawn: the kits are drawn from the colours and "
+    "logos read on the photos (they can be checked with Claude). The Colours boxes are for the drawn kits."
+)
 TONE_HELP = (
     "Which photo gives the kit's colours when the front and the back photos come from different sites and show the "
     "same colours in two tones. Auto: a back of another colour is kept (a kit really in two colours). From the front "
@@ -214,12 +221,14 @@ class PhotoKitDialog(QDialog):
         parent: QWidget | None = None,
         view: str = "mannequin",
         made=None,
+        method: str = "mapping",
     ):
-        """folder: the team's work folder (pasted pictures go there); make(chosen, tones) -> MadeTeam, run in the
-        background by run(work, on_done, on_error); current: slot -> view ("mannequin" or "texture") -> picture of the
-        kit the team wears now (raises ValueError or OSError when it cannot be read); view: how the kits
-        are shown first; made: the kits made last time (team.made_before), to view without making them again; chosen:
-        (kit, part) -> photo to start with; tones: kit -> "front" or "back", the photo that gives its colours."""
+        """folder: the team's work folder (pasted pictures go there); make(chosen, tones, method) -> MadeTeam, run in
+        the background by run(work, on_done, on_error); current: slot -> view ("mannequin" or "texture") -> picture of
+        the kit the team wears now (raises ValueError or OSError when it cannot be read); view: how the kits are shown
+        first; made: the kits made last time (team.made_before), to view without making them again; chosen:
+        (kit, part) -> photo to start with; tones: kit -> "front" or "back", the photo that gives its colours;
+        method: how the kits are made first (settings.KIT_METHODS)."""
         super().__init__(parent)
         self.setWindowTitle(f"Kits from photos: {team_name}")
         self.resize(820, 760)
@@ -243,6 +252,8 @@ class PhotoKitDialog(QDialog):
         for kit, tone in (tones or {}).items():
             box = self.tone_boxes[kit]
             box.setCurrentIndex(box.findData(tone))
+        self.method_box.setCurrentIndex(max(self.method_box.findData(method), 0))
+        self.method_changed()
         if made is not None:
             self.show_result(made)
             self.stack.setCurrentIndex(0)  # the photos first; View kits shows them
@@ -317,12 +328,19 @@ class PhotoKitDialog(QDialog):
         self.make_button.setToolTip("Make the kits from the photos (about a minute) and compare them with the ones now")
         self.make_button.setDefault(True)
         self.make_button.clicked.connect(self.make_kits)
+        self.method_box = QComboBox()
+        for method, name in METHOD_NAMES.items():
+            self.method_box.addItem(name, method)
+        self.method_box.setToolTip(METHOD_HELP)
+        self.method_box.currentIndexChanged.connect(self.method_changed)
         cancel = QPushButton("Cancel")
         cancel.setToolTip("Close without adding any kit (the photos stay for next time)")
         cancel.clicked.connect(self.reject)
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.view_kits_button)
+        bottom.addWidget(QLabel("Method:"))
+        bottom.addWidget(self.method_box)
         bottom.addWidget(self.make_button)
         bottom.addWidget(cancel)
         layout = QVBoxLayout(page)
@@ -346,6 +364,15 @@ class PhotoKitDialog(QDialog):
         """kit -> "front" or "back" for the kits whose colours come from one photo (the others: auto)."""
         tones = {kit: box.currentData() for kit, box in self.tone_boxes.items()}
         return {kit: tone for kit, tone in tones.items() if tone != "auto"}
+
+    def method(self) -> str:
+        """how the kits are made: "mapping" or "drawn" """
+        return self.method_box.currentData()
+
+    def method_changed(self) -> None:
+        """the Colours boxes are for the drawn kits only"""
+        for box in self.tone_boxes.values():
+            box.setEnabled(self.method() == "drawn")
 
     def set_status(self, text: str) -> None:
         self.status.setText(text)
@@ -455,8 +482,8 @@ class PhotoKitDialog(QDialog):
     def make_kits(self) -> None:
         self.make_button.setEnabled(False)
         self.set_status("Making the kits from the photos… (about a minute)")
-        chosen, tones = dict(self.chosen), self.tones()
-        self.run(lambda: self.make(chosen, tones), self.show_result, self.make_failed)
+        chosen, tones, method = dict(self.chosen), self.tones(), self.method()
+        self.run(lambda: self.make(chosen, tones, method), self.show_result, self.make_failed)
 
     def make_failed(self, message: str) -> None:
         self.make_button.setEnabled(True)
@@ -524,10 +551,12 @@ class PhotoKitDialog(QDialog):
         except (ValueError, OSError):  # damaged texture or archive
             return self._text("Cannot read the kit now")
 
-    def _new(self, png: Path) -> QLabel:
+    def _new(self, slot: str, png: Path) -> QLabel:
+        """a kit made, worn on its own models (the ones it was made on)"""
         with Image.open(png) as im:
             rgb = im.convert("RGB")
-        return self._picture(render.picture(rgb, self.view, KIT_HEIGHT))
+        kit_models = getattr(self.made, "models", {}).get(slot)
+        return self._picture(render.picture(rgb, self.view, KIT_HEIGHT, kit_models, slot.startswith("g")))
 
     def _text(self, text: str) -> QLabel:
         label = QLabel(text, alignment=Qt.AlignCenter)
@@ -556,7 +585,7 @@ class PhotoKitDialog(QDialog):
         for row, (slot, png) in enumerate(self.made.textures.items(), 1):
             self.result_grid.addWidget(QLabel(slot_name(slot)), row, 0)
             self.result_grid.addWidget(self._now(slot), row, 1)
-            self.result_grid.addWidget(self._new(png), row, 2)
+            self.result_grid.addWidget(self._new(slot, png), row, 2)
 
     def show_result(self, made) -> None:
         self.made = made

@@ -7,6 +7,8 @@ from PIL import Image
 
 from conftest import shirt_photo
 from flkm import cli, kits_cli
+from flkm.photokit import models
+from flkm.photokit.team import MadeTeam
 from flkm.game.files import GameFiles
 from test_mannequin import game_with_models
 
@@ -37,16 +39,17 @@ def photos(tmp_path):
     return src
 
 
-def run(argv):
+def run(argv, method="drawn"):
+    """the command with the method given (the drawn one: the mapping needs the game's models)"""
     lines = []
-    code = kits_cli.main(argv, out=lines.append)
+    code = kits_cli.main(argv + ["--method", method], out=lines.append)
     return code, lines
 
 
 def test_parse_args_defaults():
     a = kits_cli.parse_args(["--game", "G", "--team", "186", "--photos", "P", "--out", "O"])
     assert (a.game, a.team, a.photos, a.out) == ("G", 186, "P", "O")
-    assert a.method == "drawn" and a.kits is None and a.preview is False and a.makers is None
+    assert a.method == "mapping" and a.kits is None and a.preview is False and a.makers is None
 
 
 def test_parse_args_kits_and_options():
@@ -199,3 +202,50 @@ def test_cli_runs_the_kits_command_without_a_window(monkeypatch):
     monkeypatch.setattr(cli, "QApplication", None)  # no window, no Qt application
     assert cli.main(["kits", "--team", "1"]) == 3
     assert seen == [["--team", "1"]]
+
+
+def kitserver_team(game, config):
+    """team 186 in the kitserver map, its home kit with the config.txt given"""
+    kits_dir = game / "SiderAddons" / "content" / "kits"
+    (kits_dir / "Test" / "p1").mkdir(parents=True)
+    (kits_dir / "map.txt").write_text('186, "Test"\n', encoding="utf-8")
+    (kits_dir / "Test" / "p1" / "config.txt").write_text(config, encoding="utf-8")
+    (kits_dir / "Test" / "p1" / "u186p1.ftex").write_bytes(b"x")
+
+
+def test_team_models_from_the_config_of_its_kits(fake_game):
+    kitserver_team(fake_game, "Collar=40\nShortsModel=14\nTightKit=1\n")
+    found = kits_cli.team_models(GameFiles(fake_game), 186)
+    assert found == {"p1": models.KitModels(40, 14, True)}
+    assert kits_cli.team_models(GameFiles(fake_game), 7) == {}
+
+
+def test_kits_by_mapping_on_the_kits_own_models(fake_game, photos, tmp_path, monkeypatch, make_cpk):
+    game_with_models(fake_game, make_cpk)
+    kitserver_team(fake_game, "Collar=40\n")
+    asked, pictures = [], []
+
+    def make_team(game, team_id, folder, makers, method, kit_models):
+        asked.append((method, kit_models))
+        png = folder / "home.png"
+        Image.new("RGB", (64, 64), RED).save(png)
+        return MadeTeam(folder, {"p1": png, "g1": png}, None, method=method, models={"p1": kit_models["p1"]})
+
+    def picture(img, view, height, kit_models=None, long_sleeves=False):
+        pictures.append((kit_models, long_sleeves))
+        return img.resize((height, height))
+
+    monkeypatch.setattr(kits_cli.photo_team, "make_team", make_team)
+    monkeypatch.setattr(kits_cli.render, "picture", picture)
+    photos_gk = tmp_path / "gk"
+    photos_gk.mkdir()
+    shirt_photo(size=200).save(photos_gk / "home_1.png")
+    shirt_photo(size=200).save(photos_gk / "gk_1.png")
+    out = tmp_path / "out"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "186", "--photos", str(photos_gk), "--out", str(out), "--preview"],
+        method="mapping",
+    )
+    assert code == 0 and "method: mapping" in lines
+    assert asked == [("mapping", {"p1": models.KitModels(collar=40)})]
+    assert pictures == [(models.KitModels(collar=40), False), (None, True)]  # the goalkeeper with long sleeves

@@ -5,7 +5,11 @@ make_team works in a folder of its own (the photos in ref\\, the logos cut from 
 2. team.json is drafted from the photos (draft.py): colours, logos, pattern;
 3. the maker's logo cut from a photo is looked up in the makers' cache (maker.py) and saved there if new, so shorts
    and socks get its mask, and kits whose photo hides it get it too;
-4. one 2048x2048 texture per kit (build.py), for the game's slots p1 (home), p2 (away), p3 (third), g1 (goalkeeper).
+4. one 2048x2048 texture per kit, for the game's slots p1 (home), p2 (away), p3 (third), g1 (goalkeeper), by one of
+   two methods:
+   - mapping (the default): the photos themselves mapped onto the game's models of the kit (mapping.py, lower.py;
+     the models its config.txt chooses, models.py); shorts without a photo get the crest and the maker's logo;
+   - drawn: the kit drawn from the colours and logos of team.json (build.py); Check with Claude corrects these.
 stage_textures then stages them like Replace… does: they wait for Deploy.
 """
 
@@ -18,13 +22,14 @@ from PIL import Image
 
 from flkm.game import logos
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError
+from flkm.photokit import PhotoKitError, cutout, lower, mapping, models
 from flkm.photokit.build import build_team
 from flkm.photokit.draft import draft_team, write_team_json
 from flkm.photokit.maker import find_maker, save_maker
 from flkm.photokit.photo import EXTENSIONS, kit_part
 
 SLOTS = {"home": "p1", "away": "p2", "third": "p3", "gk": "g1"}
+METHODS = ("mapping", "drawn")  # how the kits are made (see above); the first is the default
 PARTS = ("shirt", "back", "shorts", "socks")
 CELLS = [(kit, part) for kit in SLOTS for part in PARTS]  # the photos of a team, in reading order
 
@@ -78,12 +83,21 @@ class MadeTeam:
     new_maker: bool = False  # the maker was not in the cache: saved now
     missing: list[str] = field(default_factory=list)  # kits without a shirt photo
     notes: list[str] = field(default_factory=list)  # what was found or not, what to check
+    method: str = "mapping"
+    models: dict = field(default_factory=dict)  # slot -> the models the kit is worn on (models.KitModels)
 
 
 DEDUCED = {  # a part without its photo, and what it is made from (draft.py), in the order shown
     "back": "the back (the front mirrored, no back sponsor)",
     "shorts": "the shorts (the shirt colour)",
     "socks": "the socks (the shorts colour)",
+}
+
+
+MAPPED = {  # a part without its photo in the mapping method, and what it is made from, in the order shown
+    "back": "the back (plain)",
+    "shorts": "the shorts (the kit's darker colour, with the crest and the maker's logo)",
+    "socks": "the socks (the kit's lighter colour)",
 }
 
 
@@ -155,13 +169,19 @@ def make_team(
     keep_logos: bool = False,
     crest: Image.Image | None = None,
     tones: dict | None = None,
+    method: str = "mapping",
+    kit_models: dict | None = None,
 ):
     """The kit textures of a team from the photos in <folder>\\ref (see copy_photos), made in folder; maker: the name
     of the team's maker in the cache, when known; crest: a picture to use instead of the game's crest (a new crest
     waiting for Deploy); tones: kit -> which photo gives the colours of a kit with front and back photos in two tones
-    ("front" or "back"; "auto" when not given, see pattern.read_kit_pattern). The logos cut before are cut again
-    unless keep_logos (kept: logos joined by hand). Returns a MadeTeam; raises PhotoKitError without a crest (given
-    or in the game) or a shirt photo."""
+    ("front" or "back"; "auto" when not given, see pattern.read_kit_pattern; the drawn method only). The logos cut
+    before are cut again unless keep_logos (kept: logos joined by hand). method: "mapping" or "drawn" (see above);
+    kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given). Returns a
+    MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
+    or for the mapping without the game's kit models."""
+    if method not in METHODS:
+        raise PhotoKitError(f"no method {method}: {' or '.join(METHODS)}")
     folder = Path(folder)
     if crest is None:
         found = logos.find_crest(game, team_id)
@@ -172,18 +192,68 @@ def make_team(
     if not keep_logos:
         shutil.rmtree(folder / "logos", ignore_errors=True)
     path, missing, notes = draft_team(str(folder), crest="crest.png", force=True, tones=tones)
+    if method != "drawn":
+        notes = []  # the draft's notes are about the kits it draws (logos cut, name and number left out)
     team = _read(path)
-    notes += deduced_notes(team)
     name, new = _cached_maker(folder, team, makers_dir, maker)
+    team = {"crest": team["crest"], **({"maker": name} if name else {}), "method": method, "kits": team["kits"]}
+    write_team_json(path, team)
     if name:
-        team = {"crest": team["crest"], "maker": name, "kits": team["kits"]}
-        write_team_json(path, team)
         notes.append(f"maker: {name} ({'new in the cache' if new else 'from the cache'})")
     for old in folder.glob("*.png"):  # textures of kits made before and not made now
         if old.stem in SLOTS:
             old.unlink()
-    done = build_team(str(folder), str(makers_dir))
-    return MadeTeam(folder, {SLOTS[k]: Path(p) for k, p in done.items()}, name, new, missing, notes)
+    chosen = {slot: (kit_models or {}).get(slot, models.KitModels()) for slot in SLOTS.values()}
+    if method == "drawn":
+        notes += deduced_notes(team)
+        done = build_team(str(folder), str(makers_dir))
+    else:
+        maker_png = Path(makers_dir) / f"{name}.png" if name else None
+        done = _mapped_team(game, folder, crest, maker_png, chosen, notes)
+    textures = {SLOTS[k]: Path(p) for k, p in done.items()}
+    return MadeTeam(folder, textures, name, new, missing, notes, method, {s: chosen[s] for s in textures})
+
+
+def _kit_photos(ref: Path) -> dict[str, dict[str, Path]]:
+    """kit -> part -> the first photo of ref (copy_photos names them)"""
+    out: dict[str, dict[str, Path]] = {}
+    for p in photos_in_folder(ref) if ref.is_dir() else []:
+        kit, part = kit_part(p.name)
+        if kit:
+            out.setdefault(kit, {}).setdefault(part, p)
+    return out
+
+
+def _mapped_team(game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list) -> dict[str, str]:
+    """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo, in kit order"""
+    sess = cutout.session()
+    if sess is None:
+        notes.append("no U2-Net model: the garments were cut out of the photos with GrabCut (check their edges)")
+    maker = Image.open(maker_png) if maker_png and maker_png.is_file() else None
+    done = {}
+    found = _kit_photos(folder / "ref")
+    for kit in SLOTS:
+        parts = found.get(kit, {})
+        if "shirt" not in parts:
+            continue
+        kit_models = chosen[SLOTS[kit]]
+        meshes, low = mapping.load(game, kit_models), lower.load(game, kit_models)
+        if meshes is None or low is None:
+            raise PhotoKitError("the game's kit models were not found: make the kits with the drawn method")
+        views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
+        photos = {view: Image.open(parts[part]).convert("RGB") if part in parts else None for view, part in views}
+        shirt = mapping.shirt(meshes, photos, None, sess)
+        made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)
+        done[kit] = str(folder / f"{kit}.png")
+        Image.fromarray(made.texture).save(done[kit])
+        if shirt.main is None:
+            notes.append(f"{kit}: no shirt front found on the photo: the kit's colours could not be read")
+        unseen = [MAPPED[p] for p in MAPPED if p not in parts]
+        if unseen:
+            notes.append(f"{kit}: no photo of " + ", ".join(unseen))
+        if kit_models != models.KitModels():
+            notes.append(f"{kit}: made on the kit's own models ({kit_models.describe()})")
+    return done
 
 
 def made_before(folder) -> MadeTeam | None:

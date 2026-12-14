@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from flkm import render
 from flkm.catalog import Team
 from flkm.game.kits import slot_name
+from flkm.photokit import models
 
 KIT_HEIGHT = 320  # height of a kit's picture on the page
 TITLE_EXTRA = 6  # the team name is this many points larger than the text
@@ -89,7 +90,8 @@ def open_folder(folder: Path) -> None:
 
 
 def kit_picture(kit, view: str) -> Image.Image:
-    return render.picture(kit.picture(1024 if view == "mannequin" else 512), view, KIT_HEIGHT)
+    img = kit.picture(1024 if view == "mannequin" else 512)
+    return render.picture(img, view, KIT_HEIGHT, models.of_kit(kit), kit.slot.startswith("g"))
 
 
 class KitCard(QWidget):

@@ -44,6 +44,7 @@ from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import PhotoKitDialog, run_in_thread
 from flkm.photokit.maker import makers_folder
+from flkm.photokit import models
 from flkm.photokit import team as photo_team
 from flkm.staging import Staging
 from flkm.team_page import PENDING_COLOUR, TeamPage, common_folder, kit_picture, slot_name
@@ -544,16 +545,31 @@ class MainWindow(QMainWindow):
         game_kits = {k.slot: k for k in self.catalog.kits(team.id) if k.slot in photo_team.SLOTS.values()}
         current = {slot: functools.partial(kit_picture, kit) for slot, kit in game_kits.items()}  # view -> picture
         files, crest = self.catalog.files, self._staged_crest(team.id)
+        kit_models = {slot: models.of_kit(kit) for slot, kit in game_kits.items()}  # the models of the kit replaced
 
-        def make(photos: dict, tones: dict):
+        def make(photos: dict, tones: dict, method: str):
             photo_team.copy_photos(photo_team.chosen_to_photos(photos), work)
-            return photo_team.make_team(files, team.id, work, makers_folder(), crest=crest, tones=tones)
+            return photo_team.make_team(
+                files, team.id, work, makers_folder(), crest=crest, tones=tones, method=method, kit_models=kit_models
+            )
 
         tones = photo_team.saved_tones(work)
         made = photo_team.made_before(work)
+        if made is not None:
+            made.models = {slot: kit_models.get(slot, models.KitModels()) for slot in made.textures}
         dialog = PhotoKitDialog(
-            team.name, work, make, current, chosen, tones, parent=self, view=self.page.view, made=made
+            team.name,
+            work,
+            make,
+            current,
+            chosen,
+            tones,
+            parent=self,
+            view=self.page.view,
+            made=made,
+            method=self.settings.kit_method,
         )
+        dialog.method_box.currentIndexChanged.connect(lambda: self._save(kit_method=dialog.method()))
         if dialog.exec() != QDialog.Accepted:
             return
         try:

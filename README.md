@@ -140,18 +140,27 @@ waiting. **Keep the current kit** / **Keep the current crest** / **Keep the curr
 
 **Kits from photos…** on the team page makes the team's kits from photos of the real ones (the club's store photos
 work best): one photo per box, for each kit (home, away, third, goalkeeper) the shirt from the front and from the
-back, the shorts and the socks. Only the shirt from the front is needed: without its back the kit's back is the front
-mirrored (no back sponsor), without shorts they take the shirt's colour, without socks the shorts' colour; the notes
-under the new kits say which parts were made this way. A kit without the shirt from the front is not made (the team
-keeps the one it has).
+back, the shorts and the socks. Only the shirt from the front is needed; the notes under the new kits say which parts
+had no photo and how they were made. A kit without the shirt from the front is not made (the team keeps the one it has).
 
-**Colours** (one choice per kit): when the front and the back photos come from different sites, the same colours can
-look different on them. **Auto** keeps a back that looks of another colour (a kit really in two colours);
+**Method** (next to Make kits; remembered for the next time):
+
+- **Photos mapped** (the default): the photos themselves are laid onto the game's own models of the kit, point by point
+  (the garment cut out of the photo, its folds and shadows taken away), so prints, stripes and sponsors are the ones
+  on the photos. Each kit is made on the models the `config.txt` of the kit it replaces chooses (its collar, its
+  shorts, a tight kit), and shown on them. Without a back photo the back is plain in the kit's main colour; the
+  sleeves are plain too. Without photos the shorts are in the kit's darker colour, with the crest and the maker's
+  logo where the game's kits have them, and the socks in the lighter one. A back photo is laid on as it is (a
+  player's name and number on it stay).
+- **Drawn**: the kits are drawn from the colours, logos and stripes read on the photos. Without its back the kit's
+  back is the front mirrored (no back sponsor), without shorts they take the shirt's colour, without socks the
+  shorts' colour. A back photo with a player's name and number works: they are left out of the kit. Drawn kits can
+  be checked with Claude (below).
+
+**Colours** (drawn kits, one choice per kit): when the front and the back photos come from different sites, the same
+colours can look different on them. **Auto** keeps a back that looks of another colour (a kit really in two colours);
 **From the front** or **From the back** makes the whole kit in the colours of that photo. The choice is remembered for
 the next time.
-
-A back photo with a player's name and number works too: the game puts them on for each player, so they are left out
-of the kit (not taken for stripes or sponsors); the notes say so.
 
 Photos come in every way:
 
@@ -162,7 +171,7 @@ Photos come in every way:
 - drag a photo to another box to move it (the two swap), double-click a box to choose its photo, right click to
   remove it.
 
-**Make kits** reads the colours, logos and stripes on the photos (about a minute) and shows each new kit next to the
+**Make kits** makes the kits by the method chosen (about a minute) and shows each new kit next to the
 one the team wears now, on the **Mannequin** or as **Texture** (the same choice as on the team page). **View photos** goes back to
 the photos and **View kits** comes back to the kits made last, without making them again; the kits made last time
 are there to view when the dialog opens again. The crest comes from the game (or the new crest waiting for Deploy); the kit maker's logo is
@@ -180,7 +189,8 @@ makes a team's kits from a folder of photos into another folder. It only reads t
 (the textures `<kit>.png`, `report.txt` with what it printed and, with `--preview`, `preview_<kit>.png`: the photos,
 the kit on the mannequin and the texture side by side); nothing is staged or deployed. `--photos` can be a folder of photos named like
 `home_1.png`, `back_home_1.png`, `home_shorts_1.png`, or the team's work folder above. `--kits home,away` makes only
-those kits; the exit code is 1 on an error (the last line says which).
+those kits; `--method mapping` (the default) or `--method drawn` chooses the method, like the dialog; the exit code
+is 1 on an error (the last line says which).
 
 ```powershell
 .\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview
@@ -260,8 +270,8 @@ makes a tiny run (a one-word answer with Haiku) just to read the limits. The run
 #### Checks with Claude
 
 Claude does not look for photos: you load them in **Kits from photos**, which makes the kits. Then **Check with
-Claude…** on a kit made from photos, or **Check kits with Claude…** on the team page (all the team's kits made from
-photos), with **Sonnet** or **Opus**: Claude compares each kit made with its photos and corrects what it can (the
+Claude…** on a kit drawn from photos (the **Drawn** method: kits made by **Photos mapped** are the photos themselves,
+with nothing to correct), or **Check kits with Claude…** on the team page (all the team's kits drawn from photos), with **Sonnet** or **Opus**: Claude compares each kit made with its photos and corrects what it can (the
 colours, the place and size of the crest and of the maker's logo, logos found by mistake); the kits are made again and
 checked once more, and what is still wrong becomes a note (a pattern, a sponsor). The kits corrected wait for Deploy
 like any other change.
@@ -298,7 +308,7 @@ again).
 | M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ✅ [`ae30de3`](https://github.com/bellomo/FL-Kits-Manager/commit/ae30de3) |
 | M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long; the long sleeves' cuffs share the texture with the shorts) and back without a photo, number colour | ✅ [`7f471e9`](https://github.com/bellomo/FL-Kits-Manager/commit/7f471e9) |
 | M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ |
-| M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ⏳ |
+| M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ |
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ⏳ |
 | M18 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
 | M19 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
@@ -347,9 +357,9 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
 | `flkm/render.py` | Kit pictures from a texture in the two views: mannequin and texture |
-| `flkm/mannequin.py` | The mannequin: the game's kit models wearing a kit, front, side and back |
+| `flkm/mannequin.py` | The mannequin: the game's kit models wearing a kit (the kit's own models, long sleeves for goalkeepers), front, side and back |
 | `flkm/game/fmdl.py` | The game's 3D models (FMDL): positions, texture coordinates, normals and triangles of each mesh |
-| `flkm/settings.py` | Settings (`%APPDATA%\FLKitsManager\settings.json`): game folder, kit view, text size, Claude Code chosen |
+| `flkm/settings.py` | Settings (`%APPDATA%\FLKitsManager\settings.json`): game folder, kit view, text size, Claude Code chosen, kits-from-photos method |
 | `flkm/__main__.py` | `python -m flkm` and the PyInstaller entry point |
 | `flkm/catalog.py` | Team catalog of the installed game: teams by federation, country and league, search, kits of a team |
 | `flkm/game/sider_ini.py` | sider.ini: livecpk roots in priority order, Lua modules, Mod Studio world; the app's root |
@@ -381,7 +391,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/texture.py` | A 2048x2048 kit texture painted from a spec (zones in `kit_zones.png`) |
 | `flkm/photokit/build.py` | The textures of a team folder in one call |
 | `flkm/photokit/maker.py` | Makers' logos cut from photos, kept in `%APPDATA%\FLKitsManager\makers` and recognised by shape |
-| `flkm/photokit/team.py` | A team from its photos: crest from the game, maker from the cache, textures staged for Deploy |
+| `flkm/photokit/team.py` | A team from its photos: crest from the game, maker from the cache, the kits mapped or drawn, textures staged for Deploy |
+| `flkm/photokit/models.py` | The game's kit models a kit is worn on, from its `config.txt` (collar, shorts, tight kit), and their meshes |
 | `tests/` | One test file per module, `test_rule_*.py` for repository rules |
 | `tests/fake_claude.py` | A fake Claude Code for the tests: it answers what the real one answers (and can wait to be cancelled) |
 | `scripts/build.ps1` | Builds the one-folder exe and smoke-tests it (local hook and release) |

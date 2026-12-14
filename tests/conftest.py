@@ -80,6 +80,7 @@ def no_mannequin(monkeypatch):
     from flkm import mannequin
 
     monkeypatch.setattr(mannequin, "_current", None)
+    monkeypatch.setattr(mannequin, "_kits", {})
 
 
 @pytest.fixture(autouse=True)

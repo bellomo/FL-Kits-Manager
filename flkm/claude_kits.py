@@ -245,11 +245,15 @@ def check_kits(team, work: Path, kits: list[str], ctx: Context) -> list[str]:
 
 
 def made_kits(work: Path) -> list[str]:
-    """the kits made from photos in a team's work folder (in team.json, with their texture)"""
+    """the kits drawn from photos in a team's work folder (in team.json, with their texture): the ones Claude can
+    check (it corrects team.json and the kits are drawn again from it); none for kits made by the pixel mapping"""
     work = Path(work)
     try:
-        kits = _read_team(work)["kits"]
+        team = _read_team(work)
+        kits = team["kits"]
     except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if team.get("method", "drawn") != "drawn":
         return []
     return [k for k in KITS if k in kits and (work / f"{k}.png").is_file()]
 

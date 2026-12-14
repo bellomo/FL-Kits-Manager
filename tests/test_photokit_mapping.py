@@ -9,7 +9,7 @@ from PIL import Image
 import fake_shirt
 from conftest import build_fmdl
 from flkm.game.files import GameFiles
-from flkm.photokit import mapping, uvraster
+from flkm.photokit import mapping, models, uvraster
 
 N = 256
 RED, WHITE, BLUE = (200, 30, 40), (250, 250, 250), (30, 60, 200)
@@ -249,9 +249,9 @@ def quad():
 
 def game_with_shirt(game, make_cpk, missing=(), broken=()):
     files = {}
-    for part, path in mapping.MODELS.items():
+    for part in (mapping.SHIRT, mapping.SLEEVE, mapping.COLLAR, mapping.LONG_SLEEVE):
         if part not in missing:
-            files[path] = b"FMDL broken" if part in broken else build_fmdl([quad()])
+            files[models.KitModels().paths()[part][0]] = b"FMDL broken" if part in broken else build_fmdl([quad()])
     (game / "Data").mkdir(exist_ok=True)
     make_cpk("game/Data/dt35_g4.cpk", files)
     return GameFiles(game)

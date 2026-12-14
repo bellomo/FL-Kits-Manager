@@ -9,7 +9,7 @@ from PIL import Image
 import fake_shirt
 from conftest import build_fmdl
 from flkm.game.files import GameFiles
-from flkm.photokit import lower, mapping, uvraster
+from flkm.photokit import lower, mapping, models, uvraster
 
 N = 256
 RED, WHITE, GREY, BLACK, NAVY = (np.array(c) for c in ((200, 30, 40), (250, 250, 250), (225, 225, 225), (20, 20, 20),
@@ -74,8 +74,11 @@ def test_the_flat_front_of_the_shorts(low):
 
 def lower_files(missing=(), broken=()):
     quad = {"pos": [[0, 0, 0], [1, 0, 0], [1, 1, 0]], "uv": [[0, 1], [1, 1], [1, 0]], "faces": [[0, 1, 2]]}
+    paths = models.KitModels().paths()
     return {
-        p: (b"FMDL broken" if k in broken else build_fmdl([quad])) for k, p in lower.MODELS.items() if k not in missing
+        paths[k][0]: (b"FMDL broken" if k in broken else build_fmdl([quad]))
+        for k in (models.SHORTS, models.SOCKS_PART)
+        if k not in missing
     }
 
 

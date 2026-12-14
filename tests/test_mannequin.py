@@ -6,6 +6,7 @@ from PIL import Image
 
 from conftest import build_fmdl
 from flkm import mannequin
+from flkm.photokit import models
 from flkm.game.files import GameFiles
 
 RED, BLUE, GREEN, YELLOW = (200, 0, 0), (0, 0, 200), (0, 160, 0), (230, 200, 0)
@@ -120,20 +121,23 @@ def test_degenerate_and_outside_triangles_are_skipped():
     assert RED in colours(m.view(0, texture()))
 
 
-def game_with_models(game, make_cpk, missing=(), broken=()):
+def game_with_models(game, make_cpk, missing=(), broken=(), extra=None):
+    """a game with the usual kit models (long sleeves too) in a CPK; extra: more game path -> FMDL"""
     files = {}
-    for part, path in mannequin.MODELS.items():
+    for part, paths in models.KitModels().paths().items():
         if part in missing:
             continue
-        files[path] = b"FMDL broken" if part in broken else build_fmdl([CHEST if part != "socks_long" else SHORTS])
+        files[paths[0]] = b"FMDL broken" if part in broken else build_fmdl([CHEST if part != "socks_long" else SHORTS])
+    files.update(extra or {})
     (game / "Data").mkdir(exist_ok=True)
     make_cpk("game/Data/dt35_g4.cpk", files)
     return GameFiles(game)
 
 
 def test_load_reads_the_models_from_the_game(game, make_cpk):
-    meshes_read = mannequin.load(game_with_models(game, make_cpk))
-    assert [m.part for m in meshes_read] == list(mannequin.MODELS)
+    files = game_with_models(game, make_cpk)
+    assert [m.part for m in mannequin.load(files)] == list(mannequin.SHORT_SLEEVES)
+    assert [m.part for m in mannequin.load(files, long_sleeves=True)] == list(mannequin.LONG_SLEEVES)
 
 
 @pytest.mark.parametrize("what", ["missing", "broken"])
@@ -149,6 +153,38 @@ def test_use_keeps_the_mannequin_of_the_game(game, make_cpk):
     assert isinstance(m, mannequin.Mannequin) and mannequin.current() is m
     assert mannequin.use(files) is m  # the same game: not made again
     assert mannequin.use(GameFiles(game.parent)) is None and mannequin.current() is None  # no models there
+
+
+WIDE = {  # a collar wider than the chest: another picture
+    "pos": [[-0.6, 1.0, 0.1], [0.6, 1.0, 0.1], [0.6, 1.2, 0.1], [-0.6, 1.2, 0.1]],
+    "uv": [[0.5, 0.5]] * 4,
+    "faces": [[0, 1, 2], [0, 2, 3]],
+    "normals": [[0, 0, 1]] * 4,
+}
+
+
+def test_a_kit_is_worn_on_its_own_models(game, make_cpk):
+    files = game_with_models(game, make_cpk, extra={models.NOCLOTH + "collar_040.fmdl": build_fmdl([WIDE])})
+    usual = mannequin.use(files)
+    assert mannequin.current(models.KitModels()) is usual
+    own = mannequin.current(models.KitModels(collar=40))
+    assert own is not usual and mannequin.current(models.KitModels(collar=40)) is own  # made once
+    assert own.views[0].shape[1] > usual.views[0].shape[1]  # the wide collar
+    assert mannequin.current(models.KitModels(collar=7)) is not usual  # no collar 7 in the game: the usual collar
+    keeper = mannequin.current(None, long_sleeves=True)
+    assert keeper is not usual
+    t = texture(64)
+    assert mannequin.kit_picture(t, 32, models.KitModels(collar=40)).width > mannequin.kit_picture(t, 32).width
+
+
+def test_a_kit_whose_models_cannot_be_read_wears_the_usual_ones(game, make_cpk):
+    files = game_with_models(game, make_cpk, missing=["sleeve_long_001"])
+    usual = mannequin.use(files)
+    assert mannequin.current(None, long_sleeves=True) is usual
+
+
+def test_no_kit_mannequin_without_the_game_one():
+    assert mannequin.current(models.KitModels(collar=40)) is None
 
 
 def test_picture_of_a_kit_without_a_mannequin_is_the_texture(game, make_cpk):

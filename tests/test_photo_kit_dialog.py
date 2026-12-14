@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from conftest import buttons_without_tooltip
 from flkm import photo_kit_dialog
 from flkm.photo_kit_dialog import CELL_MIME, PhotoCell, PhotoKitDialog, pil_image, read_mime, run_in_thread
+from flkm.photokit import models
 from flkm.photokit.team import MadeTeam
 
 
@@ -39,7 +40,9 @@ def sync(work, on_done, on_error):
 
 def make(qtbot, tmp_path, make_kits=None, current=None, chosen=None, tones=None, **kw):
     work = tmp_path / "work"
-    d = PhotoKitDialog("Crotone", work, make_kits or (lambda c, t: None), current or {}, chosen, tones, run=sync, **kw)
+    d = PhotoKitDialog(
+        "Crotone", work, make_kits or (lambda c, t, m: None), current or {}, chosen, tones, run=sync, **kw
+    )
     qtbot.addWidget(d)
     return d
 
@@ -394,15 +397,15 @@ def test_make_kits_shows_them_next_to_the_kits_now(qtbot, tmp_path):
     asked = []
     result = made_team(tmp_path, missing=["third", "gk"])
 
-    def make_kits(chosen, tones):
-        asked.append((chosen, tones))
+    def make_kits(chosen, tones, method):
+        asked.append((chosen, tones, method))
         return result
 
     p = photo(tmp_path, "home_1.png")
     current = {"p1": lambda view: Image.new("RGB", (400, 600), "blue")}
     d = make(qtbot, tmp_path, make_kits, current, {("home", "shirt"): p})
     d.make_button.click()
-    assert asked == [({("home", "shirt"): p}, {})]
+    assert asked == [({("home", "shirt"): p}, {}, "mapping")]
     assert d.made is result and d.stack.currentIndex() == 1 and d.make_button.isEnabled()
     assert d.result_title.text() == "Kits made: Home, Away. Add them to the changes to install them with Deploy."
     assert d.notes.text() == "maker: maker_1 (new in the cache)\nNo shirt photo: Third, Goalkeeper."
@@ -429,7 +432,7 @@ def test_the_kits_folded_or_unrolled(qtbot, tmp_path):
         return Image.new("RGB", (400, 600) if view == "mannequin" else (320, 320), "blue")
 
     d = make(
-        qtbot, tmp_path, lambda c, t: made_team(tmp_path), {"p1": now}, {("home", "shirt"): photo(tmp_path, "h.png")}
+        qtbot, tmp_path, lambda c, t, m: made_team(tmp_path), {"p1": now}, {("home", "shirt"): photo(tmp_path, "h.png")}
     )
     d.make_kits()
     assert d.mannequin_button.isChecked() and asked == ["mannequin"]
@@ -451,7 +454,11 @@ def test_a_kit_now_that_cannot_be_read(qtbot, tmp_path):
         raise ValueError("damaged texture")
 
     d = make(
-        qtbot, tmp_path, lambda c, t: made_team(tmp_path), {"p1": broken}, {("home", "shirt"): photo(tmp_path, "h.png")}
+        qtbot,
+        tmp_path,
+        lambda c, t, m: made_team(tmp_path),
+        {"p1": broken},
+        {("home", "shirt"): photo(tmp_path, "h.png")},
     )
     d.make_kits()
     texts = [d.result_grid.itemAt(i).widget().text() for i in range(d.result_grid.count())]
@@ -461,7 +468,7 @@ def test_a_kit_now_that_cannot_be_read(qtbot, tmp_path):
 def test_view_kits_shows_the_kits_made_without_making_them_again(qtbot, tmp_path):
     made = []
     chosen = {("home", "shirt"): photo(tmp_path, "h.png")}
-    d = make(qtbot, tmp_path, lambda c, t: made.append(1) or made_team(tmp_path), chosen=chosen)
+    d = make(qtbot, tmp_path, lambda c, t, m: made.append(1) or made_team(tmp_path), chosen=chosen)
     assert not d.view_kits_button.isEnabled()  # nothing made yet
     d.make_kits()
     d.view_photos_button.click()
@@ -480,7 +487,7 @@ def test_the_kits_made_last_time_can_be_viewed(qtbot, tmp_path):
 
 def test_making_again_replaces_the_result(qtbot, tmp_path):
     results = [made_team(tmp_path), made_team(tmp_path, slots=("p1",), notes=())]
-    d = make(qtbot, tmp_path, lambda c, t: results.pop(0), chosen={("home", "shirt"): photo(tmp_path, "h.png")})
+    d = make(qtbot, tmp_path, lambda c, t, m: results.pop(0), chosen={("home", "shirt"): photo(tmp_path, "h.png")})
     d.make_kits()
     d.make_kits()
     qtbot.wait(10)  # the old pictures are deleted later
@@ -490,7 +497,7 @@ def test_making_again_replaces_the_result(qtbot, tmp_path):
 
 
 def test_a_failure_is_shown_and_the_photos_stay(qtbot, tmp_path):
-    def broken(chosen, tones):
+    def broken(chosen, tones, method):
         raise RuntimeError("the game has no crest for team 1")
 
     d = make(qtbot, tmp_path, broken, chosen={("home", "shirt"): photo(tmp_path, "h.png")})
@@ -500,7 +507,7 @@ def test_a_failure_is_shown_and_the_photos_stay(qtbot, tmp_path):
 
 
 def test_add_to_changes_accepts_cancel_rejects(qtbot, tmp_path):
-    d = make(qtbot, tmp_path, lambda c, t: made_team(tmp_path), chosen={("home", "shirt"): photo(tmp_path, "h.png")})
+    d = make(qtbot, tmp_path, lambda c, t, m: made_team(tmp_path), chosen={("home", "shirt"): photo(tmp_path, "h.png")})
     d.make_kits()
     d.add_button.click()
     assert d.result() == PhotoKitDialog.Accepted
@@ -511,7 +518,7 @@ def test_add_to_changes_accepts_cancel_rejects(qtbot, tmp_path):
 
 def test_the_kits_are_made_in_a_thread_by_default(qtbot, tmp_path):
     d = PhotoKitDialog(
-        "Crotone", tmp_path, lambda c, t: made_team(tmp_path), {}, {("home", "shirt"): tmp_path / "h.png"}
+        "Crotone", tmp_path, lambda c, t, m: made_team(tmp_path), {}, {("home", "shirt"): tmp_path / "h.png"}
     )
     qtbot.addWidget(d)
     d.make_kits()
@@ -547,13 +554,35 @@ def test_each_kit_takes_its_colours_from_the_front_or_the_back_photo(qtbot, tmp_
     asked = []
     chosen = {("away", "shirt"): photo(tmp_path, "a.png")}
     d = make(
-        qtbot, tmp_path, lambda c, t: asked.append(t) or made_team(tmp_path), chosen=chosen, tones={"away": "back"}
+        qtbot, tmp_path, lambda c, t, m: asked.append(t) or made_team(tmp_path), chosen=chosen, tones={"away": "back"}
     )
     assert [d.tone_boxes[k].currentText() for k in ("home", "away")] == ["Auto", "From the back"]
     assert all(box.toolTip() for box in d.tone_boxes.values())
+    assert not d.tone_boxes["home"].isEnabled()  # the colours boxes are for the drawn kits
+    d.method_box.setCurrentIndex(d.method_box.findData("drawn"))
+    assert d.tone_boxes["home"].isEnabled()
     d.tone_boxes["home"].setCurrentIndex(1)
     assert d.tones() == {"home": "front", "away": "back"}
     d.make_kits()
     d.tone_boxes["away"].setCurrentIndex(0)
     d.make_kits()
     assert asked == [{"home": "front", "away": "back"}, {"home": "front"}]
+
+
+def test_the_method_chosen_first_and_the_kits_on_their_own_models(qtbot, tmp_path, monkeypatch):
+    asked, drawn = [], []
+    result = made_team(tmp_path, slots=("p1", "g1"))
+    result.models = {"p1": models.KitModels(collar=40)}
+    chosen = {("home", "shirt"): photo(tmp_path, "h.png")}
+    d = make(qtbot, tmp_path, lambda c, t, m: asked.append(m) or result, chosen=chosen, method="drawn")
+    assert d.method() == "drawn" and d.tone_boxes["home"].isEnabled() and d.method_box.toolTip()
+    assert [d.method_box.itemText(i) for i in range(d.method_box.count())] == ["Photos mapped", "Drawn"]
+
+    def picture(img, view, height, kit_models=None, long_sleeves=False):
+        drawn.append((kit_models, long_sleeves))
+        return img.resize((height, height))
+
+    monkeypatch.setattr(photo_kit_dialog.render, "picture", picture)
+    d.make_kits()
+    assert asked == ["drawn"] and drawn == [(models.KitModels(collar=40), False), (None, True)]
+    assert make(qtbot, tmp_path, method="painted").method() == "mapping"  # not a method: the first one

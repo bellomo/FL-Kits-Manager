@@ -8,6 +8,7 @@ from pathlib import Path
 VIEWS = ("mannequin", "texture")
 OLD_VIEWS = {"folded": "mannequin", "unrolled": "texture"}  # the views of 0.0.1
 FONT_SIZES = tuple(range(8, 29))  # text sizes the user can choose, in points
+KIT_METHODS = ("mapping", "drawn")  # kits from photos: the photos mapped onto the game's models, or drawn from them
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,7 @@ class Settings:
     view: str = "mannequin"  # how kits are shown: worn by the game's model, or their texture
     font_size: int | None = None  # text size in points; None = the system's
     claude_path: str | None = None  # Claude Code chosen by the user; None = looked for (claude.find)
+    kit_method: str = "mapping"  # how Kits from photos makes the kits (KIT_METHODS)
 
 
 def home() -> Path:
@@ -45,7 +47,10 @@ def load() -> Settings:
     claude_path = data.get("claude_path")
     if not (claude_path is None or isinstance(claude_path, str)):
         claude_path = None  # only this setting is lost
-    return Settings(game_dir=game_dir, view=view, font_size=font_size, claude_path=claude_path)
+    kit_method = data.get("kit_method", "mapping")
+    if kit_method not in KIT_METHODS:
+        kit_method = "mapping"  # only this setting is lost
+    return Settings(game_dir, view, font_size, claude_path, kit_method)
 
 
 def save(s: Settings) -> None:

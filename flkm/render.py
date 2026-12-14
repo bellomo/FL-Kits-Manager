@@ -16,6 +16,9 @@ def texture(img: Image.Image, size: int) -> Image.Image:
     return img.convert("RGB").resize((size, size), Image.LANCZOS)
 
 
-def picture(img: Image.Image, view: str, height: int) -> Image.Image:
-    """the kit of the texture img in the view, `height` pixels high"""
-    return mannequin.kit_picture(img, height) if view == "mannequin" else texture(img, height)
+def picture(img: Image.Image, view: str, height: int, kit_models=None, long_sleeves: bool = False) -> Image.Image:
+    """the kit of the texture img in the view, `height` pixels high; the mannequin wears the kit's own models when
+    given (photokit.models.KitModels), and long sleeves for a goalkeeper"""
+    if view != "mannequin":
+        return texture(img, height)
+    return mannequin.kit_picture(img, height, kit_models, long_sleeves)

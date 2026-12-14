@@ -18,13 +18,8 @@ from PIL import Image
 from scipy.ndimage import median_filter
 
 from flkm.game import fmdl
-from flkm.game.cpk import CpkError
-from flkm.photokit import cutout, deshade, kitcolours, mapping, outline, smoothmap, uvraster
+from flkm.photokit import cutout, deshade, kitcolours, mapping, models, outline, smoothmap, uvraster
 
-MODELS = {
-    "pants_001": "Asset/model/character/uniform/cloth/#Win/pants_001.fmdl",
-    "socks_long": "Asset/model/character/#Win/common_package_fpk/Assets/pes16/model/character/common/socks_long.fmdl",
-}
 SHORTS_KEYS = ("waist_l", "waist_r", "hem_r", "inner_r", "crotch", "inner_l", "hem_l")
 SHORTS_K = 24  # outline points per piece between two landmarks
 W_LAND, W_CROTCH = 5.0, 1.0  # the crotch of a flat-lay photo is much shorter than on the worn model
@@ -71,18 +66,10 @@ class Lower:
         return self._flat
 
 
-def load(game) -> Lower | None:
-    """the shorts and socks models of the game (GameFiles), or None without them"""
-    parts = {}
-    for part, path in MODELS.items():
-        found = game.find(path)
-        if found is None:
-            return None
-        try:
-            parts[part] = fmdl.meshes(found.read(), part)
-        except (fmdl.FmdlError, CpkError, OSError):
-            return None
-    return Lower(parts["pants_001"], parts["socks_long"])
+def load(game, kit_models: models.KitModels = models.KitModels()) -> Lower | None:
+    """the kit's shorts and socks models in the game (GameFiles), or None without them"""
+    found = models.meshes(game, kit_models, (models.SHORTS, models.SOCKS_PART))
+    return None if found is None else Lower(found[models.SHORTS], found[models.SOCKS_PART])
 
 
 def _flat_front(meshes, size, nbins=32) -> dict:

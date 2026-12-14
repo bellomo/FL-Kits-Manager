@@ -2,13 +2,15 @@
 Claude sessions on real photos).
 
     python -m flkm kits --game <game folder> --team <id> --photos <folder> --out <folder>
-                        [--method drawn] [--kits home,away,third,gk] [--preview] [--makers <folder>]
+                        [--method mapping|drawn] [--kits home,away,third,gk] [--preview] [--makers <folder>]
 
 The photos are named like the window saves them (home_1.png, back_home_1.png, home_shorts_1.png, home_socks_1.png;
 the short names h1, hs, hso work too); --photos can also be the app's work folder of a team (its photos are in ref).
 The game is only read. Everything is written into --out: the textures (<kit>.png, 2048x2048), the work files of the
 method, report.txt (what is printed) and, with --preview, preview_<kit>.png (photos, the kit worn by the game's model
 from the front, the side and the back, texture). Nothing is staged or deployed.
+Methods: mapping (the default) lays the photos onto the game's models of each kit, the ones the config.txt of the
+team's kit chooses (collar, shorts, tight kit); drawn draws the kits from the colours and logos read on the photos.
 Exit code 0 when the kits are made, 1 on an error (its message is the last line).
 """
 
@@ -19,12 +21,13 @@ from pathlib import Path
 from PIL import Image
 
 from flkm import mannequin, render
+from flkm.game import kitmap, kits
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError
+from flkm.photokit import PhotoKitError, models
 from flkm.photokit import team as photo_team
 from flkm.photokit.photo import kit_part
 
-METHODS = ("drawn",)  # drawn: the kits are drawn from the colours and logos read on the photos
+METHODS = photo_team.METHODS  # mapping: the photos laid onto the game's models; drawn: drawn from the photos
 PREVIEW = 512  # height of the preview pictures
 
 
@@ -42,7 +45,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--team", required=True, type=int, help="id of the team in the game")
     p.add_argument("--photos", required=True, help="folder of the photos (or the app's work folder of the team)")
     p.add_argument("--out", required=True, help="folder for the textures, notes and previews")
-    p.add_argument("--method", choices=METHODS, default="drawn", help="how the kits are made")
+    p.add_argument("--method", choices=METHODS, default=METHODS[0], help="how the kits are made (default: mapping)")
     p.add_argument("--kits", type=_kits, help="only these kits, e.g. home,away (default: all with a photo)")
     p.add_argument("--preview", action="store_true", help="also write preview_<kit>.png (photos, mannequin, texture)")
     p.add_argument("--makers", help="makers' logos cache (default: <out>\\makers)")
@@ -74,13 +77,20 @@ def photos_of(folder, kits: list[str] | None = None) -> tuple[dict, list[str]]:
     return found, ignored
 
 
-def preview(photos: dict[str, list], texture: Path, target: Path) -> Path:
+def team_models(game: GameFiles, team_id: int) -> dict:
+    """slot -> the models the team's kit of that slot is worn on (its config.txt; models.of_kit)"""
+    kit_map = kitmap.load(game.sider_folder / "content" / "kits" / "map.txt")
+    return {k.slot: models.of_kit(k) for k in kits.team_kits(team_id, kit_map, game)}
+
+
+def preview(photos: dict[str, list], texture: Path, target: Path, kit_models=None, long_sleeves=False) -> Path:
     """One picture, PREVIEW high: the photos of a kit (shirt, back, shorts, socks), the kit worn by the game's model
-    (front, side, back; left out without the models) and its texture, side by side."""
+    (front, side, back; the kit's own models when given, long sleeves for a goalkeeper; left out without the models)
+    and its texture, side by side."""
     pictures = [Image.open(p).convert("RGB") for part in photo_team.PARTS for p in photos.get(part, [])]
     with Image.open(texture) as t:
         if mannequin.current() is not None:
-            pictures.append(render.picture(t, "mannequin", PREVIEW))
+            pictures.append(render.picture(t, "mannequin", PREVIEW, kit_models, long_sleeves))
         pictures.append(render.texture(t, PREVIEW))
     for pic in pictures:
         pic.thumbnail((10 * PREVIEW, PREVIEW))
@@ -108,7 +118,8 @@ def make(args: argparse.Namespace, say) -> None:
     makers.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
     game = open_game(args.game)
-    made = photo_team.make_team(game, args.team, out, makers)
+    kit_models = team_models(game, args.team)
+    made = photo_team.make_team(game, args.team, out, makers, method=args.method, kit_models=kit_models)
     kits = {slot: kit for kit, slot in photo_team.SLOTS.items()}
     for slot, png in made.textures.items():
         say(f"{slot} {kits[slot]}: {png}")
@@ -123,7 +134,8 @@ def make(args: argparse.Namespace, say) -> None:
             say("note: the game's kit models were not found: the previews show no mannequin")
         for slot, png in made.textures.items():
             kit = kits[slot]
-            say(f"preview: {preview(photos[kit], png, out / f'preview_{kit}.png')}")
+            target = preview(photos[kit], png, out / f"preview_{kit}.png", made.models.get(slot), slot[0] == "g")
+            say(f"preview: {target}")
 
 
 def main(argv: list[str], out=print) -> int:
