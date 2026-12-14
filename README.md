@@ -297,10 +297,11 @@ again).
 | M12 | Pixel mapping, cutout: the garment cut out of each photo with U2-Net (onnxruntime), GrabCut without the model | ✅ [`b07a56c`](https://github.com/bellomo/FL-Kits-Manager/commit/b07a56c) |
 | M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ✅ [`ae30de3`](https://github.com/bellomo/FL-Kits-Manager/commit/ae30de3) |
 | M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long; the long sleeves' cuffs share the texture with the shorts) and back without a photo, number colour | ✅ [`7f471e9`](https://github.com/bellomo/FL-Kits-Manager/commit/7f471e9) |
-| M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ⏳ |
+| M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ |
 | M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ⏳ |
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ⏳ |
-| M18 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
+| M18 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
+| M19 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -368,8 +369,9 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/mapping.py` | Pixel mapping: a kit's shirt from its photos (torso and back from the photos, plain sleeves and long sleeves, number colour) |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
 | `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |
-| `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour and number colour from the seen torso front |
+| `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour, number colour and the pair for plain shorts and socks, from the seen torso front |
 | `flkm/photokit/fill.py` | Pixel mapping: texels no photo saw filled (mirror, stripes, zone colour), stripe edges made straight |
+| `flkm/photokit/lower.py` | Pixel mapping: shorts (the flat front mapped onto a flat-lay photo) and socks (colours by height) from their photos, else plain in the kit's colours with the crest and the maker's logo on the shorts |
 | `flkm/photokit/photo.py` | Kits from photos: what a photo shows (from its file name), where the garment is on it |
 | `flkm/photokit/colour.py` | Hex colours, colours measured on a photo (body, sleeves, collar), contrast |
 | `flkm/photokit/logo.py` | Logos on a shirt photo (maker, crest, sponsors): found, cut out with their colours, measured |

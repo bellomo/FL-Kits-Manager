@@ -42,6 +42,8 @@ class Shirt(NamedTuple):
     painted: np.ndarray  # the texels made here (the rest is the base texture)
     main: np.ndarray | None  # the kit's main colour (RGB), None when the photo showed no torso front
     number: np.ndarray | None  # the number colour
+    light: np.ndarray | None  # the lighter of the kit's two colours (plain socks)
+    dark: np.ndarray | None  # the darker one (plain shorts)
     photos: dict  # view -> what the cutout found (mask kind, flags, white balance, palette size)
 
 
@@ -282,4 +284,5 @@ def shirt(meshes, photos: dict, base: Image.Image | None, sess) -> Shirt:
     if base is not None:
         b = np.asarray(base.convert("RGB").resize((size, size)), float)
         rgb = np.where(painted[..., None], rgb, b)
-    return Shirt(np.clip(rgb, 0, 255).astype(np.uint8), painted, main, number, info)
+    light, dark = kitcolours.kit_pair(rgb, fm & got)
+    return Shirt(np.clip(rgb, 0, 255).astype(np.uint8), painted, main, number, light, dark, info)

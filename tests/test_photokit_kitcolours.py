@@ -137,3 +137,37 @@ def test_only_the_mask_counts():
 def test_no_colours_from_an_empty_mask():
     assert kitcolours.kit_colours(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
     assert kitcolours.two_colours(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
+
+
+# ---- the pair for plain shorts (darker) and socks (lighter)
+
+
+def test_kit_pair_striped():
+    light, dark = kitcolours.kit_pair(stripes(), ALL)
+    assert close(light, YELLOW) and close(dark, NAVY)
+
+
+def test_kit_pair_red_shirt_white_details():
+    img = np.tile(RED, (N, N, 1))
+    img[80:120, 40:160] = WHITE
+    light, dark = kitcolours.kit_pair(img, ALL)
+    assert close(light, WHITE) and close(dark, RED)
+
+
+def test_kit_pair_keeps_close_colours():
+    """unlike the number, the shorts and socks keep the kit's own colours even when they are close"""
+    img = np.tile(np.array((44.0, 43, 48)), (N, N, 1))
+    img[:, :70] = (47, 95, 182)
+    light, dark = kitcolours.kit_pair(img, ALL)
+    assert close(light, (47, 95, 182)) and close(dark, (44, 43, 48))
+
+
+def test_kit_pair_of_a_one_colour_shirt():
+    light, dark = kitcolours.kit_pair(np.tile(YELLOW, (N, N, 1)), ALL)
+    assert close(light, YELLOW) and close(dark, BLACK, 20)
+    light, dark = kitcolours.kit_pair(np.tile(NAVY, (N, N, 1)), ALL)
+    assert close(light, WHITE, 10) and close(dark, NAVY)
+
+
+def test_kit_pair_of_an_empty_mask():
+    assert kitcolours.kit_pair(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)

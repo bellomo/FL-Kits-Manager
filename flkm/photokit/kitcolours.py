@@ -103,6 +103,19 @@ def two_colours(tex, mask, de=20.0, min_share=0.03):
     return main, (dominant_colour(rgb[far]) if far.mean() >= min_share else None)
 
 
+def kit_pair(tex, mask):
+    """(lighter, darker) of the kit's two colours, for the shorts and socks without photos (user rule 11/12: socks
+    lighter, shorts darker). The kit's own colours, no contrast check; a one-colour shirt is paired with black or
+    white. (None, None) for an empty mask."""
+    a, b = two_colours(tex, mask)
+    if a is None:
+        return None, None
+    if b is None:
+        b = black_or_white(a)
+    la, lb = to_lab(np.array([a, b]))[:, 0]
+    return (a, b) if la >= lb else (b, a)
+
+
 def kit_colours(tex, mask):
     """(main colour, number colour) of the texels in mask (the seen torso front); (None, None) for an empty mask"""
     main, num = two_colours(tex, mask)

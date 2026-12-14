@@ -79,6 +79,37 @@ def meshes(long_sleeves=True):
     return out
 
 
+def tube(part, cx, y0, y1, radius, uv_box, n=16):
+    """an open tube around the vertical axis x = cx, z = 0 (a leg, a sock); its UVs unrolled in the box, u following
+    the angle from the back (z < 0) round the front and back again"""
+    u0, u1, v0, v1 = uv_box
+    pos, uv, normals = [], [], []
+    for y, v in ((y1, v0), (y0, v1)):
+        for i in range(n + 1):
+            a = -np.pi + 2 * np.pi * i / n  # 0 = the front (+z)
+            pos.append((cx + radius * np.sin(a), y, radius * np.cos(a)))
+            uv.append((u0 + (u1 - u0) * i / n, v))
+            normals.append((np.sin(a), 0, np.cos(a)))
+    faces = []
+    for i in range(n):
+        a, b, c, d = i, i + 1, n + 1 + i + 1, n + 1 + i
+        faces += [[a, d, c], [a, c, b]]
+    return Mesh(part, np.array(pos), np.array(uv), np.array(faces), np.array(normals))
+
+
+def lower_meshes():
+    """(shorts, socks): two legs touching at x = 0 (the lower blocks of the texture), two socks (the side blocks)"""
+    shorts = [
+        tube("pants_001", -0.1, 0.6, 0.9, 0.1, (0.02, 0.32, 0.6, 0.95)),
+        tube("pants_001", 0.1, 0.6, 0.9, 0.1, (0.68, 0.98, 0.6, 0.95)),
+    ]
+    socks = [
+        tube("socks_long", -0.1, 0.1, 0.5, 0.05, (0.02, 0.18, 0.33, 0.55)),
+        tube("socks_long", 0.1, 0.1, 0.5, 0.05, (0.82, 0.98, 0.33, 0.55)),
+    ]
+    return shorts, socks
+
+
 def photo(texture: np.ndarray, view="front", size=320, margin=40, meshes=None) -> tuple[Image.Image, np.ndarray]:
     """(the model (default: the fake shirt) wearing the texture, seen from the view on a plain backdrop, and the
     shirt's mask)"""

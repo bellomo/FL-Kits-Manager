@@ -13,7 +13,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Kits from photos, pixel mapping (not used by the app yet): the garment cut out of a photo with the U2-Net model,
   folds and shadows taken away, a smooth map from the photo to the game's model, the shirt mapped onto the game's
   model (sleeves and long sleeves plain in the kit's main colour, the back too without a back photo; the number
-  colour). New dependencies: onnxruntime, OpenCV, SciPy.
+  colour); the shorts and socks from their photos, else plain (shorts in the kit's darker colour with the crest and
+  the maker's logo where the game's kits have them, socks in the lighter one). New dependencies: onnxruntime, OpenCV,
+  SciPy.
 
 ## 0.0.1
 
