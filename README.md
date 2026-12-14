@@ -321,8 +321,9 @@ again).
 | M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ [`8dae11e`](https://github.com/bellomo/FL-Kits-Manager/commit/8dae11e) |
 | M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ✅ [`534c8b8`](https://github.com/bellomo/FL-Kits-Manager/commit/534c8b8) |
 | M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ⏳ |
-| M20 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
-| M21 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
+| M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ⏳ |
+| M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ⏳ |
+| M22 | Release 0.2.0: README, CHANGELOG, tag `v0.2.0`, exe zip `FLKitsManager_v0.2.0.zip` | ⏳ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
