@@ -126,6 +126,9 @@ competition's page shows its logo in the three variants the game uses, each on a
 *Normal*, *Dark* (for light backgrounds) and *White* (for dark backgrounds). Some of the game's own logos come in
 only some of them; a missing one shows *Not in the game files*. *Logo in* gives the folder, with **Open folder**.
 
+The arrow at the left of the menu bar (**Ctrl+L**) hides the list of teams and competitions, so that the kits
+take the whole width, and shows it again.
+
 Nothing is changed while you look: the app reads the game as Sider shows it (the livecpk folders of `sider.ini` first,
 then the update and base archives).
 
@@ -183,6 +186,9 @@ Photos come in every way:
 - **copy** a picture or a photo file and **paste** it (Ctrl+V or **Paste**) into the box you clicked;
 - drag a photo to another box to move it (the two swap), double-click a box to choose its photo, right click to
   remove it.
+
+The tick next to each kit's name (Home, Away, ...) chooses the kits to make: untick one to keep the kit made
+before and make only the others (a kit can be ticked when it has a shirt photo).
 
 **Make kits** makes the kits by the method chosen (about a minute; a progress bar shows the kit and the step it is
 at: the draft from the photos, the maker's logo, then the shirt and the shorts and socks of each kit, or its

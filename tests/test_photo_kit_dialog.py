@@ -725,3 +725,28 @@ def test_a_colour_in_two_tones_takes_the_front_or_back_tone(qtbot, tmp_path):
     box.activated.emit(0)
     assert r.calls[-1] == ("p1", None, None, []) and d.colours == {"p1": {}}
     assert d.tones() == {}  # make the kits again: the photos' colours boxes are not the tone boxes
+
+
+def test_choose_the_kits_to_make(qtbot, tmp_path):
+    asked = []
+
+    def make_kits(chosen, tones, method, progress, **kw):
+        asked.append(kw)
+        return made_team(tmp_path)
+
+    chosen = {
+        ("home", "shirt"): photo(tmp_path, "h.png"),
+        ("away", "shirt"): photo(tmp_path, "a.png"),
+        ("third", "shorts"): photo(tmp_path, "t.png"),
+    }
+    d = make(qtbot, tmp_path, make_kits, chosen=chosen)
+    assert d.make_boxes["home"].isEnabled() and d.make_boxes["home"].toolTip() == photo_kit_dialog.MAKE_HELP
+    assert not d.make_boxes["third"].isEnabled()  # no shirt photo
+    d.make_kits()
+    assert asked[-1] == {}  # every kit with a shirt photo
+    d.make_boxes["away"].setChecked(False)
+    assert d.status.text() == "Kits to make: Home." and d.to_make() == ["home"]
+    d.make_kits()
+    assert asked[-1] == {"only": {"home"}}
+    d.make_boxes["home"].setChecked(False)
+    assert not d.make_button.isEnabled() and d.status.text() == "Tick at least one kit to make."

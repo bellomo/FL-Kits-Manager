@@ -267,6 +267,7 @@ class TeamPage(QWidget):
         super().__init__(parent)
         self.view = view
         self.cards: list[KitCard] = []
+        self.team_id: int | None = None  # the team shown
         self.title = QLabel()
         self._title_font()
         self.details = QLabel()
@@ -302,8 +303,11 @@ class TeamPage(QWidget):
         self.grid = QGridLayout()
         grid_widget = QWidget()
         grid_widget.setLayout(self.grid)
-        scroll = QScrollArea(widgetResizable=True)
-        scroll.setWidget(grid_widget)
+        self.scroll = QScrollArea(widgetResizable=True)
+        self._want: dict = {}  # scroll bar -> where it goes back to once the cards are laid out
+        for bar in (self.scroll.verticalScrollBar(), self.scroll.horizontalScrollBar()):
+            bar.rangeChanged.connect(lambda _low, _high, b=bar: self._scroll_back(b))
+        self.scroll.setWidget(grid_widget)
 
         self.crest = QLabel(self, alignment=Qt.AlignCenter)
         self.crest.setFixedSize(CREST_SIZE, CREST_SIZE)
@@ -362,7 +366,7 @@ class TeamPage(QWidget):
         layout.addWidget(self.folder_row)
         layout.addWidget(self.source_row)
         layout.addWidget(self.empty)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self.scroll, 1)
 
     def _title_font(self) -> None:
         big = QFont(self.font())
@@ -382,6 +386,10 @@ class TeamPage(QWidget):
         checkable: the slots of the kits made from photos (they have Check with Claude…); versions: slot -> the kit's
         versions (VersionChoice)"""
         pending, versions = pending or {}, versions or {}
+        bars = (self.scroll.verticalScrollBar(), self.scroll.horizontalScrollBar())
+        keep = [b.value() if team.id == self.team_id else 0 for b in bars]  # the same team: where it was
+        self.setFocus()  # not a card's box: deleted, its focus would go to a widget further down
+        self.team_id = team.id
         self.title.setText(team.name)
         self.details.setText(
             " · ".join(str(v) for v in (f"id {team.id}", team.abbr, team.league, team.country, team.federation) if v)
@@ -425,6 +433,14 @@ class TeamPage(QWidget):
         self.team_check_button.setVisible(bool(checkable))
         self._place()
         self.empty.setVisible(not self.cards)
+        self._want = dict(zip(bars, keep))
+        for bar in bars:
+            self._scroll_back(bar)
+
+    def _scroll_back(self, bar) -> None:
+        """the scroll bar back where it was, once its range lets it (the new cards are laid out)"""
+        if bar in self._want and bar.maximum() >= self._want[bar]:
+            bar.setValue(self._want.pop(bar))
 
     def show_sources(self, choice: SourceChoice | None) -> None:
         """the Kits from box: shown when the team's kits can come from more than one source"""

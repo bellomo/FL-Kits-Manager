@@ -152,7 +152,7 @@ def fake_steps(monkeypatch, kits_json):
 
     drafted = []
     monkeypatch.setattr(team, "draft_team", draft)
-    monkeypatch.setattr(team, "build_team", lambda folder, makers, on_kit=None: {})
+    monkeypatch.setattr(team, "build_team", lambda folder, makers, on_kit=None, only=None: {})
     return drafted
 
 
@@ -608,3 +608,23 @@ def test_align_the_tones_of_the_front_and_back_photos(fake_game, mapped, tmp_pat
     darker = np.array(RED) - (20, 0, 0)
     assert np.abs(out[red_back] - darker).max() <= 2 and np.abs(out[red_front] - darker).max() <= 2
     assert team.chosen_colours(work) == {"p1": {"socks": "#000000", "tones": [[f, b, "back"]]}}
+
+
+def test_make_team_by_mapping_only_the_kits_chosen_keeps_the_others(fake_game, mapped, tmp_path):
+    work, _ = mapped
+    team.make_team(fake_game, 186, work, tmp_path / "makers")
+    home = (work / "home.png").read_bytes()
+    said = []
+    made = team.make_team(fake_game, 186, work, tmp_path / "makers", progress=lambda *s: said.append(s), only={"away"})
+    assert made.textures == {} and said[-1] == (2, 2, "done")  # no away photo: nothing to make
+    assert (work / "home.png").read_bytes() == home  # the home kit made before stays
+
+
+def test_make_team_drawn_only_the_kits_chosen(fake_game, tmp_path, monkeypatch):
+    fake_steps(monkeypatch, {"home": {"body": "#000000"}, "away": {"body": "#ffffff"}})
+    asked = []
+    monkeypatch.setattr(team, "build_team", lambda folder, makers, on_kit=None, only=None: asked.append(only) or {})
+    for kit in ("home", "away"):
+        (tmp_path / f"{kit}.png").write_bytes(b"old")
+    team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="drawn", only={"away"})
+    assert asked == [{"away"}] and (tmp_path / "home.png").exists() and not (tmp_path / "away.png").exists()

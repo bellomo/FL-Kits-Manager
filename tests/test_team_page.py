@@ -315,3 +315,27 @@ def test_kits_from_lists_the_sources_and_tells_the_one_chosen(qtbot):
     assert signal.args == ["Game"]
     page.show_sources(None)
     assert page.source_box.count() == 0 and not page.source_row.isVisibleTo(page)
+
+
+def test_showing_the_same_team_again_keeps_the_scroll_and_another_team_starts_at_the_top(qtbot):
+    p = make_page(qtbot, view="texture")
+    p.resize(500, 300)
+    p.show()
+    kits = [FakeKit(s) for s in ("p1", "p2", "p3", "p4", "p5", "g1", "g2")]
+    p.show_team(BOLOGNA, kits)
+    bar = p.scroll.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0)
+    bar.setValue(bar.maximum())
+    kept = bar.value()
+    p.show_team(BOLOGNA, kits)  # e.g. after choosing a kit's version
+    qtbot.waitUntil(lambda: bar.value() == kept)
+    assert kept > 0 and p._want == {}
+    bar.setRange(0, 10)  # not laid out yet: it waits for the range
+    p._want = {bar: 500}
+    bar.setRange(0, 100)
+    assert p._want == {bar: 500}
+    bar.setRange(0, 600)
+    assert bar.value() == 500 and p._want == {}
+    p.show_team(Team(98, "Inter", "INT", "Italy D1", "Italy", "UEFA"), kits)
+    qtbot.wait(20)
+    assert bar.value() == 0

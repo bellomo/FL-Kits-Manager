@@ -37,6 +37,11 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   folder of the team, with `source.txt`). **Sources** next to the team search filters the teams by source
   (Game, FLKitsManager for the kits made from photos in the app, each kitserver source; only these sources; kits in the game now).
 - A team whose kitserver folder has no kits shows the game's own (as the kitserver does).
+- The arrow at the left of the menu bar (Ctrl+L) hides and shows the list of teams and competitions.
+- Kits from photos: a tick next to each kit chooses the kits Make kits makes; the kits unticked keep the
+  ones made before.
+- Choosing a kit's version (or any change on the team page) keeps the page where it was: it no longer
+  scrolls down by itself.
 - Front and back tones: in Kits from photos, a shirt colour seen in two tones on the front and back photos gets a
   **Tone** box: the front photo's tone or the back photo's tone on the whole shirt, or as made (kept in the version).
 - Save and edit kits from photos: **Save** keeps the kits made as versions without adding them to the changes

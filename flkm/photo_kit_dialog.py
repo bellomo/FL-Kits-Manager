@@ -25,6 +25,7 @@ from PIL import Image
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QObject, QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QCheckBox,
     QApplication,
     QButtonGroup,
     QComboBox,
@@ -59,6 +60,7 @@ PICTURE = 300  # width of the kit pictures of the comparison
 SAVED = 2  # the dialog's result after Save: the kits kept as versions, not added to the changes
 AS_MADE = "As made"  # a shorts or socks colour box: the kit as it was made
 COLOUR_PARTS = {"shorts": "Shorts", "socks": "Socks"}
+MAKE_HELP = "Make this kit (it needs a shirt photo); untick it to keep the kit made before and make only the others"
 TONE_HELP = (
     "A colour of the shirt seen in two tones on the front and back photos (taken in other light): use the front "
     "photo's tone or the back photo's tone on the whole shirt, or keep the shirt as made"
@@ -337,8 +339,13 @@ class PhotoKitDialog(QDialog):
         for col, part in enumerate(PARTS, 1):
             grid.addWidget(QLabel(PART_NAMES[part], alignment=Qt.AlignCenter), 0, col)
         self.cells: dict[tuple[str, str], PhotoCell] = {}
+        self.make_boxes: dict[str, QCheckBox] = {}
         for row, kit in enumerate(SLOTS, 1):
-            grid.addWidget(QLabel(KIT_NAMES[kit]), row, 0)
+            tick = QCheckBox(KIT_NAMES[kit], checked=True)
+            tick.setToolTip(MAKE_HELP)
+            tick.toggled.connect(self._update_make)
+            self.make_boxes[kit] = tick
+            grid.addWidget(tick, row, 0)
             for col, part in enumerate(PARTS, 1):
                 cell = PhotoCell((kit, part))
                 cell.clicked.connect(self.select)
@@ -403,9 +410,24 @@ class PhotoKitDialog(QDialog):
         for cell, box in self.cells.items():
             if box.path != chosen.get(cell):
                 box.show_photo(chosen.get(cell))
-        shirts = [KIT_NAMES[k] for k in SLOTS if (k, "shirt") in chosen]
-        self.make_button.setEnabled(bool(shirts))
-        self.set_status(f"Kits to make: {', '.join(shirts)}." if shirts else "Add the shirt photo of at least one kit.")
+        self._update_make()
+
+    def to_make(self) -> list[str]:
+        """the kits ticked that have a shirt photo, in kit order"""
+        return [k for k in SLOTS if (k, "shirt") in self.chosen and self.make_boxes[k].isChecked()]
+
+    def _update_make(self) -> None:
+        """a kit can be ticked when it has a shirt photo; Make kits makes the ones ticked"""
+        for kit, tick in self.make_boxes.items():
+            tick.setEnabled((kit, "shirt") in self.chosen)
+        kits = [KIT_NAMES[k] for k in self.to_make()]
+        self.make_button.setEnabled(bool(kits))
+        if kits:
+            self.set_status(f"Kits to make: {', '.join(kits)}.")
+        elif any(cell[1] == "shirt" for cell in self.chosen):
+            self.set_status("Tick at least one kit to make.")
+        else:
+            self.set_status("Add the shirt photo of at least one kit.")
 
     def tones(self) -> dict[str, str]:
         """kit -> "front" or "back" for the kits whose colours come from one photo (the others: auto)."""
@@ -532,7 +554,10 @@ class PhotoKitDialog(QDialog):
         self.progress_bar.setRange(0, 0)  # busy until the first step is told
         self.progress_bar.show()
         chosen, tones, method, moved = dict(self.chosen), self.tones(), self.method(), self._progress.moved.emit
-        self.run(lambda: self.make(chosen, tones, method, moved), self.made_now, self.make_failed)
+        only = set(self.to_make())
+        every = {k for k in SLOTS if (k, "shirt") in chosen}
+        extra = {} if only == every else {"only": only}  # some kits left out: the ones made before stay
+        self.run(lambda: self.make(chosen, tones, method, moved, **extra), self.made_now, self.make_failed)
 
     def show_progress(self, done: int, total: int, text: str) -> None:
         self.progress_bar.setRange(0, total)

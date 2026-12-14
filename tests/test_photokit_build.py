@@ -23,3 +23,10 @@ def test_build_team_writes_a_texture_per_kit(tmp_path, monkeypatch):
     img = Image.open(done["gk"])
     assert img.size == (2048, 2048) and img.getpixel((1024, 1500))[:3] == (0, 255, 0)
     assert img.getpixel((1142, 1135))[:3] == (200, 160, 0)  # the crest
+
+
+def test_build_team_only_the_kits_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(build, "expand_team", lambda team_dir, makers_dir: {"home": "h", "away": "a"})
+    monkeypatch.setattr(build, "paint_texture", lambda spec, team_dir: Image.new("RGB", (4, 4)))
+    done = build.build_team(str(tmp_path), only={"away"})
+    assert list(done) == ["away"] and not (tmp_path / "home.png").exists()

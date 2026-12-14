@@ -190,6 +190,7 @@ def make_team(
     method: str = "mapping",
     kit_models: dict | None = None,
     progress: Callable[[int, int, str], None] | None = None,
+    only: set | None = None,
 ):
     """The kit textures of a team from the photos in <folder>\\ref (see copy_photos), made in folder; maker: the name
     of the team's maker in the cache, when known; crest: a picture to use instead of the game's crest (a new crest
@@ -198,7 +199,8 @@ def make_team(
     before are cut again unless keep_logos (kept: logos joined by hand). method: "mapping" or "drawn" (see above);
     kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given);
     progress(done, total, text): told each step (the draft, the maker's logo, then for each kit with a shirt photo
-    its shirt and its shorts and socks, or its drawing), from any thread. Returns a
+    its shirt and its shorts and socks, or its drawing), from any thread; only: the kits to make ("home", ...;
+    every kit with a shirt photo when not given): the kits made before of the others stay. Returns a
     MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
     or for the mapping without the game's kit models."""
     if method not in METHODS:
@@ -210,7 +212,7 @@ def make_team(
             raise PhotoKitError(f"the game has no crest for team {team_id}")
         crest = logos.picture(found)
     crest.save(folder / "crest.png")
-    shirts = [k for k, parts in _kit_photos(folder / "ref").items() if "shirt" in parts]
+    shirts = [k for k, parts in _kit_photos(folder / "ref").items() if "shirt" in parts and (not only or k in only)]
     step = _Steps(progress or (lambda done, total, text: None), 2 + len(shirts) * (1 if method == "drawn" else 2))
     step("draft from the photos")
     if not keep_logos:
@@ -226,15 +228,16 @@ def make_team(
     if name:
         notes.append(f"maker: {name} ({'new in the cache' if new else 'from the cache'})")
     for old in folder.glob("*.png"):  # textures of kits made before (and as made, before a colour change)
-        if old.stem in SLOTS or old.stem.removesuffix(MADE) in SLOTS:
+        kit = old.stem.removesuffix(MADE)
+        if kit in SLOTS and (not only or kit in only):
             old.unlink()
     chosen = {slot: (kit_models or {}).get(slot, models.KitModels()) for slot in SLOTS.values()}
     if method == "drawn":
         notes += deduced_notes(team)
-        done = build_team(str(folder), str(makers_dir), lambda kit: step(f"{kit}: drawing"))
+        done = build_team(str(folder), str(makers_dir), lambda kit: step(f"{kit}: drawing"), only)
     else:
         maker_png = Path(makers_dir) / f"{name}.png" if name else None
-        done = _mapped_team(game, folder, crest, maker_png, chosen, notes, step)
+        done = _mapped_team(game, folder, crest, maker_png, chosen, notes, step, only)
     textures = {SLOTS[k]: Path(p) for k, p in done.items()}
     step.end()
     return MadeTeam(folder, textures, name, new, missing, notes, method, {s: chosen[s] for s in textures})
@@ -250,8 +253,11 @@ def _kit_photos(ref: Path) -> dict[str, dict[str, Path]]:
     return out
 
 
-def _mapped_team(game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list, step) -> dict[str, str]:
-    """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo, in kit order;
+def _mapped_team(
+    game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list, step, only=None
+) -> dict[str, str]:
+    """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo (in only, when
+    given), in kit order;
     step(text) before the shirt and before the shorts and socks of each kit"""
     sess = cutout.session()
     if sess is None:
@@ -261,7 +267,7 @@ def _mapped_team(game, folder: Path, crest: Image.Image, maker_png, chosen: dict
     found = _kit_photos(folder / "ref")
     for kit in SLOTS:
         parts = found.get(kit, {})
-        if "shirt" not in parts:
+        if "shirt" not in parts or (only and kit not in only):
             continue
         kit_models = chosen[SLOTS[kit]]
         meshes, low = mapping.load(game, kit_models), lower.load(game, kit_models)

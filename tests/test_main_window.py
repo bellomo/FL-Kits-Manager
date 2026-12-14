@@ -1084,7 +1084,16 @@ def test_the_kits_are_made_from_the_photos_chosen_with_the_crest_waiting_for_dep
     calls = []
 
     def make_team(
-        files, team_id, folder, makers_dir, crest=None, tones=None, method=None, kit_models=None, progress=None
+        files,
+        team_id,
+        folder,
+        makers_dir,
+        crest=None,
+        tones=None,
+        method=None,
+        kit_models=None,
+        progress=None,
+        only=None,
     ):
         calls.append((files, team_id, folder, makers_dir, crest, tones, method, kit_models))
         return MadeTeam(folder, {}, None)
@@ -1851,3 +1860,13 @@ def test_kits_from_another_source_wait_for_deploy(qtbot, game, dialogs, closed_g
 def test_a_team_with_one_source_has_no_kits_from_box(qtbot, game):
     w = bologna(qtbot, game)
     assert not w.page.source_row.isVisibleTo(w) and w.page.source_box.count() == 1
+
+
+def test_the_list_on_the_left_can_be_hidden_and_shown(qtbot):
+    w = make_window(qtbot)
+    w.show()
+    assert w.side_button.toolTip() and not w.side_button.isCheckable() and w.sides.isVisible()  # black, not highlighted
+    w.side_button.click()
+    assert not w.sides.isVisible() and w.side_button.arrowType() == Qt.RightArrow
+    w.side_button.click()
+    assert w.sides.isVisible() and w.side_button.arrowType() == Qt.LeftArrow

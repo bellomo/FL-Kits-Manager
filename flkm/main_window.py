@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -182,6 +183,12 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(self.links_banner)
         right_layout.addWidget(self.pages, 1)
 
+        self.side_button = QToolButton(autoRaise=True)
+        self.side_button.setArrowType(Qt.LeftArrow)
+        self.side_button.setToolTip("Hide or show the list of teams and competitions on the left (Ctrl+L)")
+        self.side_button.setShortcut(QKeySequence("Ctrl+L"))
+        self.side_button.clicked.connect(lambda: self.show_side(self.sides.isHidden()))
+        self.menuBar().setCornerWidget(self.side_button, Qt.TopLeftCorner)
         splitter = QSplitter()
         splitter.addWidget(self.sides)
         splitter.addWidget(right)
@@ -310,6 +317,11 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, f"Folder of {GAME_NAME}", self.settings.game_dir or "")
         if folder:
             self.open_game(Path(folder))
+
+    def show_side(self, shown: bool) -> None:
+        """the list of teams and competitions on the left shown or hidden (the pages take the whole width)"""
+        self.sides.setVisible(shown)
+        self.side_button.setArrowType(Qt.LeftArrow if shown else Qt.RightArrow)
 
     def open_game(self, game_dir: Path) -> None:
         if not settings.is_game_dir(game_dir):
@@ -655,7 +667,7 @@ class MainWindow(QMainWindow):
         files, crest = self.catalog.files, self._staged_crest(team.id)
         kit_models = {slot: models.of_kit(kit) for slot, kit in game_kits.items()}  # the models of the kit replaced
 
-        def make(photos: dict, tones: dict, method: str, progress=None):
+        def make(photos: dict, tones: dict, method: str, progress=None, only=None):
             photo_team.copy_photos(photo_team.chosen_to_photos(photos), work)
             return photo_team.make_team(
                 files,
@@ -667,6 +679,7 @@ class MainWindow(QMainWindow):
                 method=method,
                 kit_models=kit_models,
                 progress=progress,
+                only=only,
             )
 
         def own(slot: str) -> models.KitModels:
