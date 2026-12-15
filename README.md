@@ -186,13 +186,13 @@ Photos come in every way:
 - **drag** pictures from Explorer or a browser onto a box (or anywhere in the window);
 - **copy** a picture or a photo file and **paste** it (Ctrl+V or **Paste**) into the box you clicked;
 - drag a photo to another box to move it (the two swap), double-click a box to choose its photo, right click to
-  remove it.
+  remove it (the app's copy is deleted, your own file elsewhere stays).
 
 The tick next to each kit's name (Home, Away, ...) chooses the kits to make: untick one to keep the kit made
 before and make only the others (a kit can be ticked when it has a shirt photo).
 
 **Make kits** makes the kits by the method chosen (about 20-30 seconds, the kits at once; a progress bar shows the kit and the step it is
-at: the draft from the photos, the logos looked for on each kit's photos, the maker's logo, then the shirt and
+at: the draft from the photos, the logos looked for on the photos, the maker's logo, then the shirt and
 the shorts and socks of each kit, or its
 drawing) and shows each new kit next to the
 one the team wears now, on the **Mannequin** or as **Texture** (the same choice as on the team page). **View photos** goes back to

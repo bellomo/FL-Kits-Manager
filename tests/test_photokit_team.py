@@ -114,13 +114,23 @@ def test_make_team_drawn_says_its_steps(fake_game, tmp_path):
     said = []
     team.make_team(fake_game, 186, work, tmp_path / "makers", method="drawn", progress=lambda *s: said.append(s))
     assert said == [
-        (0, 6, "draft from the photos"),
-        (1, 6, "home: logos on the photos"),
-        (2, 6, "away: logos on the photos"),
-        (3, 6, "maker's logo"),
-        (4, 6, "home: drawing"),
-        (5, 6, "away: drawing"),
-        (6, 6, "done"),
+        (0, 5, "draft from the photos"),
+        (1, 5, "home, away: logos on the photos"),
+        (2, 5, "maker's logo"),
+        (3, 5, "home: drawing"),
+        (4, 5, "away: drawing"),
+        (5, 5, "done"),
+    ]
+    said.clear()  # only the kits to make are named
+    team.make_team(
+        fake_game, 186, work, tmp_path / "makers", method="drawn", progress=lambda *s: said.append(s), only={"away"}
+    )
+    assert said == [
+        (0, 4, "draft from the photos"),
+        (1, 4, "away: logos on the photos"),
+        (2, 4, "maker's logo"),
+        (3, 4, "away: drawing"),
+        (4, 4, "done"),
     ]
 
 
@@ -146,7 +156,7 @@ def test_make_team_without_a_crest_in_the_game(fake_game, tmp_path):
 def fake_steps(monkeypatch, kits_json):
     """draft and build replaced by fakes: the draft writes kits_json, the build writes nothing"""
 
-    def draft(folder, crest=None, force=False, tones=None, on_kit=None):
+    def draft(folder, crest=None, force=False, tones=None):
         drafted.append(tones)
         path = f"{folder}/team.json"
         with open(path, "w", encoding="utf-8") as f:
@@ -357,9 +367,7 @@ def mapped(monkeypatch, tmp_path):
 
     monkeypatch.setattr(team.cutout, "prepare", prepare)
 
-    def draft(folder, crest=None, force=False, tones=None, on_kit=None):
-        if on_kit:
-            on_kit("home")
+    def draft(folder, crest=None, force=False, tones=None):
         maker_logo(Path(folder) / "logos" / "home_1_c01.png", "bar")
         path = f"{folder}/team.json"
         kits = {"home": {"body": "#c81e28", "maker_logo": {"file": "logos/home_1_c01.png"}}}
@@ -699,3 +707,16 @@ def test_make_team_by_mapping_tells_a_kit_that_fails(fake_game, mapped, tmp_path
     monkeypatch.setattr(team.mapping, "shirt", broken)
     with pytest.raises(PhotoKitError, match="no shirt"):
         team.make_team(fake_game, 186, work, tmp_path / "makers")
+
+
+def test_make_team_only_keeps_the_colours_chosen_for_the_other_kits(fake_game, tmp_path):
+    src, work, makers = photos(tmp_path), tmp_path / "work", tmp_path / "makers"
+    team.copy_photos({"home": {"shirt": [src / "home front.png"]}, "away": {"shirt": [src / "away.png"]}}, work)
+    team.make_team(fake_game, 186, work, makers, method="drawn")
+    t = json.loads((work / "team.json").read_text(encoding="utf-8"))
+    t["colours"] = {"home": {"socks": "#ffffff"}, "away": {"shorts": "#000000"}}
+    write_team_json(str(work / "team.json"), t)
+    team.make_team(fake_game, 186, work, makers, method="drawn", only={"away"})
+    assert team.chosen_colours(work) == {"p1": {"socks": "#ffffff"}}  # away: made again, as made
+    team.make_team(fake_game, 186, work, makers, method="drawn")
+    assert team.chosen_colours(work) == {}

@@ -29,7 +29,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   files in DXT3/BC2 can be used too.
 - Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`). The logos looked
-  for on each kit's photos (about ten seconds a kit) are a step of their own: the bar no longer stays at 0.
+  for on the photos are a step of their own (the bar no longer stays at 0); only the kits ticked are named.
+- Fixed: a photo removed in Kits from photos (right click, **Remove photo**) came back the next time unless the
+  kits were made again: the app's copy of the photo is now deleted (the user's own file elsewhere stays).
+- Fixed: making only some kits again forgot the shorts and socks colours chosen for the others.
 - Edit a version and Kits from photos open at once (about ten seconds before, with three kits made): the kits made
   last time are drawn when View kits asks for them, their colours are read in the background (also after Make
   kits) and about four times faster.

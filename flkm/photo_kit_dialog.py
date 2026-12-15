@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 from flkm import render
 from flkm.game.kits import slot_name
 from flkm.photokit import PhotoKitError
-from flkm.photokit.photo import EXTENSIONS
+from flkm.photokit.photo import EXTENSIONS, kit_part
 from flkm.photokit.team import PARTS, SLOTS, photos_in_folder, place_photos, save_pasted
 from flkm.team_page import KIT_HEIGHT, to_pixmap
 
@@ -222,6 +222,8 @@ class PhotoCell(QFrame):
         menu = QMenu(self)
         menu.addAction("Choose photo…", lambda: self.choose_requested.emit(self.cell))
         remove = menu.addAction("Remove photo", lambda: self.clear_requested.emit(self.cell))
+        remove.setToolTip("Delete the app's copy of this photo (your own file elsewhere stays)")
+        menu.setToolTipsVisible(True)
         remove.setEnabled(self.path is not None)
         return menu
 
@@ -498,7 +500,19 @@ class PhotoKitDialog(QDialog):
         self.set_chosen(chosen)
 
     def remove(self, cell: tuple[str, str]) -> None:
+        """Takes the photo out of its box and deletes the app's copy of it (in the work folder), so it does not come
+        back the next time; the user's own photo file elsewhere stays."""
+        path = self.chosen.get(cell)
         self.set_chosen({k: v for k, v in self.chosen.items() if k != cell})
+        ref = self.folder / "ref"
+        kept = {p for p in (photos_in_folder(ref) if ref.is_dir() else []) if kit_part(p.name) == cell}
+        if path is not None and self.folder in Path(path).parents:
+            kept.add(Path(path))
+        for p in kept - {Path(used) for used in self.chosen.values()}:  # not a photo moved to another box
+            try:
+                p.unlink(missing_ok=True)
+            except OSError as e:
+                self.set_status(f"The photo could not be deleted: {e}")
 
     def clear(self) -> None:
         """Deletes the team's work folder (the photos copied there, pasted pictures, logos cut, kits made) after

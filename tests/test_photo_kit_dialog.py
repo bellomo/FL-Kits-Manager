@@ -327,6 +327,34 @@ def test_remove_one_photo_or_all(qtbot, tmp_path):
     assert d.chosen == {("away", "shirt"): b}
     d.empty_button.click()
     assert d.chosen == {} and d.cells[("away", "shirt")].path is None
+    assert a.is_file() and b.is_file()  # the user's own files stay
+
+
+def test_a_photo_removed_does_not_come_back(qtbot, tmp_path, monkeypatch):
+    ref = tmp_path / "work" / "ref"
+    home, back, away = (photo(ref, n) for n in ("home_1.png", "back_home_1.png", "away_1.png"))
+    pasted, own = photo(tmp_path / "work" / "pasted", "pasted_1.png"), photo(tmp_path, "own.png")
+    d = make(
+        qtbot,
+        tmp_path,
+        chosen={("home", "shirt"): home, ("home", "back"): back, ("away", "shirt"): own, ("gk", "shirt"): pasted},
+    )
+    d.remove(("home", "back"))
+    assert not back.exists() and home.is_file()
+    d.remove(("gk", "shirt"))
+    assert not pasted.exists()
+    d.remove(("away", "shirt"))  # the user's own file took the place of the photo used last time
+    assert own.is_file() and not away.exists()
+    d.move(("home", "shirt"), ("third", "shirt"))
+    d.remove(("home", "shirt"))  # an empty box now: its photo is in another box
+    assert home.is_file() and d.chosen == {("third", "shirt"): home}
+
+    def locked(self, missing_ok=False):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    d.remove(("third", "shirt"))
+    assert d.chosen == {} and d.status.text() == "The photo could not be deleted: in use"
 
 
 def test_paste_into_the_box_clicked(qtbot, tmp_path):

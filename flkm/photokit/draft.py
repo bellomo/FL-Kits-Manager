@@ -191,13 +191,11 @@ def draft_team(
     maker: str | None = None,
     force: bool = False,
     tones: dict | None = None,
-    on_kit=None,
 ):
     """Writes team.json (team.draft.json if team.json exists, unless force) from the photos of team_dir\\ref; returns
     (the file written, the kits missing, notes); tones: kit -> which photo gives the colours ("auto", "front",
     "back"; see pattern.read_kit_pattern); the logos of the kits are looked for on their photos at once (the long
-    part), on_kit(kit) is called in kit order, before waiting for those of each kit. Raises PhotoKitError when
-    there is no shirt photo."""
+    part). Raises PhotoKitError when there is no shirt photo."""
     res = measure_folder(os.path.join(team_dir, "ref"))
     kits, notes = {}, []
     drafted = {k: kd for k in ORDER if (kd := draft_kit(res.get(k, {})))}
@@ -205,8 +203,6 @@ def draft_team(
     with ThreadPoolExecutor(max(1, len(drafted))) as pool:  # each kit on its own photos
         placed = {k: pool.submit(place_logos, team_dir, k, res[k], tone[k]) for k in drafted}
         for k, kd in drafted.items():
-            if on_kit:
-                on_kit(k)
             found, kd["_draft"]["auto"], kit_notes = placed[k].result()
             kd.update(found)
             if res[k].get("back") and tone[k] != "auto":

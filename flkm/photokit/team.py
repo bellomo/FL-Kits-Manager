@@ -201,9 +201,8 @@ def make_team(
     ("front" or "back"; "auto" when not given, see pattern.read_kit_pattern; the drawn method only). The logos cut
     before are cut again unless keep_logos (kept: logos joined by hand). method: "mapping" or "drawn" (see above);
     kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given);
-    progress(done, total, text): told each step (the draft, the logos of each kit on its photos, the maker's logo,
-    then for each kit with a shirt photo
-    its shirt and its shorts and socks, or its drawing), from any thread; only: the kits to make ("home", ...;
+    progress(done, total, text): told each step (the draft, the logos on the photos, the maker's logo, then for each
+    kit made its shirt and its shorts and socks, or its drawing), from any thread; only: the kits to make ("home", ...;
     every kit with a shirt photo when not given): the kits made before of the others stay, and so do the logos cut
     before from their photos (still drafted, for the logos one kit lends to another). Returns a
     MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
@@ -217,22 +216,25 @@ def make_team(
             raise PhotoKitError(f"the game has no crest for team {team_id}")
         crest = logos.picture(found)
     crest.save(folder / "crest.png")
-    drafted = [k for k, parts in _kit_photos(folder / "ref").items() if "shirt" in parts]  # all, for the logos
-    shirts = [k for k in drafted if not only or k in only]
-    total = 2 + len(drafted) + len(shirts) * (1 if method == "drawn" else 2)
+    found = _kit_photos(folder / "ref")
+    shirts = [k for k in SLOTS if "shirt" in found.get(k, {}) and (not only or k in only)]
+    total = 3 + len(shirts) * (1 if method == "drawn" else 2)
     step = _Steps(progress or (lambda done, total, text: None), total)
     step("draft from the photos")
     if not keep_logos:
         _clear_logos(folder, only)
-    path, missing, notes = draft_team(
-        str(folder), crest="crest.png", force=True, tones=tones, on_kit=lambda kit: step(f"{kit}: logos on the photos")
-    )
+    before = chosen_colours(folder) if only else {}
+    step(f"{', '.join(shirts)}: logos on the photos")  # the other kits too, in case one lends its logo
+    path, missing, notes = draft_team(str(folder), crest="crest.png", force=True, tones=tones)
     if method != "drawn":
         notes = []  # the draft's notes are about the kits it draws (logos cut, name and number left out)
     team = _read(path)
     step("maker's logo")
     name, new = _cached_maker(folder, team, makers_dir, maker)
     team = {"crest": team["crest"], **({"maker": name} if name else {}), "method": method, "kits": team["kits"]}
+    kept = {KIT_OF[slot]: c for slot, c in before.items() if KIT_OF[slot] not in only}
+    if kept:  # the colours chosen for the kits that stay
+        team["colours"] = kept
     write_team_json(path, team)
     if name:
         notes.append(f"maker: {name} ({'new in the cache' if new else 'from the cache'})")

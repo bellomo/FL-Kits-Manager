@@ -109,9 +109,7 @@ def test_draft_team_with_the_colours_of_the_front_or_the_back_photo(team):
     assert [0, 1012] not in [r["y"] for r in home["rects"] if r["x"] == [650, 1330]] and home["body"] == "#c81e28"
     assert home["_draft"]["tone"] == "front" and "home: the colours of the front photo" in notes
     assert "tone" not in read(out)["kits"]["gk"]["_draft"]  # no back photo: nothing to choose
-    said = []
-    out, _, notes = draft.draft_team(str(team), force=True, tones={"home": "back"}, on_kit=said.append)
-    assert said == list(read(out)["kits"])  # each kit drafted, before its logos are looked for
+    out, _, notes = draft.draft_team(str(team), force=True, tones={"home": "back"})
     home = read(out)["kits"]["home"]
     assert colour_distance(home["body"], "#82141a") < 12 and home["sleeve"] == home["body"]
     assert home["shorts"] == "#141414"  # measured on its own photo: not in the back's tone

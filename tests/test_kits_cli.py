@@ -120,13 +120,12 @@ def test_kits_progress_bar_is_shown_but_not_in_the_report(fake_game, photos, tmp
     argv = ["--game", str(fake_game), "--team", "186", "--photos", str(photos), "--out", str(out), "--method", "drawn"]
     assert kits_cli.main(argv, out=lines.append, steps=steps.append) == 0
     assert steps == [
-        "[....................] 0/6 draft from the photos",
-        "[###.................] 1/6 home: logos on the photos",
-        "[######..............] 2/6 away: logos on the photos",
-        "[##########..........] 3/6 maker's logo",
-        "[#############.......] 4/6 home: drawing",
-        "[################....] 5/6 away: drawing",
-        "[####################] 6/6 done",
+        "[....................] 0/5 draft from the photos",
+        "[####................] 1/5 home, away: logos on the photos",
+        "[########............] 2/5 maker's logo",
+        "[############........] 3/5 home: drawing",
+        "[################....] 4/5 away: drawing",
+        "[####################] 5/5 done",
     ]
     assert (out / "report.txt").read_text(encoding="utf-8").splitlines() == lines
 
