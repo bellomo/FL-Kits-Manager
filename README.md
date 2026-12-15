@@ -191,7 +191,7 @@ Photos come in every way:
 The tick next to each kit's name (Home, Away, ...) chooses the kits to make: untick one to keep the kit made
 before and make only the others (a kit can be ticked when it has a shirt photo).
 
-**Make kits** makes the kits by the method chosen (about a minute; a progress bar shows the kit and the step it is
+**Make kits** makes the kits by the method chosen (about 20-30 seconds, the kits at once; a progress bar shows the kit and the step it is
 at: the draft from the photos, the logos looked for on each kit's photos, the maker's logo, then the shirt and
 the shorts and socks of each kit, or its
 drawing) and shows each new kit next to the

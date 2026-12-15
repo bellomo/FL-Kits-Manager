@@ -82,3 +82,18 @@ def test_filled_garment_mask_keeps_a_white_sponsor_on_a_white_background():
     assert not photo.garment_mask(a)[180, 200]
     filled = photo.filled_garment_mask(a)
     assert filled[180, 200] and not filled[5, 5]
+
+
+def test_label_regions_numbers_them_by_their_first_pixel_row_by_row():
+    m = np.array(
+        [
+            [0, 0, 1, 0, 1],
+            [1, 0, 1, 0, 1],
+            [1, 1, 0, 0, 0],
+            [0, 0, 0, 1, 1],
+        ],
+        bool,
+    )
+    lab, n = photo.label_regions(m)
+    assert n == 4 and lab.dtype == np.int32
+    assert lab.tolist() == [[0, 0, 1, 0, 2], [3, 0, 1, 0, 2], [3, 3, 0, 0, 0], [0, 0, 0, 4, 4]]

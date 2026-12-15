@@ -30,6 +30,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`). The logos looked
   for on each kit's photos (about ten seconds a kit) are a step of their own: the bar no longer stays at 0.
+- Kits from photos are made in about half the time (home and away: 45 s -> 23 s), the same kits to the pixel: the
+  regions of a photo are found by SciPy instead of Python loops, the kits are made at once (each in a thread of
+  its own), the game's kit models are read once for the kits that share them, and with only some kits ticked the
+  logos cut before from the photos of the others are kept (cut again when their photo is newer).
 - Export kits (**File > Export kits (zip)…**): check teams, leagues or nations and save one zip with their kit
   folders (`SiderAddons/content/kits/...`) and a `map.txt` with their lines, to install them in another game.
 - Kit sources: **Kits from** on the team page lists every source of the team's kits (the game's own, and each

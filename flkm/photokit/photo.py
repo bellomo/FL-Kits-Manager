@@ -8,10 +8,9 @@ File names (both styles work):
 
 import os
 import re
-from collections import deque
-
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 KITS = {"h": "home", "a": "away", "t": "third", "g": "gk"}
 EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
@@ -71,23 +70,10 @@ def garment_mask(a: np.ndarray, tol: int = 40) -> np.ndarray:
 
 
 def label_regions(mask: np.ndarray) -> tuple[np.ndarray, int]:
-    """4-connected regions of a mask: (labels, count); label 0 is outside the mask."""
-    lab = np.zeros(mask.shape, np.int32)
-    n = 0
-    h, w = mask.shape
-    for y, x in zip(*np.nonzero(mask)):
-        if lab[y, x]:
-            continue
-        n += 1
-        lab[y, x] = n
-        q = deque([(y, x)])
-        while q:
-            cy, cx = q.popleft()
-            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
-                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not lab[ny, nx]:
-                    lab[ny, nx] = n
-                    q.append((ny, nx))
-    return lab, n
+    """4-connected regions of a mask: (labels, count); label 0 is outside the mask; the regions are numbered in
+    the order of their first pixel, row by row."""
+    lab, n = ndimage.label(mask)  # 4-connected by default
+    return lab.astype(np.int32), int(n)
 
 
 def filled_garment_mask(a: np.ndarray) -> np.ndarray:

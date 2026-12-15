@@ -14,8 +14,11 @@ stage_textures then stages them like Replace… does: they wait for Deploy.
 """
 
 import json
+import re
 import shutil
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -201,7 +204,8 @@ def make_team(
     progress(done, total, text): told each step (the draft, the logos of each kit on its photos, the maker's logo,
     then for each kit with a shirt photo
     its shirt and its shorts and socks, or its drawing), from any thread; only: the kits to make ("home", ...;
-    every kit with a shirt photo when not given): the kits made before of the others stay. Returns a
+    every kit with a shirt photo when not given): the kits made before of the others stay, and so do the logos cut
+    before from their photos (still drafted, for the logos one kit lends to another). Returns a
     MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
     or for the mapping without the game's kit models."""
     if method not in METHODS:
@@ -219,7 +223,7 @@ def make_team(
     step = _Steps(progress or (lambda done, total, text: None), total)
     step("draft from the photos")
     if not keep_logos:
-        shutil.rmtree(folder / "logos", ignore_errors=True)
+        _clear_logos(folder, only)
     path, missing, notes = draft_team(
         str(folder), crest="crest.png", force=True, tones=tones, on_kit=lambda kit: step(f"{kit}: logos on the photos")
     )
@@ -248,6 +252,25 @@ def make_team(
     return MadeTeam(folder, textures, name, new, missing, notes, method, {s: chosen[s] for s in textures})
 
 
+def _clear_logos(folder: Path, only: set | None) -> None:
+    """removes the logos cut from the photos of ref (the draft cuts them again): all of them without only, else
+    those of the kits in only, of photos newer than their cut and of photos no longer there"""
+    cut = folder / "logos"
+    if not only:
+        shutil.rmtree(cut, ignore_errors=True)
+        return
+    keep = set()
+    for p in photos_in_folder(folder / "ref") if (folder / "ref").is_dir() else []:
+        candidates = cut / f"_candidates_{p.stem}.json"
+        kit = kit_part(p.name)[0]
+        if kit not in only and candidates.is_file() and candidates.stat().st_mtime >= p.stat().st_mtime:
+            keep.add(p.stem)
+    for f in cut.iterdir() if cut.is_dir() else []:
+        stem = f.stem.removeprefix("_candidates_") if f.suffix == ".json" else re.sub(r"_[cj]\d+$", "", f.stem)
+        if stem not in keep:
+            f.unlink()
+
+
 def _kit_photos(ref: Path) -> dict[str, dict[str, Path]]:
     """kit -> part -> the first photo of ref (copy_photos names them)"""
     out: dict[str, dict[str, Path]] = {}
@@ -262,38 +285,61 @@ def _mapped_team(
     game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list, step, only=None
 ) -> dict[str, str]:
     """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo (in only, when
-    given), in kit order;
-    step(text) before the shirt and before the shorts and socks of each kit"""
+    given), in kit order; the kits are made at once (each in a thread of its own), the game's models of the kits
+    are read once; step(text) is called from here, in kit order: before the shirt of each kit, then before its
+    shorts and socks once its shirt is done"""
     sess = cutout.session()
     if sess is None:
         notes.append("no U2-Net model: the garments were cut out of the photos with GrabCut (check their edges)")
     maker = Image.open(maker_png) if maker_png and maker_png.is_file() else None
-    done = {}
     found = _kit_photos(folder / "ref")
-    for kit in SLOTS:
-        parts = found.get(kit, {})
-        if "shirt" not in parts or (only and kit not in only):
-            continue
+    todo = [kit for kit in SLOTS if "shirt" in found.get(kit, {}) and (not only or kit in only)]
+    loaded = {}
+    for kit in todo:
         kit_models = chosen[SLOTS[kit]]
-        meshes, low = mapping.load(game, kit_models), lower.load(game, kit_models)
-        if meshes is None or low is None:
+        if kit_models not in loaded:
+            loaded[kit_models] = mapping.load(game, kit_models), lower.load(game, kit_models)
+        if None in loaded[kit_models]:
             raise PhotoKitError("the game's kit models were not found: make the kits with the drawn method")
-        views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
-        photos = {view: Image.open(parts[part]).convert("RGB") if part in parts else None for view, part in views}
-        step(f"{kit}: cut-out and mapping of the shirt")
-        shirt = mapping.shirt(meshes, photos, None, sess)
-        step(f"{kit}: shorts and socks")
-        made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)
-        done[kit] = str(folder / f"{kit}.png")
-        Image.fromarray(made.texture).save(done[kit])
-        if shirt.main is None:
-            notes.append(f"{kit}: no shirt front found on the photo: the kit's colours could not be read")
-        unseen = [MAPPED[p] for p in MAPPED if p not in parts]
-        if unseen:
-            notes.append(f"{kit}: no photo of " + ", ".join(unseen))
-        if kit_models != models.KitModels():
-            notes.append(f"{kit}: made on the kit's own models ({kit_models.describe()})")
+    shirt_done = {kit: threading.Event() for kit in todo}
+
+    def make(kit: str) -> list[str]:
+        try:
+            meshes, low = loaded[chosen[SLOTS[kit]]]
+            return _mapped_kit(kit, found[kit], meshes, low, folder, crest, maker, sess, shirt_done[kit])
+        finally:
+            shirt_done[kit].set()  # also when it fails: the step waiting for it goes on
+
+    done = {}
+    with ThreadPoolExecutor(max(1, len(todo))) as pool:
+        made = {kit: pool.submit(make, kit) for kit in todo}
+        for kit in todo:
+            step(f"{kit}: cut-out and mapping of the shirt")
+            shirt_done[kit].wait()
+            step(f"{kit}: shorts and socks")
+            notes += made[kit].result()
+            done[kit] = str(folder / f"{kit}.png")
+            kit_models = chosen[SLOTS[kit]]
+            if kit_models != models.KitModels():
+                notes.append(f"{kit}: made on the kit's own models ({kit_models.describe()})")
     return done
+
+
+def _mapped_kit(kit, parts, meshes, low, folder, crest, maker, sess, shirt_done) -> list[str]:
+    """one kit of _mapped_team: <kit>.png in folder, shirt_done set once its shirt is mapped; returns its notes"""
+    views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
+    photos = {view: Image.open(parts[part]).convert("RGB") if part in parts else None for view, part in views}
+    shirt = mapping.shirt(meshes, photos, None, sess)
+    shirt_done.set()
+    made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)
+    Image.fromarray(made.texture).save(folder / f"{kit}.png")
+    notes = []
+    if shirt.main is None:
+        notes.append(f"{kit}: no shirt front found on the photo: the kit's colours could not be read")
+    unseen = [MAPPED[p] for p in MAPPED if p not in parts]
+    if unseen:
+        notes.append(f"{kit}: no photo of " + ", ".join(unseen))
+    return notes
 
 
 def made_before(folder) -> MadeTeam | None:

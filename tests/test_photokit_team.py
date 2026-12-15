@@ -2,6 +2,7 @@
 makers' cache, one texture per kit, staged like Replace…"""
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -633,3 +634,68 @@ def test_make_team_drawn_only_the_kits_chosen(fake_game, tmp_path, monkeypatch):
         (tmp_path / f"{kit}.png").write_bytes(b"old")
     team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="drawn", only={"away"})
     assert asked == [{"away"}] and (tmp_path / "home.png").exists() and not (tmp_path / "away.png").exists()
+
+
+def test_make_team_only_cuts_again_the_logos_of_the_kits_it_makes(fake_game, tmp_path):
+    src, work, makers = photos(tmp_path), tmp_path / "work", tmp_path / "makers"
+    team.copy_photos({"home": {"shirt": [src / "home front.png"]}, "away": {"shirt": [src / "away.png"]}}, work)
+    team.make_team(fake_game, 186, work, makers, method="drawn")
+    cut = work / "logos"
+    home, away = cut / "_candidates_home_1.json", cut / "_candidates_away_1.json"
+    (cut / "gk_1_c01.png").write_bytes(b"of a photo no longer there")
+    (cut / "_candidates_gk_1.json").write_text("[]", encoding="utf-8")
+    home.write_text("[]", encoding="utf-8")  # changed: cut again
+    away.write_text(away.read_text(encoding="utf-8").replace("]", " ]"), encoding="utf-8")  # kept as it is
+    kept = away.read_text(encoding="utf-8")
+    made = team.make_team(fake_game, 186, work, makers, method="drawn", only={"home"})
+    assert set(made.textures) == {"p1"} and away.read_text(encoding="utf-8") == kept
+    assert home.read_text(encoding="utf-8") != "[]" and not list(cut.glob("*gk_1*"))
+    assert json.loads((work / "team.json").read_text(encoding="utf-8"))["kits"]["away"]  # still drafted
+
+
+def test_make_team_only_cuts_again_the_logos_of_a_photo_newer_than_its_cut(fake_game, tmp_path):
+    src, work, makers = photos(tmp_path), tmp_path / "work", tmp_path / "makers"
+    team.copy_photos({"home": {"shirt": [src / "home front.png"]}, "away": {"shirt": [src / "away.png"]}}, work)
+    team.make_team(fake_game, 186, work, makers, method="drawn")
+    away = work / "logos" / "_candidates_away_1.json"
+    away.write_text("[ ]", encoding="utf-8")  # an old cut
+    photo = work / "ref" / "away_1.png"
+    os.utime(photo, (away.stat().st_mtime + 10, away.stat().st_mtime + 10))  # a new away photo
+    team.make_team(fake_game, 186, work, makers, method="drawn", only={"home"})
+    assert away.read_text(encoding="utf-8") != "[ ]"
+
+
+def test_make_team_only_without_logos_or_photos_cut_before(fake_game, tmp_path):
+    src, work, makers = photos(tmp_path), tmp_path / "work", tmp_path / "makers"
+    team.copy_photos({"home": {"shirt": [src / "home front.png"]}, "away": {"shirt": [src / "away.png"]}}, work)
+    made = team.make_team(fake_game, 186, work, makers, method="drawn", only={"away"})  # no logos folder yet
+    assert set(made.textures) == {"p2"} and (work / "logos" / "_candidates_home_1.json").is_file()
+    team._clear_logos(tmp_path / "empty", {"home"})  # no ref, no logos: nothing to do
+
+
+def test_make_team_by_mapping_makes_the_kits_at_once_and_reads_their_models_once(fake_game, mapped, tmp_path):
+    work, asked = mapped
+    for kit in ("gk", "third"):
+        (work / "ref" / f"{kit}_1.png").write_bytes((work / "ref" / "home_1.png").read_bytes())
+    own, said = models.KitModels(collar=40), []
+    made = team.make_team(
+        fake_game, 186, work, tmp_path / "makers", kit_models={"p3": own}, progress=lambda *s: said.append(s[2])
+    )
+    assert set(made.textures) == {"p1", "p3", "g1"} and asked == [models.KitModels(), own]  # home and gk: read once
+    assert said[3:-1] == [f"{kit}: {step}" for kit in ("home", "third", "gk") for step in team_steps()]
+    assert [n.split(":")[0] for n in made.notes[2:]] == ["home", "third", "third", "gk"]  # in kit order
+
+
+def team_steps():
+    return ("cut-out and mapping of the shirt", "shorts and socks")
+
+
+def test_make_team_by_mapping_tells_a_kit_that_fails(fake_game, mapped, tmp_path, monkeypatch):
+    work, _ = mapped
+
+    def broken(*a):
+        raise PhotoKitError("no shirt")
+
+    monkeypatch.setattr(team.mapping, "shirt", broken)
+    with pytest.raises(PhotoKitError, match="no shirt"):
+        team.make_team(fake_game, 186, work, tmp_path / "makers")
