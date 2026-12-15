@@ -750,3 +750,79 @@ def test_choose_the_kits_to_make(qtbot, tmp_path):
     assert asked[-1] == {"only": {"home"}}
     d.make_boxes["home"].setChecked(False)
     assert not d.make_button.isEnabled() and d.status.text() == "Tick at least one kit to make."
+
+
+def waiting_dialog(qtbot, tmp_path, made):
+    """a dialog opened with kits made before, whose background jobs wait in the list returned"""
+    jobs, r = [], Recolour(tmp_path)
+    d = PhotoKitDialog(
+        "Crotone",
+        tmp_path / "work",
+        lambda *a: None,
+        {},
+        run=lambda *job: jobs.append(job),
+        made=made,
+        palette=r.palette,
+        recolour=r.recolour,
+        tone_pairs=r.tone_pairs,
+    )
+    qtbot.addWidget(d)
+    return d, jobs
+
+
+def grid_texts(d):
+    return [getattr(d.result_grid.itemAt(i).widget(), "text", str)() for i in range(d.result_grid.count())]
+
+
+def test_the_colours_of_the_kits_made_last_time_are_read_in_the_background(qtbot, tmp_path):
+    before = made_team(tmp_path)
+    d, jobs = waiting_dialog(qtbot, tmp_path, before)
+    assert d.made is before and d.stack.currentIndex() == 0 and d.result_grid.count() == 0
+    assert len(jobs) == 1  # started with the window, before View kits
+    d.make_button.setEnabled(False)  # kits being made: looking at the old ones leaves the button as it is
+    d.view_kits_button.click()
+    assert d.stack.currentIndex() == 1 and not d.make_button.isEnabled()
+    assert grid_texts(d).count("Reading the colours…") == 2 and d.colour_boxes == {}  # the kits are there already
+    sync(*jobs[0])
+    assert set(d.colour_boxes) == {"p1"} and "Reading the colours…" not in grid_texts(d)
+    d.view_photos_button.click()
+    d.view_kits_button.click()
+    assert len(jobs) == 1 and d.stack.currentIndex() == 1
+
+
+def test_colours_read_before_view_kits_are_there_at_once(qtbot, tmp_path):
+    d, jobs = waiting_dialog(qtbot, tmp_path, made_team(tmp_path))
+    sync(*jobs[0])
+    assert d.result_grid.count() == 0 and d.stack.currentIndex() == 0  # nothing drawn until asked
+    d.view_kits_button.click()
+    assert set(d.colour_boxes) == {"p1"}
+
+
+def test_colours_of_kits_made_again_since_are_left_out(qtbot, tmp_path):
+    d, jobs = waiting_dialog(qtbot, tmp_path, made_team(tmp_path))
+    d.show_result(made_team(tmp_path))
+    sync(*jobs[0])  # of the kits made before
+    assert d.colour_boxes == {} and "Reading the colours…" in grid_texts(d)
+    sync(*jobs[1])
+    assert set(d.colour_boxes) == {"p1"}
+
+
+def test_colours_that_cannot_be_read_leave_the_kits_as_made(qtbot, tmp_path):
+    d, jobs = waiting_dialog(qtbot, tmp_path, made_team(tmp_path))
+    jobs[0][2]("out of memory")
+    assert d.result_grid.count() == 0
+    d.view_kits_button.click()
+    assert d.colour_boxes == {} and "<b>Colours</b>" not in grid_texts(d)
+    d.show_result(made_team(tmp_path))
+    jobs[1][2]("out of memory")
+    assert "Reading the colours…" not in grid_texts(d) and "<b>New</b>" in grid_texts(d)
+
+
+def test_a_kit_made_that_cannot_be_read_is_told(qtbot, tmp_path):
+    before = made_team(tmp_path)
+    for png in before.textures.values():
+        Path(png).unlink()
+    d = make(qtbot, tmp_path, made=before)
+    d.view_kits_button.click()
+    texts = [d.result_grid.itemAt(i).widget().text() for i in range(d.result_grid.count())]
+    assert texts.count("Cannot read the new kit") == len(before.textures)

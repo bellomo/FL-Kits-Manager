@@ -22,12 +22,24 @@ def to_lab(rgb) -> np.ndarray:
     return lab
 
 
+def _cells(q: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """np.unique(q, axis=0) with the inverse and the counts, for (n, 3) integers in a small range (Lab cells):
+    counted, not sorted (a texture has millions of texels)"""
+    low = q.min(0)
+    shape = tuple(q.max(0) - low + 1)
+    code = np.ravel_multi_index(tuple((q - low).T), shape)
+    counts = np.bincount(code, minlength=int(np.prod(shape)))
+    used = np.flatnonzero(counts)
+    place = np.zeros(len(counts), int)
+    place[used] = np.arange(len(used))
+    return np.stack(np.unravel_index(used, shape), 1) + low, place[code], counts[used]
+
+
 def dominant_colour(rgb, step=8.0) -> np.ndarray:
     """the most common colour: Lab in `step` cells, the fullest cell with its neighbours; their median RGB"""
     rgb = np.asarray(rgb, float)
     q = np.floor(to_lab(rgb) / step).astype(int)
-    keys, inv, cnt = np.unique(q, axis=0, return_inverse=True, return_counts=True)
-    inv = inv.ravel()
+    keys, inv, cnt = _cells(q)
     if len(keys) <= 4000:
         near = np.abs(keys[:, None, :] - keys[None, :, :]).max(2) <= 1
     else:

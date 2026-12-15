@@ -277,6 +277,8 @@ class PhotoKitDialog(QDialog):
         self.chosen: dict = {}
         self.selected: tuple[str, str] | None = None
         self.made = None
+        self._drawn = False  # the kits made are on the result page
+        self._reading = False  # their colours are being read in the background
         self.view = view
         self.palette, self.recolour, self.tone_pairs = palette, recolour, tone_pairs
         self.pairs: dict[str, list[tuple[str, str]]] = {}
@@ -297,9 +299,8 @@ class PhotoKitDialog(QDialog):
             box.setCurrentIndex(box.findData(tone))
         self.method_box.setCurrentIndex(max(self.method_box.findData(method), 0))
         self.method_changed()
-        if made is not None:
-            self.show_result(made)
-            self.stack.setCurrentIndex(0)  # the photos first; View kits shows them
+        if made is not None:  # the photos first, at once: the kits are drawn when View kits asks for them
+            self._take(made)
 
     # --- the photos ---------------------------------------------------------------------------------------------
 
@@ -376,7 +377,7 @@ class PhotoKitDialog(QDialog):
             "See the kits made last, without making them again (Make kits again after changing the photos)"
         )
         self.view_kits_button.setEnabled(False)
-        self.view_kits_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))
+        self.view_kits_button.clicked.connect(self.view_kits)
         self.make_button = QPushButton("Make kits")
         self.make_button.setToolTip("Make the kits from the photos (about a minute) and compare them with the ones now")
         self.make_button.setDefault(True)
@@ -510,7 +511,7 @@ class PhotoKitDialog(QDialog):
             return
         shutil.rmtree(self.folder, ignore_errors=True)
         self.set_chosen({})
-        self.made = None
+        self.made, self._drawn = None, False
         self.view_kits_button.setEnabled(False)
         self.set_status("The photos kept for this team were deleted.")
 
@@ -645,8 +646,11 @@ class PhotoKitDialog(QDialog):
 
     def _new(self, slot: str, png: Path) -> QLabel:
         """a kit made, worn on its own models (the ones it was made on)"""
-        with Image.open(png) as im:
-            rgb = im.convert("RGB")
+        try:
+            with Image.open(png) as im:
+                rgb = im.convert("RGB")
+        except OSError:  # made again now, or a damaged file
+            return self._text("Cannot read the new kit")
         kit_models = getattr(self.made, "models", {}).get(slot)
         return self._picture(render.picture(rgb, self.view, KIT_HEIGHT, kit_models, slot.startswith("g")))
 
@@ -673,7 +677,7 @@ class PhotoKitDialog(QDialog):
             old.hide()  # at once: deleteLater waits for the event loop
             old.deleteLater()
         self.colour_boxes = {}
-        heads = ("", "Current", "New") + (("Colours",) if self.palettes else ())
+        heads = ("", "Current", "New") + (("Colours",) if self.palettes or self._reading else ())
         for col, text in enumerate(heads, 0):
             self.result_grid.addWidget(QLabel(f"<b>{text}</b>", alignment=Qt.AlignCenter), 0, col)
         for row, (slot, png) in enumerate(self.made.textures.items(), 1):
@@ -682,6 +686,8 @@ class PhotoKitDialog(QDialog):
             self.result_grid.addWidget(self._new(slot, png), row, 2)
             if slot in self.palettes:
                 self.result_grid.addWidget(self._colour_choice(slot), row, 3, Qt.AlignTop)
+            elif self._reading:
+                self.result_grid.addWidget(self._text("Reading the colours…"), row, 3, Qt.AlignTop)
 
     def _colour_choice(self, slot: str) -> QWidget:
         """a box per part (shorts, socks): as made, or one of the kit's colours"""
@@ -738,22 +744,62 @@ class PhotoKitDialog(QDialog):
             self.colours[slot]["tones"] = [list(t) for t in tones]
         self.draw_kits()
 
+    def view_kits(self) -> None:
+        """the kits made; the ones made last time are drawn the first time they are asked for"""
+        if not self._drawn:
+            self._draw_result()
+        self.stack.setCurrentIndex(1)
+
     def show_result(self, made) -> None:
+        self._take(made)
+        self._draw_result()
+        self.make_button.setEnabled(True)
+        self.set_status("")
+        self.stack.setCurrentIndex(1)
+
+    def _take(self, made) -> None:
+        """the kits made, to be drawn; their colours (a few seconds) are read in the background at once"""
         self.made = made
+        self._drawn = False
+        self.view_kits_button.setEnabled(True)
         self.palettes, self.pairs = {}, {}
-        for slot in made.textures if self.palette and self.recolour else ():
+        self._reading = bool(self.palette and self.recolour)
+        if self._reading:
+            textures = list(made.textures)
+            self.run(lambda: (made, *self._read_colours(textures)), self._colours_read, self._colours_failed)
+
+    def _read_colours(self, slots: list[str]) -> tuple[dict, dict]:
+        """(the palettes, the pairs of tones) of the kits made, by slot; from any thread"""
+        palettes, pairs = {}, {}
+        for slot in slots:
             try:
-                self.palettes[slot] = self.palette(slot)
-                self.pairs[slot] = self.tone_pairs(slot) if self.tone_pairs else []
+                palettes[slot] = self.palette(slot)
+                pairs[slot] = self.tone_pairs(slot) if self.tone_pairs else []
             except (PhotoKitError, ValueError, OSError):  # no models in the game, a damaged texture: as made only
                 pass
-        self.make_button.setEnabled(True)
-        self.view_kits_button.setEnabled(True)
+        return palettes, pairs
+
+    def _colours_read(self, read: tuple) -> None:
+        made, palettes, pairs = read
+        if made is not self.made:  # of kits made again or deleted since
+            return
+        self.palettes, self.pairs, self._reading = palettes, pairs, False
+        if self._drawn:
+            self.draw_kits()
+
+    def _colours_failed(self, _message: str) -> None:
+        """the kits as made only, like those whose colours cannot be read"""
+        self._reading = False
+        if self._drawn:
+            self.draw_kits()
+
+    def _draw_result(self) -> None:
+        """the result page of the kits made: the pictures, the colours to choose from, the notes"""
+        made = self.made
         self.draw_kits()
         made_names = ", ".join(slot_name(s) for s in made.textures)
         self.result_title.setText(f"Kits made: {made_names}. Add them to the changes to install them with Deploy.")
         missing = ", ".join(KIT_NAMES[k] for k in made.missing)
         notes = list(made.notes) + ([f"No shirt photo: {missing}."] if missing else [])
         self.notes.setText("\n".join(notes))
-        self.set_status("")
-        self.stack.setCurrentIndex(1)
+        self._drawn = True

@@ -30,6 +30,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`). The logos looked
   for on each kit's photos (about ten seconds a kit) are a step of their own: the bar no longer stays at 0.
+- Edit a version and Kits from photos open at once (about ten seconds before, with three kits made): the kits made
+  last time are drawn when View kits asks for them, their colours are read in the background (also after Make
+  kits) and about four times faster.
 - Kits from photos are made in about half the time (home and away: 45 s -> 23 s), the same kits to the pixel: the
   regions of a photo are found by SciPy instead of Python loops, the kits are made at once (each in a thread of
   its own), the game's kit models are read once for the kits that share them, and with only some kits ticked the

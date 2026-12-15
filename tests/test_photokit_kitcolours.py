@@ -216,3 +216,13 @@ def test_side_colours_only_the_ones_that_cover_enough_of_the_side():
     got = kitcolours.side_colours(img, ALL)
     assert len(got) == 2 and close(got[0], NAVY) and close(got[1], YELLOW)
     assert kitcolours.side_colours(img, np.zeros((N, N), bool)) == []
+
+
+def test_cells_are_those_of_numpy_unique():
+    rng = np.random.default_rng(7)
+    for low, high, n in (((0, -16, -16), (13, 16, 16), 5000), ((3, -2, 5), (4, 1, 6), 40), ((0, 0, 0), (1, 1, 1), 1)):
+        q = rng.integers(low, high, (n, 3))
+        keys, inverse, counts = np.unique(q, axis=0, return_inverse=True, return_counts=True)
+        got = kitcolours._cells(q)
+        assert np.array_equal(got[0], keys) and np.array_equal(got[2], counts)
+        assert np.array_equal(got[1], inverse.ravel())
