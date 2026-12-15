@@ -28,7 +28,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Fixed: kits in DXT3 textures (FTEX format 3, as in the English National League packs) could not be read; DDS
   files in DXT3/BC2 can be used too.
 - Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
-  and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`).
+  and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`). The logos looked
+  for on each kit's photos (about ten seconds a kit) are a step of their own: the bar no longer stays at 0.
 - Export kits (**File > Export kits (zip)…**): check teams, leagues or nations and save one zip with their kit
   folders (`SiderAddons/content/kits/...`) and a `map.txt` with their lines, to install them in another game.
 - Kit sources: **Kits from** on the team page lists every source of the team's kits (the game's own, and each

@@ -113,11 +113,13 @@ def test_make_team_drawn_says_its_steps(fake_game, tmp_path):
     said = []
     team.make_team(fake_game, 186, work, tmp_path / "makers", method="drawn", progress=lambda *s: said.append(s))
     assert said == [
-        (0, 4, "draft from the photos"),
-        (1, 4, "maker's logo"),
-        (2, 4, "home: drawing"),
-        (3, 4, "away: drawing"),
-        (4, 4, "done"),
+        (0, 6, "draft from the photos"),
+        (1, 6, "home: logos on the photos"),
+        (2, 6, "away: logos on the photos"),
+        (3, 6, "maker's logo"),
+        (4, 6, "home: drawing"),
+        (5, 6, "away: drawing"),
+        (6, 6, "done"),
     ]
 
 
@@ -143,7 +145,7 @@ def test_make_team_without_a_crest_in_the_game(fake_game, tmp_path):
 def fake_steps(monkeypatch, kits_json):
     """draft and build replaced by fakes: the draft writes kits_json, the build writes nothing"""
 
-    def draft(folder, crest=None, force=False, tones=None):
+    def draft(folder, crest=None, force=False, tones=None, on_kit=None):
         drafted.append(tones)
         path = f"{folder}/team.json"
         with open(path, "w", encoding="utf-8") as f:
@@ -354,7 +356,9 @@ def mapped(monkeypatch, tmp_path):
 
     monkeypatch.setattr(team.cutout, "prepare", prepare)
 
-    def draft(folder, crest=None, force=False, tones=None):
+    def draft(folder, crest=None, force=False, tones=None, on_kit=None):
+        if on_kit:
+            on_kit("home")
         maker_logo(Path(folder) / "logos" / "home_1_c01.png", "bar")
         path = f"{folder}/team.json"
         kits = {"home": {"body": "#c81e28", "maker_logo": {"file": "logos/home_1_c01.png"}}}
@@ -421,11 +425,12 @@ def test_make_team_by_mapping_says_its_steps(fake_game, mapped, tmp_path):
     said = []
     team.make_team(fake_game, 186, work, tmp_path / "makers", progress=lambda *s: said.append(s))
     assert said == [
-        (0, 4, "draft from the photos"),
-        (1, 4, "maker's logo"),
-        (2, 4, "home: cut-out and mapping of the shirt"),
-        (3, 4, "home: shorts and socks"),
-        (4, 4, "done"),
+        (0, 5, "draft from the photos"),
+        (1, 5, "home: logos on the photos"),
+        (2, 5, "maker's logo"),
+        (3, 5, "home: cut-out and mapping of the shirt"),
+        (4, 5, "home: shorts and socks"),
+        (5, 5, "done"),
     ]
 
 
@@ -616,7 +621,7 @@ def test_make_team_by_mapping_only_the_kits_chosen_keeps_the_others(fake_game, m
     home = (work / "home.png").read_bytes()
     said = []
     made = team.make_team(fake_game, 186, work, tmp_path / "makers", progress=lambda *s: said.append(s), only={"away"})
-    assert made.textures == {} and said[-1] == (2, 2, "done")  # no away photo: nothing to make
+    assert made.textures == {} and said[-1] == (3, 3, "done")  # no away photo: nothing to make
     assert (work / "home.png").read_bytes() == home  # the home kit made before stays
 
 

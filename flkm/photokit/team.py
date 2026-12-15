@@ -198,7 +198,8 @@ def make_team(
     ("front" or "back"; "auto" when not given, see pattern.read_kit_pattern; the drawn method only). The logos cut
     before are cut again unless keep_logos (kept: logos joined by hand). method: "mapping" or "drawn" (see above);
     kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given);
-    progress(done, total, text): told each step (the draft, the maker's logo, then for each kit with a shirt photo
+    progress(done, total, text): told each step (the draft, the logos of each kit on its photos, the maker's logo,
+    then for each kit with a shirt photo
     its shirt and its shorts and socks, or its drawing), from any thread; only: the kits to make ("home", ...;
     every kit with a shirt photo when not given): the kits made before of the others stay. Returns a
     MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
@@ -212,12 +213,16 @@ def make_team(
             raise PhotoKitError(f"the game has no crest for team {team_id}")
         crest = logos.picture(found)
     crest.save(folder / "crest.png")
-    shirts = [k for k, parts in _kit_photos(folder / "ref").items() if "shirt" in parts and (not only or k in only)]
-    step = _Steps(progress or (lambda done, total, text: None), 2 + len(shirts) * (1 if method == "drawn" else 2))
+    drafted = [k for k, parts in _kit_photos(folder / "ref").items() if "shirt" in parts]  # all, for the logos
+    shirts = [k for k in drafted if not only or k in only]
+    total = 2 + len(drafted) + len(shirts) * (1 if method == "drawn" else 2)
+    step = _Steps(progress or (lambda done, total, text: None), total)
     step("draft from the photos")
     if not keep_logos:
         shutil.rmtree(folder / "logos", ignore_errors=True)
-    path, missing, notes = draft_team(str(folder), crest="crest.png", force=True, tones=tones)
+    path, missing, notes = draft_team(
+        str(folder), crest="crest.png", force=True, tones=tones, on_kit=lambda kit: step(f"{kit}: logos on the photos")
+    )
     if method != "drawn":
         notes = []  # the draft's notes are about the kits it draws (logos cut, name and number left out)
     team = _read(path)
