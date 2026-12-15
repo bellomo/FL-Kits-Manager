@@ -1,5 +1,5 @@
 """The texels no photo saw, filled: the mirrored side, stripes continued with their period, plain fabric with its zone
-colour (not the backdrop fringe), prints not copied; and the stripe edges of the torso made straight."""
+colour (not the backdrop fringe), prints not copied; and the sides and hem the front photo does not show."""
 
 import numpy as np
 
@@ -240,64 +240,55 @@ def test_inpaint_fills_only_what_was_not_seen():
     assert np.isfinite(out).all()
 
 
-# ---- straight stripe edges
+# ---- the sides and the hem when there is no back photo
 
 
-def wobbly(amp=4.0, period=40, width=14):
-    """vertical stripes whose edges wobble sideways (folds near the sides)"""
-    tex = np.zeros((N, N, 3))
-    tex[:] = YELLOW
-    v, u = np.mgrid[0:N, 0:N].astype(float)
-    shift = amp * np.sin(v / 9.0)
-    tex[((u + shift) % period) < width] = NAVY
-    return tex
+def worn(pattern, x0=60, x1=196, hem=220):
+    """(texture, seen): a torso front seen between x0 and x1 with a ragged outline, down to the hem"""
+    v, u = np.mgrid[0:N, 0:N]
+    rag = 6 * (np.sin(v / 5.0) > 0)
+    seen = (u >= x0 + rag) & (u < x1 - rag) & (v < hem)
+    return np.where(seen[..., None], pattern, 0.0), seen
 
 
-def edge_spread(tex, mask):
-    """how much the stripe edges move sideways from row to row (texels)"""
-    g = np.abs(np.diff(tex.mean(-1), axis=1)) > 60
-    xs = [np.flatnonzero(g[y] & mask[y, :-1])[:4] for y in range(40, N - 40)]
-    xs = np.array([x for x in xs if len(x) == 4], float)
-    return float(xs.std(0).mean())
+KIT = [np.array(c, float) for c in (NAVY, YELLOW)]
 
 
-def test_straighten_makes_wobbly_edges_straight():
-    tex = wobbly()
-    mask = band(20, 236)
-    out = fill.straighten(tex, mask)
-    assert edge_spread(out, mask) < 0.5 * edge_spread(tex, mask)
-    assert np.allclose(out[:, :20], tex[:, :20])  # outside the mask: untouched
+def test_the_sides_of_a_striped_shirt_take_one_colour():
+    """the same colour on both sides, whatever each row has at its edge (a logo there is not copied)"""
+    pattern = stripes(68, 34)
+    pattern[:, 170:] = NAVY
+    pattern[100:130, 150:196] = YELLOW  # a sponsor that reaches the edge
+    tex, seen = worn(pattern)
+    out, got = fill.plain_sides(tex, seen, band(), 40, KIT)
+    sides = np.r_[np.arange(20, 58), np.arange(200, 236)]
+    assert (out[40:][:, sides] == NAVY).all() and got[40:][:, sides].all()
+    assert not out[:40, 20:58].any() and not got[:40, 20:58].any()  # above the armpit: left to smart_fill
+    assert (out[60:200, 80:140] == tex[60:200, 80:140]).all()  # what was seen stays
 
 
-def test_straighten_without_edges_changes_nothing():
+def test_hoops_go_on_around_the_sides():
+    pattern = stripes(40, 20).transpose(1, 0, 2)
+    tex, seen = worn(pattern)
+    out, _ = fill.plain_sides(tex, seen, band(), 0, KIT)
+    assert (np.abs(out - pattern).max(-1)[0:200, 20:236] > 30).mean() < 0.05
+
+
+def test_the_strip_under_the_hem_goes_on_down():
+    pattern = stripes(40, 20)
+    tex, seen = worn(pattern)
+    out, got = fill.plain_sides(tex, seen, band(), 0, KIT)
+    assert (out[222:, 80:180] == pattern[222:, 80:180]).all() and got[222:, 80:180].all()
+
+
+def test_no_sides_without_a_seen_front():
     tex = plain()
-    assert np.allclose(fill.straighten(tex, band()), tex)
-    assert fill.straighten_field(tex, np.zeros((N, N), bool)) is None
+    nothing = np.zeros((N, N), bool)
+    out, got = fill.plain_sides(tex, nothing, band(), 0, KIT)
+    assert (out == tex).all() and not got.any()
 
 
-def test_edges_close_together_are_tracked_once():
-    """thin stripes (edges 3 texels apart) next to wide ones: no crossing shifts"""
-    tex = wobbly(amp=2.0, period=7, width=3)
-    out = fill.straighten(tex, band())
-    assert np.isfinite(out).all()
-
-
-def test_an_edge_that_ends_is_followed_until_it_is_lost():
-    tex = wobbly()
-    tex[:, :, :] = np.where(np.arange(N)[:, None, None] < 150, tex, YELLOW)  # the stripes stop at row 150
-    out = fill.straighten(tex, band())
-    assert np.isfinite(out).all()
-
-
-def test_short_edges_are_not_straightened():
-    tex = wobbly()
-    rows = np.arange(N)[:, None, None]
-    tex = np.where((rows > 100) & (rows < 130), tex, YELLOW)  # stripes only 30 rows high
-    assert np.allclose(fill.straighten(tex, band()), tex)
-
-
-def test_track_at_the_image_border():
-    g = np.zeros((20, 6), np.float32)
-    g[:, 3] = 100
-    ys, us = fill._track(g, np.ones((20, 6), bool), 10, 3, 60, win=0, gap=2)
-    assert list(ys) == [10]  # no room either side: the edge is not followed
+def test_a_front_seen_whole_stays():
+    tex = stripes()
+    out, got = fill.plain_sides(tex, np.ones((N, N), bool), band(0, N), 0, KIT)
+    assert (out == tex).all() and got.all()

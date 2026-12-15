@@ -330,7 +330,7 @@ def _mapped_team(
 def _mapped_kit(kit, parts, meshes, low, folder, crest, maker, sess, shirt_done) -> list[str]:
     """one kit of _mapped_team: <kit>.png in folder, shirt_done set once its shirt is mapped; returns its notes"""
     views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
-    photos = {view: Image.open(parts[part]).convert("RGB") if part in parts else None for view, part in views}
+    photos = {view: Image.open(parts[part]) if part in parts else None for view, part in views}
     shirt = mapping.shirt(meshes, photos, None, sess)
     shirt_done.set()
     made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)

@@ -175,6 +175,41 @@ def test_prepare_without_the_model_uses_grabcut():
     assert out.mode == "RGB" and out.size == img.size
 
 
+def cut_out_picture(shadow=True):
+    """a shirt already cut out: transparent around it, with a soft shadow"""
+    m = tshape()
+    a = np.zeros(m.shape + (4,), np.uint8)
+    a[m] = (200, 30, 30, 255)
+    if shadow:
+        a[360:368, 130:270] = (0, 0, 0, 120)
+    return m, Image.fromarray(a)
+
+
+def test_a_transparent_background_is_the_cut_out():
+    m, img = cut_out_picture()
+    assert (cutout.alpha_mask(img) == m).all()  # the shadow is not the shirt
+    assert cutout.alpha_mask(img.convert("RGB")) is None
+    assert cutout.alpha_mask(Image.new("RGBA", (40, 40), (9, 9, 9, 255))) is None  # an alpha channel not used
+    assert cutout.alpha_mask(Image.new("RGBA", (40, 40), (9, 9, 9, 0))) is None  # nothing on it
+
+
+def test_prepare_of_a_small_cut_out_picture():
+    """made larger, no model asked, and the shirt's colour around it (no backdrop that could bleed into its sides)"""
+    m, img = cut_out_picture()
+    out, mask, info = cutout.prepare(img, None)
+    assert info == {"mask": "alpha", "flags": [], "wb": {"applied": False}}
+    assert out.size == (cutout.SMALL, cutout.SMALL) and mask.shape == out.size
+    assert abs(mask.mean() - m.mean()) < 0.01
+    assert np.abs(np.asarray(out).astype(int) - (200, 30, 30)).max() <= 12
+
+
+def test_prepare_of_a_large_cut_out_picture(monkeypatch):
+    monkeypatch.setattr(cutout, "SMALL", 400)
+    m, img = cut_out_picture()
+    out, mask, _ = cutout.prepare(img, None)
+    assert out.size == img.size and (mask == m).all()
+
+
 def test_model_path(monkeypatch, tmp_path):
     monkeypatch.delenv("FLKM_U2NET", raising=False)
     monkeypatch.setattr(cutout, "MODEL_FILE", tmp_path / "models" / "u2net.onnx")

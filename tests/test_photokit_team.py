@@ -363,7 +363,7 @@ def mapped(monkeypatch, tmp_path):
 
     def prepare(img, sess):
         rgb = np.asarray(img.convert("RGB"))
-        return img.convert("RGB"), (np.abs(rgb.astype(int) - fake_shirt.BACKDROP).max(-1) > 3), {}
+        return img.convert("RGB"), (np.abs(rgb.astype(int) - fake_shirt.BACKDROP).max(-1) > 3), {"mask": "test"}
 
     monkeypatch.setattr(team.cutout, "prepare", prepare)
 

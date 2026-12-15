@@ -30,6 +30,14 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - Progress while the kits are made from photos (both methods): a progress bar in Kits from photos with the kit
   and the step it is at; the `kits` command prints it, one line per step (not in `report.txt`). The logos looked
   for on the photos are a step of their own (the bar no longer stays at 0); only the kits ticked are named.
+- Fixed: striped shirts made by pixel mapping came out with broken stripes, sponsor and crest: the step that
+  "straightened" the stripes mistook the edges of the letters for stripe edges, and is gone.
+- Pixel mapping without a back photo: the sides of the shirt have one clean colour (hoops and gradients go on around
+  them) instead of ragged patches, and the strip under the hem goes on from the shirt above it.
+- Pixel mapping: the plain sleeves take the colour they have on the photo (blue sleeves on a blue and white striped
+  shirt were white before); striped sleeves and sleeves the photos hardly show keep the kit's main colour.
+- Pictures with a transparent background can be used as photos: they are the cut-out already (a soft shadow is left
+  out), small ones are made larger.
 - Fixed: a photo removed in Kits from photos (right click, **Remove photo**) came back the next time unless the
   kits were made again: the app's copy of the photo is now deleted (the user's own file elsewhere stays).
 - Fixed: making only some kits again forgot the shorts and socks colours chosen for the others.

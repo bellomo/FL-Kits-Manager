@@ -1,5 +1,4 @@
-"""The texels of a mapped kit texture that no photo saw, filled; the stripe edges of the torso made straight (pixel
-mapping of kits from photos).
+"""The texels of a mapped kit texture that no photo saw, filled (pixel mapping of kits from photos).
 
 smart_fill, in order:
   1. the mirrored texel (the shirt is left/right symmetric in the UV layout, u -> 1 - u) when that was seen and is not
@@ -8,15 +7,19 @@ smart_fill, in order:
      sooner: stripes continued with their period, plain fabric with the zone colour next to the edge (not the edge
      itself, which can be backdrop fringe);
   3. what is left (nothing seen either way): Telea inpainting.
-straighten: the vertical stripe edges tracked row by row, fitted with a gentle curve, every row moved sideways so the
-edges land on their curves (the wobble comes from the folds near the sides of the shirt).
 """
 
 import cv2
 import numpy as np
-from scipy.ndimage import median_filter
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d, median_filter
 
 FILL_SMOOTH = 9  # zone-colour fills: median over this many neighbouring runs (no bar pattern)
+SIDE_REACH, SIDE_SMOOTH = 61, 20  # plain_sides: rows the side's edge looks at, and its smoothing
+SIDE_TRIM = 25  # plain_sides: at most this many texels are taken off a side
+SIDE_LOOK = 40  # plain_sides: the texels next to the edge that give the side's colour
+HOOP_LOOK = 100  # plain_sides: the same on a hooped shirt (wider than a label near the hem)
+SAME_COLOUR = 50  # _common_colour: RGB distance up to which a texel has a kit colour
+HOOP_STD = 12  # is_hooped: a pattern going down must change at least this much
 FILL_MARGIN = 8  # texels at the edge of what was seen that are redone too (backdrop fringe)
 
 
@@ -172,6 +175,73 @@ def _row_fill(tex, got, islands, margin, prints=None):
     return out, filled, dist
 
 
+def _even_edge(dist, full) -> np.ndarray:
+    """the distance of the first seen texel from one end, row by row, made even: the folds of the photo's outline are
+    smoothed inwards (at most SIDE_TRIM); rows that are not full (the hem's curve) take the nearest full row's"""
+    rows = np.arange(len(dist))
+    edge = np.interp(rows, rows[full], dist[full].astype(float))
+    even = gaussian_filter1d(maximum_filter1d(edge, SIDE_REACH), SIDE_SMOOTH)
+    return np.clip(even, edge, edge + SIDE_TRIM)
+
+
+def is_hooped(tex, seen) -> bool:
+    """a pattern that changes going down more than going across: hoops, gradients (medians: a logo does not count)"""
+    t, s = tex[::4, ::4], seen[::4, ::4]
+    down = [np.median(row[m], 0) for row, m in zip(t, s) if m.any()]
+    across = [np.median(col[m], 0) for col, m in zip(t.transpose(1, 0, 2), s.T) if m.any()]
+    v_down, v_across = np.std(down, 0).max(), np.std(across, 0).max()
+    return bool(v_down > HOOP_STD and v_down > v_across)
+
+
+def _common_colour(rgb, colours) -> np.ndarray:
+    """the one of the kit's colours that most of the (n, 3) texels have (blends of two colours do not count); the
+    first one when none has any"""
+    colours = np.asarray(colours, float)
+    near = np.linalg.norm(rgb[:, None] - colours[None], axis=2) <= SAME_COLOUR
+    return colours[near.sum(0).argmax()]
+
+
+def plain_sides(tex, got, front, top, colours) -> tuple[np.ndarray, np.ndarray]:
+    """the torso front that the front photo does not show, from row top (the armpit) down, when there is no back
+    photo. The sides: one of the kit's colours for both, the most common next to the edges; hoops and gradients
+    go on row by row. The strip under the hem: each column goes on down. (texture, seen) copies."""
+    out, seen_out = np.asarray(tex, float).copy(), got.copy()
+    t, f, s = out[top:], front[top:], (got & front)[top:]
+    count = s.sum(1)
+    if not count.any():
+        return out, seen_out
+    full = count >= 0.85 * np.median(count[count > 0])
+    n = got.shape[1]
+    hooped = is_hooped(t, s)
+    wide = HOOP_LOOK if hooped else SIDE_LOOK
+    ys = np.arange(len(s))
+    sides = []  # (the side's texels, the colours next to its edge, which of them were seen)
+    for step in (1, -1):
+        edge = np.ceil(_even_edge(s[:, ::step].argmax(1), full)).astype(int)
+        cols = np.minimum(edge[:, None] + np.arange(wide), n - 1)
+        cols = cols if step > 0 else n - 1 - cols
+        u = np.arange(n)[None, ::step]
+        sides.append((f & (u < edge[:, None]), t[ys[:, None], cols], s[ys[:, None], cols] & full[:, None]))
+    common = None if hooped else _common_colour(np.concatenate([look[ok] for _, look, ok in sides]), colours)
+    for side, look, ok in sides:
+        if hooped:
+            rows = np.flatnonzero(ok.any(1))
+            col = np.array([np.median(look[y][ok[y]], 0) for y in rows])
+            col = median_filter(col, size=(FILL_SMOOTH, 1), mode="nearest")
+            t[side] = col[np.abs(ys[:, None] - rows[None]).argmin(1)][np.nonzero(side)[0]]
+        else:
+            t[side] = common
+        s |= side
+    last = len(s) - 1 - s[::-1].argmax(0)  # each column's last seen row
+    for x in np.flatnonzero(s.any(0)):
+        under = f[:, x] & (ys > last[x])
+        if under.any():
+            t[under, x] = np.median(t[max(0, last[x] - 2 * FILL_MARGIN) : last[x] - FILL_MARGIN + 1, x], 0)
+            s[under, x] = True
+    seen_out[top:] |= s
+    return out, seen_out
+
+
 def smart_fill(tex, got, islands, prints=None, margin=None) -> np.ndarray:
     """the island texels the photos did not see filled (see the module notes)"""
     margin = FILL_MARGIN if margin is None else margin
@@ -207,110 +277,3 @@ def inpaint(tex, got, islands) -> np.ndarray:
     out = tex.copy()
     out[need] = big[need]
     return out
-
-
-def _track(g, ok, y0, u0, thr, win, gap):
-    """an edge (ridge of g) followed up and down from (y0, u0): its rows and sub-texel positions"""
-    h, w = g.shape
-    out = {y0: float(u0)}
-    for step in (1, -1):
-        u, miss, y = float(u0), 0, y0
-        while True:
-            y += step
-            if y < 0 or y >= h or miss > gap:
-                break
-            a, b = int(max(1, round(u) - win)), int(min(w - 2, round(u) + win))
-            if b <= a:
-                break
-            seg = g[y, a : b + 1] * ok[y, a : b + 1]
-            i = int(seg.argmax())
-            if seg[i] < thr * 0.5:
-                miss += 1
-                continue
-            c = a + i
-            gl, gc, gr = g[y, c - 1], g[y, c], g[y, c + 1]
-            den = gl - 2 * gc + gr
-            u = c + (0.5 * (gl - gr) / den if den < 0 else 0.0)
-            out[y] = u
-            miss = 0
-    ys = np.array(sorted(out))
-    return ys, np.array([out[y] for y in ys])
-
-
-def _robust_poly(x, y, deg, delta=1.5, rounds=4):
-    w = np.ones(len(x))
-    for _ in range(rounds):
-        c = np.polyfit(x, y, deg, w=np.sqrt(w))
-        r = np.abs(np.polyval(c, x) - y)
-        w = np.where(r < delta, 1.0, delta / np.maximum(r, 1e-9))
-    return c
-
-
-def straighten_field(tex, mask, thr=60.0, win=4, gap=40, deg=2, fade=30, max_shift=25, seed_step=50):
-    """the sideways shift of every texel that makes the vertical stripe edges in mask straight (or very gently
-    curved): each edge tracked row by row and fitted with a robust low-degree curve u(v); between edges the shift is
-    interpolated, past the last edge it fades out. None without edges."""
-    t = np.asarray(tex, float)
-    h, w = mask.shape
-    rows = np.flatnonzero(mask.any(1))
-    if len(rows) == 0:
-        return None
-    min_len = max(60, int(0.25 * (rows[-1] - rows[0])))
-    inner = cv2.erode(mask.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-    b = cv2.GaussianBlur(t.astype(np.float32), (0, 0), 1.2)
-    g = np.zeros((h, w), np.float32)
-    g[:, :-1] = np.abs(np.diff(b, axis=1)).sum(-1)
-    ok = inner & np.roll(inner, -1, 1)
-    gm = g * ok
-    tracks, taken = [], np.zeros((h, w), bool)
-    for y in range(rows[0] + seed_step // 2, rows[-1], seed_step):
-        r = gm[y]
-        for u in np.flatnonzero((r > thr) & (r >= np.roll(r, 1)) & (r >= np.roll(r, -1))):
-            if taken[y, max(0, u - 2) : u + 3].any():
-                continue
-            ys, us = _track(g, ok, y, u, thr, win, gap)
-            ui = np.clip(np.round(us).astype(int), 0, w - 1)
-            for dx in (-2, -1, 0, 1, 2):
-                taken[ys, np.clip(ui + dx, 0, w - 1)] = True
-            if ys[-1] - ys[0] >= min_len:
-                tracks.append((ys, us))
-    if not tracks:
-        return None
-    shift = np.zeros((h, w), np.float32)
-    anchors = [[] for _ in range(h)]
-    for ys, us in tracks:
-        span = max(1.0, float(np.ptp(ys)))
-        c = _robust_poly((ys - ys.mean()) / span, us, deg)
-        yy = np.arange(ys[0], ys[-1] + 1)
-        obs = np.interp(yy, ys, us)
-        obs = np.convolve(np.pad(obs, 2, mode="edge"), np.ones(5) / 5, "valid")
-        fit = np.polyval(c, (yy - ys.mean()) / span)
-        for y, f, o in zip(yy, fit, obs):
-            anchors[y].append((f, o))
-    uu = np.arange(w, dtype=float)
-    for y in range(h):
-        if not anchors[y]:
-            continue
-        a = sorted(anchors[y])
-        f = np.array([p[0] for p in a])
-        o = np.array([p[1] for p in a])
-        keep = np.r_[True, np.diff(o) > 0.5] & np.r_[True, np.diff(f) > 0.5]
-        f, o = f[keep], o[keep]
-        row = np.interp(uu, f, np.clip(o - f, -max_shift, max_shift))
-        row[uu < f[0]] *= np.clip(1 - (f[0] - uu[uu < f[0]]) / fade, 0, 1)
-        row[uu > f[-1]] *= np.clip(1 - (uu[uu > f[-1]] - f[-1]) / fade, 0, 1)
-        shift[y] = row
-    return cv2.GaussianBlur(shift, (1, 0), sigmaX=0.1, sigmaY=2.0)
-
-
-def straighten(tex, mask) -> np.ndarray:
-    """the vertical stripe edges in mask made straight (or very gently curved); only mask changes"""
-    t = np.asarray(tex, float)
-    shift = straighten_field(t, mask)
-    if shift is None:
-        return t.copy()
-    h, w = mask.shape
-    mx = (np.arange(w, dtype=np.float32)[None, :] + shift).astype(np.float32)
-    my = np.repeat(np.arange(h, dtype=np.float32)[:, None], w, 1)
-    out = cv2.remap(t.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(float)
-    return np.where(mask[..., None], out, t)

@@ -101,6 +101,16 @@ def test_short_and_long_sleeves_are_plain_in_the_main_colour(photos):
     assert s.painted[LONG].all()
 
 
+def test_sleeves_of_another_colour_keep_it(monkeypatch):
+    tex = striped()
+    tex[N // 2 :, : int(0.35 * N)] = tex[N // 2 :, int(0.65 * N) :] = BLUE  # the sleeves, next to the torso
+    img, mask = fake_shirt.photo(tex)
+    monkeypatch.setattr(mapping.cutout, "prepare", lambda im, sess: (im, mask, {"mask": "test"}))
+    s = mapping.shirt(fake_shirt.meshes(), {"front": img}, None, "session")
+    assert close(s.texture[SLEEVE], BLUE, 30) and close(s.texture[LONG], BLUE, 30)
+    assert close(s.main, WHITE) and close(s.texture[BACK], WHITE, 3)  # the back stays in the main colour
+
+
 def test_the_cuff_band_and_the_rest_keep_the_base(photos):
     base = Image.new("RGB", (64, 64), (10, 120, 10))
     s = mapping.shirt(fake_shirt.meshes(), photos(), base, "session")
@@ -143,7 +153,18 @@ def test_without_the_outline_check(photos, monkeypatch):
     assert close(s.main, WHITE)
 
 
+def test_stripes_stay_where_the_photo_has_them(photos):
+    """a sponsor that crosses the stripes does not move them"""
+    s = mapping.shirt(fake_shirt.meshes(), photos(), None, "session")
+    rows = s.texture[CHEST].reshape(-1, int(CHEST.any(0).sum()), 3).astype(int)
+    assert np.abs(rows - np.median(rows, 0)).max(-1).mean() < 12  # every row like the others
+
+
 # ---- which photo pixels are trusted
+
+
+def test_a_cut_out_picture_has_no_backdrop():
+    assert np.isnan(mapping.backdrop_colour(None, np.zeros((4, 4), bool))).all()
 
 
 def test_view_weight_drops_grazing_samples():

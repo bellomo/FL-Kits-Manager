@@ -226,3 +226,31 @@ def test_cells_are_those_of_numpy_unique():
         got = kitcolours._cells(q)
         assert np.array_equal(got[0], keys) and np.array_equal(got[2], counts)
         assert np.array_equal(got[1], inverse.ravel())
+
+
+# ---- the plain sleeves (user rule 15/12: the colour they have on the photo)
+
+
+def sleeves_of(colour, main=WHITE, colours=(WHITE, NAVY), seen=ALL):
+    tex = np.tile(np.asarray(colour, float), (N, N, 1)) if np.ndim(colour) == 1 else colour
+    return kitcolours.sleeve_colour(tex, seen, ALL, main, colours)
+
+
+def test_sleeves_take_their_colour_on_the_photo():
+    assert close(sleeves_of(RED), RED, 1)  # a colour the torso does not have
+    assert (sleeves_of(NAVY - 8) == NAVY).all()  # the shirt's navy, a little in shade
+
+
+def test_sleeves_in_the_shade_of_the_main_colour_take_it():
+    assert (sleeves_of((225, 225, 225)) == WHITE).all()
+
+
+def test_striped_sleeves_take_the_main_colour():
+    assert (sleeves_of(stripes(NAVY, WHITE)) == WHITE).all()
+
+
+def test_sleeves_hardly_seen_take_the_main_colour():
+    few = np.zeros((N, N), bool)
+    assert (sleeves_of(RED, seen=few) == WHITE).all()
+    few[:4] = True
+    assert (sleeves_of(RED, seen=few) == WHITE).all()

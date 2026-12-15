@@ -1,8 +1,9 @@
 """The kit's colours from the texels of the seen torso front (pixel mapping of kits from photos): the main colour (for
-the plain sleeves and back) and the number colour.
+the plain back) and the number colour.
 
 User rules (11/12): main = the dominant colour, or on a striped or hooped shirt the lighter stripe colour; number =
-the kit's other, darker colour, black or white when it would not be readable on the shirt.
+the kit's other, darker colour, black or white when it would not be readable on the shirt. Sleeves (15/12): plain, in
+the colour they have on the photo.
 """
 
 import cv2
@@ -126,6 +127,28 @@ def kit_pair(tex, mask):
         b = black_or_white(a)
     la, lb = to_lab(np.array([a, b]))[:, 0]
     return (a, b) if la >= lb else (b, a)
+
+
+SLEEVE_DE = 25.0  # a sleeve colour this near (Lab) to a colour of the shirt is that colour, in shade
+SLEEVE_MAIN_SHARE = 0.3  # the main colour on at least this share of the sleeves: they are striped, main stays
+SLEEVE_MIN_SHARE = 0.05  # the sleeves' colour is read when at least this share of them was seen
+
+
+def sleeve_colour(tex, seen, sleeves, main, colours) -> np.ndarray:
+    """the colour of the plain sleeves: the most common one of their texels that a photo shows, as the nearest of the
+    shirt's colours (main first, then `colours`) when it is close to one; main when the sleeves were hardly seen or
+    have it too (striped sleeves)"""
+    m = seen & sleeves
+    if not m.any() or m.sum() < SLEEVE_MIN_SHARE * sleeves.sum():
+        return main
+    rgb = np.asarray(tex, float)[m]
+    own = dominant_colour(rgb)
+    kit = np.array([main, *colours], float)
+    d = np.linalg.norm(to_lab(kit) - to_lab(own[None])[0], axis=1)
+    has_main = np.linalg.norm(to_lab(rgb) - to_lab(kit[:1])[0], axis=1) <= SLEEVE_DE
+    if d[0] <= SLEEVE_DE or has_main.mean() >= SLEEVE_MAIN_SHARE:
+        return main
+    return kit[d.argmin()] if d.min() <= SLEEVE_DE else own
 
 
 PALETTE_MAX = 4  # the kit's colours offered for the shorts and socks

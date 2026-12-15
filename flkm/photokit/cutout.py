@@ -2,6 +2,9 @@
 
     prepare(img, session()) -> (white-balanced photo, garment mask, info)
 
+a picture with a transparent background is cut out already: its opaque pixels are the garment (a soft shadow around
+      it is not), no white balance; small pictures are made larger first.
+
 mask: the U2-Net silhouette (u2net.onnx run with onnxruntime, the same steps as rembg's u2net session), refined with
       the pixels near its border that clearly differ from the backdrop (coloured sleeve bands the network drops) and
       with its holes filled; GrabCut from the backdrop when the model is not there.
@@ -19,9 +22,12 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 from PIL import Image
+from scipy import ndimage
 
 MODEL_FILE = Path(__file__).parent / "models" / "u2net.onnx"
 SIZE = 320  # the network's input
+SMALL = 1200  # transparent pictures smaller than this are made larger (folds and logos are measured in pixels)
+OPAQUE = 250  # alpha from which a pixel of a transparent picture is the garment
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 _session = None
@@ -158,9 +164,34 @@ def white_balance(rgb, mask, max_chroma=12, max_gain=0.15) -> tuple[np.ndarray, 
     return out, info
 
 
+def alpha_mask(img: Image.Image) -> np.ndarray | None:
+    """the garment of a picture with a transparent background; None without one"""
+    if not img.has_transparency_data:
+        return None
+    opaque = np.asarray(img.convert("RGBA"))[..., 3] >= OPAQUE
+    edge = np.concatenate([opaque[0], opaque[-1], opaque[:, 0], opaque[:, -1]])
+    if edge.mean() > 0.5 or opaque.mean() < 0.05:  # a photo with a stray alpha channel
+        return None
+    return solid(opaque)
+
+
+def spread(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """rgb with every pixel outside the mask taking the colour of the nearest one inside"""
+    near = ndimage.distance_transform_edt(~mask, return_distances=False, return_indices=True)
+    return rgb[near[0], near[1]]
+
+
 def prepare(img: Image.Image, sess) -> tuple[Image.Image, np.ndarray, dict]:
     """(the photo white-balanced, the garment's mask, info: which mask, its flags, the white balance); sess: the
     U2-Net session, or None for GrabCut"""
+    m = alpha_mask(img)
+    if m is not None:
+        out = Image.fromarray(spread(np.asarray(img.convert("RGB")), m))  # spread first: no dark edge when resized
+        if max(img.size) < SMALL:
+            k = SMALL / max(img.size)
+            out = out.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+            m = np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize(out.size, Image.BILINEAR)) >= 128
+        return out, m, {"mask": "alpha", "flags": mask_quality(m), "wb": {"applied": False}}
     rgb = np.asarray(img.convert("RGB"))
     m = u2net_mask(img, sess) if sess is not None else grabcut_mask(rgb)
     m = refine(m, rgb)

@@ -6,9 +6,10 @@ point of the photo that shows it.
   -> torso: a smooth, nearly affine map model -> photo fitted to the landmarks and the outline (smoothmap.py),
      symmetric; sleeves: the same from each sleeve's outline and landmarks
   -> each texel from the view that faces it best; texels near the outline that look like backdrop are dropped
-  -> unseen texels filled, stripe edges made straight (fill.py)
-  -> user rules (11/12): no back photo -> the back in the kit's main colour; sleeves (short and long) always in the
-     kit's main colour; the number colour is the kit's other, darker colour (kitcolours.py)
+  -> unseen texels filled (fill.py): the sides go on with the colours of the front up to the back
+  -> user rules (11/12, 15/12): no back photo -> the back in the kit's main colour; sleeves (short and long) always
+     plain, in the colour they have on the photo (the main one when striped); the number colour is the kit's
+     other, darker colour (kitcolours.py)
   -> outside the shirt: the base texture (the kit's current one)
 
 The long sleeves have their own place in the texture (top sides) and are painted plain; their cuff band shares the
@@ -78,8 +79,8 @@ def sleeve_edge_band(pmask, cuffs, frac=EDGE_FRAC) -> np.ndarray:
 
 
 def backdrop_colour(img, pmask) -> np.ndarray:
-    """the median colour of the photo outside the shirt (NaN for a photo that is all shirt)"""
-    out = np.asarray(img, float)[..., :3][~pmask]
+    """the median colour of the photo outside the shirt (NaN for one that is all shirt, or None: no backdrop)"""
+    out = np.asarray(img, float)[..., :3][~pmask] if img is not None else []
     return np.median(out, 0) if len(out) else np.full(3, np.nan)
 
 
@@ -241,7 +242,7 @@ def shirt(meshes, photos: dict, base: Image.Image | None, sess) -> Shirt:
         if ph is None:
             continue
         ph, pmask, info[view] = cutout.prepare(ph, sess)
-        orig = np.asarray(ph, np.float32)
+        orig = None if info[view]["mask"] == "alpha" else np.asarray(ph, np.float32)
         fl = deshade.deshade(np.asarray(ph), pmask)
         info[view]["palette"] = len(fl["palette"])
         tu, tv, col, w = view_samples(body, view, Image.fromarray(fl["albedo"]), box, pmask, fl["print"] * 255, orig)
@@ -259,16 +260,20 @@ def shirt(meshes, photos: dict, base: Image.Image | None, sess) -> Shirt:
     fm[ys[front], xs[front]] = True
     main, number = kitcolours.kit_colours(tex[..., :3], fm & got)
     rgb = tex[..., :3]
-    if photos.get("back") is None and main is not None:
-        rgb, got = torso_back_plain(rgb, got, pos, tmask, main)
-    rgb = fill.smart_fill(rgb, got, islands, prints=prints)
-    rgb = fill.straighten(rgb, tmask)
+    plain_back = photos.get("back") is None and main is not None
+    seen = got
+    if plain_back:
+        armpit = max(np.flatnonzero(r.any(1))[-1] for r in uvraster.sleeve_regions(body)) + 1
+        rgb, seen = fill.plain_sides(rgb, got, fm, armpit, kitcolours.palette(rgb, fm & got)[:2])
+    rgb = fill.smart_fill(rgb, seen, islands, prints=prints)
+    if plain_back:  # after the fill: the sides take the front's colours, not the back's
+        rgb, _ = torso_back_plain(rgb, got, pos, tmask, main)
     painted = islands | got
     if main is not None:
-        for r in uvraster.sleeve_regions(body):
-            rgb[r] = main
+        short = np.any(uvraster.sleeve_regions(body), 0)
+        colours = kitcolours.palette(tex[..., :3], fm & got)
         sleeves = long_sleeves(meshes)
-        rgb[sleeves] = main
+        rgb[short | sleeves] = kitcolours.sleeve_colour(tex[..., :3], got, short, main, colours)
         painted = painted | sleeves
     if base is not None:
         b = np.asarray(base.convert("RGB").resize((size, size)), float)

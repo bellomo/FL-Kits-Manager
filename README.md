@@ -166,7 +166,7 @@ had no photo and how they were made. A kit without the shirt from the front is n
   (the garment cut out of the photo, its folds and shadows taken away), so prints, stripes and sponsors are the ones
   on the photos. Each kit is made on the models the `config.txt` of the kit it replaces chooses (its collar, its
   shorts, a tight kit), and shown on them. Without a back photo the back is plain in the kit's main colour; the
-  sleeves are plain too. Without photos the shorts are in the kit's darker colour, with the crest and the maker's
+  sleeves are plain too, in the colour they have on the photo. Without photos the shorts are in the kit's darker colour, with the crest and the maker's
   logo where the game's kits have them, and the socks in the lighter one. A back photo is laid on as it is (a
   player's name and number on it stay).
 - **Drawn**: the kits are drawn from the colours, logos and stripes read on the photos. Without its back the kit's
@@ -453,14 +453,14 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/game/ftex_write.py` | FTEX textures written from blocks, images (DXT5 with mips) and DDS files; kit textures |
 | `flkm/game/kits.py` | Which kits a team wears (kitserver folder or game files) |
 | `flkm/game/logos.py` | Team crests and competition logos: their game files, the one the game uses, new ones from a picture |
-| `flkm/photokit/cutout.py` | Pixel mapping: the garment cut out of a photo (U2-Net with onnxruntime, GrabCut without the model), white balance |
+| `flkm/photokit/cutout.py` | Pixel mapping: the garment cut out of a photo (its transparent background, else U2-Net with onnxruntime, GrabCut without the model), white balance |
 | `flkm/photokit/deshade.py` | Pixel mapping: folds and shadows taken away from a garment photo, its printed parts found |
 | `flkm/photokit/smoothmap.py` | Pixel mapping: a smooth, nearly affine map from the model to the photo, robust to bad points |
 | `flkm/photokit/mapping.py` | Pixel mapping: a kit's shirt from its photos (torso and back from the photos, plain sleeves and long sleeves, number colour) |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
 | `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |
 | `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour, number colour and the pair for plain shorts and socks, from the seen torso front |
-| `flkm/photokit/fill.py` | Pixel mapping: texels no photo saw filled (mirror, stripes, zone colour), stripe edges made straight |
+| `flkm/photokit/fill.py` | Pixel mapping: texels no photo saw filled (mirror, stripes, zone colour; the sides and hem without a back photo) |
 | `flkm/photokit/lower.py` | Pixel mapping: shorts (the flat front mapped onto a flat-lay photo) and socks (colours by height) from their photos, else plain in the kit's colours with the crest and the maker's logo on the shorts |
 | `flkm/photokit/photo.py` | Kits from photos: what a photo shows (from its file name), where the garment is on it |
 | `flkm/photokit/colour.py` | Hex colours, colours measured on a photo (body, sleeves, collar), contrast |
