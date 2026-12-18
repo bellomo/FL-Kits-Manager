@@ -19,6 +19,9 @@ Apache-2.0 texts.
 | OpenCV (opencv-python-headless) | Image processing (cut-out, folds and shadows) | Apache-2.0 (the wheel's packaging: MIT; its third-party parts: see its files) | https://opencv.org |
 | SciPy | The smooth map from a photo to the kit model | BSD-3-Clause (with bundled parts under their own licenses) | https://scipy.org |
 
+`flkm/photokit/fm_folds.png` (the folds FM mapping takes away) was computed from the Football Manager kit images of
+FM Slovakia (https://fmslovakia.com), with permission; it holds no kit, crest or sponsor.
+
 The Qt libraries are in the exe's folder as separate files (the exe is built as one folder, not one file): they can be
 replaced by other builds of the same Qt version, as the LGPL allows. Their source is at https://download.qt.io.
 

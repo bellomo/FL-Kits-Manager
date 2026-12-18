@@ -162,14 +162,31 @@ had no photo and how they were made. A kit without the shirt from the front is n
 
 **Method** (next to Make kits; remembered for the next time):
 
-- **Photos mapped** (the default): the photos themselves are laid onto the game's own models of the kit, point by point
+- **Photo mapping** (the default): the photos themselves are laid onto the game's own models of the kit, point by point
   (the garment cut out of the photo, its folds and shadows taken away), so prints, stripes and sponsors are the ones
   on the photos. Each kit is made on the models the `config.txt` of the kit it replaces chooses (its collar, its
   shorts, a tight kit), and shown on them. Without a back photo the back is plain in the kit's main colour; the
   sleeves are plain too, in the colour they have on the photo. Without photos the shorts are in the kit's darker colour, with the crest and the maker's
   logo where the game's kits have them, and the socks in the lighter one. A back photo is laid on as it is (a
   player's name and number on it stay).
-- **Drawn**: the kits are drawn from the colours, logos and stripes read on the photos. Without its back the kit's
+- **Numbers and names that read:** when a kit from photos is staged (by either method), the colour of its back
+  numbers and names is checked against the back, and of its shorts numbers against the shorts (contrast 3:1 at
+  least); one that would not read is recoloured, in a colour of the kit where one reads well (4.5:1), else black or
+  white, and the kit goes to the game with its number and name files. Backs in two strong colours (a swirl,
+  pinstripes) may keep the colour they have.
+- **FM mapping**: the same from Football Manager kit images instead of photos: square PNGs of the FC'12 template (420
+  pixels, the shirt from the front on a transparent background), put in the *Shirt* boxes. The template draws every
+  shirt in the same place, so each point of the game's shirt is taken from a known point of the image: stripes, hoops
+  and sponsors stay straight, and the folds drawn on every image are taken away. The images show neither the back nor
+  the shorts and socks, which are made from the front, or from their photos when you add them. The back goes on with
+  the front's stripes, hoops or pattern, taken from the cloth under the sponsor (plain on a plain shirt, and on one
+  with a sponsor or a drawing there that is no pattern; hoops follow the ones seen at the sides of the front; a slanting
+  pattern becomes a zigzag). The shorts and socks are
+  as above; only colours in wide areas of the shirt count for them, not the sponsor's or those of thin lines, and a
+  shirt with one such colour has it on the shorts and socks too. Any other picture is refused with a message. No kit
+  image comes with the app; the packs belong to their authors, so check their terms before you share a kit made from
+  one.
+- **Drawing**: the kits are drawn from the colours, logos and stripes read on the photos. Without its back the kit's
   back is the front mirrored (no back sponsor), without shorts they take the shirt's colour, without socks the
   shorts' colour. A back photo with a player's name and number works: they are left out of the kit. Drawn kits can
   be checked with Claude (below).
@@ -215,7 +232,7 @@ photo's tone), **Back** (the whole shirt takes the back photo's tone) or As made
 change: the name, number and sponsor printed on the back keep their colours, and the folds their shading.
 
 **Kit versions.** Each kit accepted with Add to changes becomes a new version of that kit, named by its method and
-numbered (`mapping 1`, `mapping 2`, `drawn 1`, ...), and the game's own kit is kept as `default` (the kit as the game
+numbered (`mapping 1`, `mapping 2`, `fm 1`, `drawn 1`, ...), and the game's own kit is kept as `default` (the kit as the game
 has it without what the app installed). Each version keeps its texture, the photos it was made from and its notes, in
 `%APPDATA%\FLKitsManager\versions\<team id>\<kit>\<version>`; the same kits accepted again are not a new version.
 So you can try other photos and keep every result. Under each kit that has versions, **Version** chooses the one the
@@ -240,7 +257,7 @@ makes a team's kits from a folder of photos into another folder. It only reads t
 (the textures `<kit>.png`, `report.txt` with what it printed and, with `--preview`, `preview_<kit>.png`: the photos,
 the kit on the mannequin and the texture side by side); nothing is staged or deployed. `--photos` can be a folder of photos named like
 `home_1.png`, `back_home_1.png`, `home_shorts_1.png`, or the team's work folder above. `--kits home,away` makes only
-those kits; `--method mapping` (the default) or `--method drawn` chooses the method, like the dialog; the exit code
+those kits; `--method mapping` (the default), `--method fm` or `--method drawn` chooses the method, like the dialog; the exit code
 is 1 on an error (the last line says which).
 
 ```powershell
@@ -341,7 +358,7 @@ makes a tiny run (a one-word answer with Haiku) just to read the limits. The run
 #### Checks with Claude
 
 Claude does not look for photos: you load them in **Kits from photos**, which makes the kits. Then **Check with
-Claude…** on a kit drawn from photos (the **Drawn** method: kits made by **Photos mapped** are the photos themselves,
+Claude…** on a kit drawn from photos (the **Drawing** method: kits made by the two mappings are the photos themselves,
 with nothing to correct), or **Check kits with Claude…** on the team page (all the team's kits drawn from photos), with **Sonnet** or **Opus**: Claude compares each kit made with its photos and corrects what it can (the
 colours, the place and size of the crest and of the maker's logo, logos found by mistake); the kits are made again and
 checked once more, and what is still wrong becomes a note (a pattern, a sponsor). The kits corrected wait for Deploy
@@ -457,9 +474,12 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/deshade.py` | Pixel mapping: folds and shadows taken away from a garment photo, its printed parts found |
 | `flkm/photokit/smoothmap.py` | Pixel mapping: a smooth, nearly affine map from the model to the photo, robust to bad points |
 | `flkm/photokit/mapping.py` | Pixel mapping: a kit's shirt from its photos (torso and back from the photos, plain sleeves and long sleeves, number colour) |
+| `flkm/photokit/back.py` | FM mapping without a back photo: the back from the low part of the front (stripes, hoops, pattern; a low sponsor left out) |
+| `flkm/photokit/fm.py` | FM mapping: the shirt's front from a Football Manager kit image by a fixed map; which images are of the template (their folds in `fm_folds.png`) |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
 | `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |
 | `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour, number colour and the pair for plain shorts and socks, from the seen torso front |
+| `flkm/photokit/numbers.py` | Kits from photos: the colour of the back numbers, names and shorts numbers checked against the new texture and recoloured where they would not read |
 | `flkm/photokit/fill.py` | Pixel mapping: texels no photo saw filled (mirror, stripes, zone colour; the sides and hem without a back photo) |
 | `flkm/photokit/lower.py` | Pixel mapping: shorts (the flat front mapped onto a flat-lay photo) and socks (colours by height) from their photos, else plain in the kit's colours with the crest and the maker's logo on the shorts |
 | `flkm/photokit/photo.py` | Kits from photos: what a photo shows (from its file name), where the garment is on it |

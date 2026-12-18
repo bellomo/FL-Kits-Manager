@@ -2,7 +2,7 @@
 Claude sessions on real photos).
 
     python -m flkm kits --game <game folder> --team <id> --photos <folder> --out <folder>
-                        [--method mapping|drawn] [--kits home,away,third,gk] [--preview] [--makers <folder>]
+                        [--method mapping|fm|drawn] [--kits home,away,third,gk] [--preview] [--makers <folder>]
 
 The photos are named like the window saves them (home_1.png, back_home_1.png, home_shorts_1.png, home_socks_1.png;
 the short names h1, hs, hso work too); --photos can also be the app's work folder of a team (its photos are in ref).
@@ -11,7 +11,9 @@ method, report.txt (what is printed, without the progress bar) and, with --previ
 the kit worn by the game's model from the front, the side and the back, texture). Nothing is staged or deployed.
 While the kits are made, a progress bar tells each step: [#####...............] 1/4 maker's logo.
 Methods: mapping (the default) lays the photos onto the game's models of each kit, the ones the config.txt of the
-team's kit chooses (collar, shorts, tight kit); drawn draws the kits from the colours and logos read on the photos.
+team's kit chooses (collar, shorts, tight kit); fm does the same with Football Manager kit images (square PNGs of the
+FC'12 template, named like the photos) by a fixed map; drawn draws the kits from the colours and logos read on the
+photos.
 Exit code 0 when the kits are made, 1 on an error (its message is the last line).
 """
 
@@ -28,7 +30,7 @@ from flkm.photokit import PhotoKitError, models
 from flkm.photokit import team as photo_team
 from flkm.photokit.photo import kit_part
 
-METHODS = photo_team.METHODS  # mapping: the photos laid onto the game's models; drawn: drawn from the photos
+METHODS = photo_team.METHODS  # mapping: the photos laid onto the models; fm: the same for FM images; drawn: drawn
 PREVIEW = 512  # height of the preview pictures
 BAR = 20  # width of the progress bar, characters
 

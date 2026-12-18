@@ -765,8 +765,7 @@ class MainWindow(QMainWindow):
         else:
             try:
                 kit = next((k for k in self.catalog.kits(team.id) if k.slot == slot), None)
-                header = kit.texture().data[:0x40] if kit else None
-                self.staging.add(team.id, team.name, slot, version.texture, header)
+                photo_team.stage_texture(self.staging, team.id, team.name, slot, version.texture, kit)
             except (ftex.FtexError, ValueError, OSError) as e:
                 QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be used for this kit: {e}")
                 return

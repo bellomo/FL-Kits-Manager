@@ -9,11 +9,14 @@ File names (both styles work):
 import os
 import re
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
 from scipy import ndimage
 
 KITS = {"h": "home", "a": "away", "t": "third", "g": "gk"}
 EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
+
+# some pictures (Football Manager kits saved by an editor) carry megabytes of notes, which Pillow refuses above 1 MB
+PngImagePlugin.MAX_TEXT_CHUNK = 16 * 1024 * 1024
 
 
 def kit_part(name: str) -> tuple[str | None, str | None]:

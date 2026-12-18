@@ -129,6 +129,32 @@ def kit_pair(tex, mask):
     return (a, b) if la >= lb else (b, a)
 
 
+WIDE = 0.015  # of the texture's side: what is narrower (lines, trims, letters) is not a colour for shorts and socks
+WIDE_MIN_SHARE = 0.06  # of the shirt's front: a colour for the shorts and socks covers at least this much of it
+WIDE_DE = 9.0  # the wide areas of a colour are not farther from it (Lab, median): else they are a shade between others
+
+
+def wide_pair(tex, mask, de=20.0):
+    """kit_pair for a shirt with its sponsor on it (FM images): only the colours in wide areas count, not those of thin
+    lines, trims and small prints, nor the shades between two colours (gradients, the sides no photo shows); a shirt
+    with one such colour has it on the shorts and socks too."""
+    colours = palette(tex, mask, de=de)
+    if not colours:
+        return None, None
+    img = np.asarray(tex, np.float32)
+    lab = np.zeros(img.shape, np.float32)
+    lab[mask] = to_lab(img[mask])
+    kernel = np.ones((max(3, round(WIDE * mask.shape[0])),) * 2, np.uint8)
+    share = []
+    for c in colours:
+        far = np.linalg.norm(lab - to_lab(c[None])[0], axis=2)
+        wide = cv2.morphologyEx((mask & (far <= de)).astype(np.uint8), cv2.MORPH_OPEN, kernel) > 0
+        share.append(wide.sum() / mask.sum() if wide.any() and np.median(far[wide]) <= WIDE_DE else 0.0)
+    order = [i for i in np.argsort(share)[::-1][:2] if share[i] >= WIDE_MIN_SHARE] or [0]
+    pair = sorted((colours[i] for i in order), key=lambda c: -to_lab(c[None])[0, 0])
+    return pair[0], pair[-1]
+
+
 SLEEVE_DE = 25.0  # a sleeve colour this near (Lab) to a colour of the shirt is that colour, in shade
 SLEEVE_MAIN_SHARE = 0.3  # the main colour on at least this share of the sleeves: they are striped, main stays
 SLEEVE_MIN_SHARE = 0.05  # the sleeves' colour is read when at least this share of them was seen

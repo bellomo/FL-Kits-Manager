@@ -631,7 +631,7 @@ def test_the_method_chosen_first_and_the_kits_on_their_own_models(qtbot, tmp_pat
     chosen = {("home", "shirt"): photo(tmp_path, "h.png")}
     d = make(qtbot, tmp_path, lambda c, t, m, p: asked.append(m) or result, chosen=chosen, method="drawn")
     assert d.method() == "drawn" and d.tone_boxes["home"].isEnabled() and d.method_box.toolTip()
-    assert [d.method_box.itemText(i) for i in range(d.method_box.count())] == ["Photos mapped", "Drawn"]
+    assert [d.method_box.itemText(i) for i in range(d.method_box.count())] == ["Photo mapping", "FM mapping", "Drawing"]
 
     def picture(img, view, height, kit_models=None, long_sleeves=False):
         drawn.append((kit_models, long_sleeves))

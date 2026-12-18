@@ -2,7 +2,8 @@
 the file the user chooses.
 
 - An image becomes DXT5 with every mip down to 1x1 (mips under 4x4 still take a whole block), like the game's kits
-  (2048x2048: 12 mips). The DXT5 blocks come from Pillow's DDS encoder.
+  (2048x2048: 12 mips); a strip of numbers or names (2048x256) too, its short side staying 1 pixel at the end.
+  The DXT5 blocks come from Pillow's DDS encoder.
 - A DDS keeps its blocks (DXT1, DXT3/BC2, DXT5/BC3, BC7) when it has every mip; else it is decoded and encoded again.
 - The header of the kit being replaced can be kept: only format, size and mip count change (rebuilding the game's
   files this way works in the game).
@@ -71,6 +72,23 @@ def encode(image: Image.Image, header: bytes | None = None) -> bytes:
         mips.append(_dxt5(mip if size >= 4 else mip.resize((4, 4), Image.NEAREST)))
         size //= 2
     return build(DXT5, width, width, mips, header)
+
+
+def encode_strip(image: Image.Image, header: bytes | None = None) -> bytes:
+    """an image whose sides are powers of two, not square (the numbers and names of a kit: 2048x256), as DXT5 with
+    every mip down to 1x1 (the shorter side stays 1 pixel once it gets there)"""
+    width, height = image.size
+    if min(width, height) < 4 or width & (width - 1) or height & (height - 1):
+        raise FtexError(f"The sides must be powers of two, from 4 pixels: they are {width}x{height} pixels.")
+    rgba = image.convert("RGBA")
+    mips, w, h = [], width, height
+    while True:
+        mip = rgba if (w, h) == (width, height) else rgba.resize((w, h), Image.LANCZOS)
+        mips.append(_dxt5(mip if min(w, h) >= 4 else mip.resize((max(4, w), max(4, h)), Image.NEAREST)))
+        if (w, h) == (1, 1):
+            break
+        w, h = max(1, w // 2), max(1, h // 2)
+    return build(DXT5, width, height, mips, header)
 
 
 def from_dds(data: bytes, header: bytes | None = None) -> bytes:

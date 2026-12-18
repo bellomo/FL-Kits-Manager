@@ -73,11 +73,13 @@ HELP = (
     "it. A kit needs at least the shirt from the front."
 )
 TONE_NAMES = {"auto": "Auto", "front": "From the front", "back": "From the back"}  # see pattern.read_kit_pattern
-METHOD_NAMES = {"mapping": "Photos mapped", "drawn": "Drawn"}  # settings.KIT_METHODS
+METHOD_NAMES = {"mapping": "Photo mapping", "fm": "FM mapping", "drawn": "Drawing"}  # settings.KIT_METHODS
 METHOD_HELP = (
-    "How the kits are made. Photos mapped: the photos themselves are laid onto the game's models of each kit (its "
-    "collar, shorts and fit), with their prints, folds taken away. Drawn: the kits are drawn from the colours and "
-    "logos read on the photos (they can be checked with Claude). The Colours boxes are for the drawn kits."
+    "How the kits are made. Photo mapping: the photos themselves are laid onto the game's models of each kit (its "
+    "collar, shorts and fit), with their prints, folds taken away. FM mapping: the same for the kit images of Football "
+    "Manager (square PNGs of the FC'12 template, the shirt on a transparent background), where the shirt is always in "
+    "the same place: stripes and sponsors stay straight. Drawing: the kits are drawn from the colours and logos read "
+    "on the photos (they can be checked with Claude). The Colours boxes are for the drawn kits."
 )
 TONE_HELP = (
     "Which photo gives the kit's colours when the front and the back photos come from different sites and show the "
@@ -438,7 +440,7 @@ class PhotoKitDialog(QDialog):
         return {kit: tone for kit, tone in tones.items() if tone != "auto"}
 
     def method(self) -> str:
-        """how the kits are made: "mapping" or "drawn" """
+        """how the kits are made: one of settings.KIT_METHODS"""
         return self.method_box.currentData()
 
     def method_changed(self) -> None:

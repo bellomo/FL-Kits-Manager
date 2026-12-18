@@ -173,6 +173,47 @@ def test_kit_pair_of_an_empty_mask():
     assert kitcolours.kit_pair(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
 
 
+# ---- the pair from a shirt with its sponsor on (FM images): only colours in wide areas
+
+
+def test_wide_pair_of_wide_stripes():
+    light, dark = kitcolours.wide_pair(stripes(), ALL)
+    assert close(light, YELLOW) and close(dark, NAVY)
+
+
+def test_wide_pair_leaves_thin_lines_out():
+    img = np.tile(WHITE, (N, N, 1))
+    for x in range(10, N, 12):  # a sixth of the shirt, in lines of 2 pixels
+        img[:, x : x + 2] = RED
+    light, dark = kitcolours.wide_pair(img, ALL)
+    assert close(light, WHITE) and close(dark, WHITE)
+
+
+def test_wide_pair_leaves_a_small_block_out():
+    img = np.tile(WHITE, (N, N, 1))
+    img[80:100, 60:140] = RED  # 4%: a box
+    light, dark = kitcolours.wide_pair(img, ALL)
+    assert close(light, WHITE) and close(dark, WHITE)
+
+
+def test_wide_pair_leaves_a_shade_between_two_colours_out():
+    img = np.tile(WHITE, (N, N, 1)).astype(float)
+    img[:, 150:] += np.linspace(0, 1, N - 150)[:, None] * (np.array(RED) - WHITE)  # a gradient to red
+    light, dark = kitcolours.wide_pair(img, ALL)
+    assert close(light, WHITE) and close(dark, WHITE)
+
+
+def test_wide_pair_of_a_shirt_all_in_thin_lines_is_its_most_common_colour():
+    img = np.tile(WHITE, (N, N, 1))
+    img[:, ::3] = RED
+    light, dark = kitcolours.wide_pair(img, ALL)
+    assert close(light, WHITE) and close(dark, WHITE)
+
+
+def test_wide_pair_of_an_empty_mask():
+    assert kitcolours.wide_pair(np.zeros((N, N, 3)), np.zeros((N, N), bool)) == (None, None)
+
+
 def test_palette_most_common_first_and_only_real_colours():
     img = np.zeros((N, N, 3))
     img[:] = NAVY

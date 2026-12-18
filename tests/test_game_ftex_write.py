@@ -191,3 +191,20 @@ def test_kit_from_another_kind_of_file_or_a_broken_image(tmp_path):
     broken.write_bytes(b"\x89PNG broken")
     with pytest.raises(ftex.FtexError, match="cannot be read as an image"):
         ftex_write.kit_texture(broken)
+
+
+def test_a_strip_of_numbers_is_encoded_with_every_mip():
+    strip = Image.new("RGBA", (64, 16), (255, 255, 255, 0))
+    strip.paste((250, 250, 250, 255), (8, 2, 24, 14))
+    data = ftex_write.encode_strip(strip, header=b"FTEX" + bytes(60))
+    tex = ftex.parse(data)
+    assert (tex.format, tex.width, tex.height, len(tex.mips)) == (ftex.DXT5, 64, 16, 7)  # 64, 32, ... 1 wide
+    image = ftex.to_image(tex)
+    assert image.size == (64, 16) and image.getpixel((16, 8))[3] == 255 and image.getpixel((40, 8))[3] == 0
+
+
+def test_a_strip_must_have_sides_that_are_powers_of_two():
+    with pytest.raises(ftex.FtexError):
+        ftex_write.encode_strip(Image.new("RGBA", (60, 16)))
+    with pytest.raises(ftex.FtexError):
+        ftex_write.encode_strip(Image.new("RGBA", (64, 2)))

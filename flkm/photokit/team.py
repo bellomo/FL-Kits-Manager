@@ -6,9 +6,10 @@ make_team works in a folder of its own (the photos in ref\\, the logos cut from 
 3. the maker's logo cut from a photo is looked up in the makers' cache (maker.py) and saved there if new, so shorts
    and socks get its mask, and kits whose photo hides it get it too;
 4. one 2048x2048 texture per kit, for the game's slots p1 (home), p2 (away), p3 (third), g1 (goalkeeper), by one of
-   two methods:
+   three methods:
    - mapping (the default): the photos themselves mapped onto the game's models of the kit (mapping.py, lower.py;
      the models its config.txt chooses, models.py); shorts without a photo get the crest and the maker's logo;
+   - fm: the same from Football Manager kit images, whose shirt is always the same drawing: a fixed map (fm.py);
    - drawn: the kit drawn from the colours and logos of team.json (build.py); Check with Claude corrects these.
 stage_textures then stages them like Replace… does: they wait for Deploy.
 """
@@ -26,16 +27,16 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from flkm.game import logos
+from flkm.game import ftex_write, logos
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, cutout, kitcolours, lower, mapping, models, uvraster
+from flkm.photokit import PhotoKitError, cutout, fm, kitcolours, lower, mapping, models, numbers, uvraster
 from flkm.photokit.build import build_team
 from flkm.photokit.draft import draft_team, write_team_json
 from flkm.photokit.maker import find_maker, save_maker
 from flkm.photokit.photo import EXTENSIONS, kit_part
 
 SLOTS = {"home": "p1", "away": "p2", "third": "p3", "gk": "g1"}
-METHODS = ("mapping", "drawn")  # how the kits are made (see above); the first is the default
+METHODS = ("mapping", "fm", "drawn")  # how the kits are made (see above); the first is the default
 PARTS = ("shirt", "back", "shorts", "socks")
 CELLS = [(kit, part) for kit in SLOTS for part in PARTS]  # the photos of a team, in reading order
 
@@ -104,6 +105,14 @@ MAPPED = {  # a part without its photo in the mapping method, and what it is mad
     "back": "the back (plain)",
     "shorts": "the shorts (the kit's darker colour, with the crest and the maker's logo)",
     "socks": "the socks (the kit's lighter colour)",
+}
+
+
+BACKS = {  # the same for the back, by how it was made (back.KINDS)
+    "plain": "the back (plain)",
+    "stripes": "the back (the stripes of the front)",
+    "hoops": "the back (the hoops of the front)",
+    "pattern": "the back (the pattern of the front's low part)",
 }
 
 
@@ -199,17 +208,19 @@ def make_team(
     of the team's maker in the cache, when known; crest: a picture to use instead of the game's crest (a new crest
     waiting for Deploy); tones: kit -> which photo gives the colours of a kit with front and back photos in two tones
     ("front" or "back"; "auto" when not given, see pattern.read_kit_pattern; the drawn method only). The logos cut
-    before are cut again unless keep_logos (kept: logos joined by hand). method: "mapping" or "drawn" (see above);
+    before are cut again unless keep_logos (kept: logos joined by hand). method: one of METHODS (see above);
     kit_models: slot -> the models the kit is worn on (models.KitModels; the usual ones when not given);
     progress(done, total, text): told each step (the draft, the logos on the photos, the maker's logo, then for each
     kit made its shirt and its shorts and socks, or its drawing), from any thread; only: the kits to make ("home", ...;
     every kit with a shirt photo when not given): the kits made before of the others stay, and so do the logos cut
     before from their photos (still drafted, for the logos one kit lends to another). Returns a
     MadeTeam; raises PhotoKitError for an unknown method, without a crest (given or in the game) or a shirt photo,
-    or for the mapping without the game's kit models."""
+    for a shirt that is not a Football Manager image with "fm", or for the mapping without the game's kit models."""
     if method not in METHODS:
         raise PhotoKitError(f"no method {method}: {' or '.join(METHODS)}")
     folder = Path(folder)
+    if method == "fm":
+        _check_fm(folder / "ref", only)
     if crest is None:
         found = logos.find_crest(game, team_id)
         if not found:
@@ -248,7 +259,7 @@ def make_team(
         done = build_team(str(folder), str(makers_dir), lambda kit: step(f"{kit}: drawing"), only)
     else:
         maker_png = Path(makers_dir) / f"{name}.png" if name else None
-        done = _mapped_team(game, folder, crest, maker_png, chosen, notes, step, only)
+        done = _mapped_team(game, folder, crest, maker_png, chosen, notes, step, only, method)
     textures = {SLOTS[k]: Path(p) for k, p in done.items()}
     step.end()
     return MadeTeam(folder, textures, name, new, missing, notes, method, {s: chosen[s] for s in textures})
@@ -283,10 +294,21 @@ def _kit_photos(ref: Path) -> dict[str, dict[str, Path]]:
     return out
 
 
+def _check_fm(ref: Path, only: set | None) -> None:
+    """raises PhotoKitError when the shirt of a kit to make is not a Football Manager kit image"""
+    for kit, parts in _kit_photos(ref).items():
+        if "shirt" in parts and (not only or kit in only):
+            with Image.open(parts["shirt"]) as img:
+                try:
+                    fm.check(img)
+                except PhotoKitError as e:
+                    raise PhotoKitError(f"{kit}: {e}") from None
+
+
 def _mapped_team(
-    game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list, step, only=None
+    game, folder: Path, crest: Image.Image, maker_png, chosen: dict, notes: list, step, only=None, method="mapping"
 ) -> dict[str, str]:
-    """the mapping method: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo (in only, when
+    """the mapping methods: kit -> its texture (<kit>.png in folder), for the kits with a shirt photo (in only, when
     given), in kit order; the kits are made at once (each in a thread of its own), the game's models of the kits
     are read once; step(text) is called from here, in kit order: before the shirt of each kit, then before its
     shorts and socks once its shirt is done"""
@@ -308,7 +330,7 @@ def _mapped_team(
     def make(kit: str) -> list[str]:
         try:
             meshes, low = loaded[chosen[SLOTS[kit]]]
-            return _mapped_kit(kit, found[kit], meshes, low, folder, crest, maker, sess, shirt_done[kit])
+            return _mapped_kit(kit, found[kit], meshes, low, folder, crest, maker, sess, shirt_done[kit], method)
         finally:
             shirt_done[kit].set()  # also when it fails: the step waiting for it goes on
 
@@ -327,18 +349,19 @@ def _mapped_team(
     return done
 
 
-def _mapped_kit(kit, parts, meshes, low, folder, crest, maker, sess, shirt_done) -> list[str]:
+def _mapped_kit(kit, parts, meshes, low, folder, crest, maker, sess, shirt_done, method) -> list[str]:
     """one kit of _mapped_team: <kit>.png in folder, shirt_done set once its shirt is mapped; returns its notes"""
     views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
     photos = {view: Image.open(parts[part]) if part in parts else None for view, part in views}
-    shirt = mapping.shirt(meshes, photos, None, sess)
+    shirt = (fm if method == "fm" else mapping).shirt(meshes, photos, None, sess)
     shirt_done.set()
     made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)
     Image.fromarray(made.texture).save(folder / f"{kit}.png")
     notes = []
     if shirt.main is None:
         notes.append(f"{kit}: no shirt front found on the photo: the kit's colours could not be read")
-    unseen = [MAPPED[p] for p in MAPPED if p not in parts]
+    words = MAPPED | {"back": BACKS[shirt.back]}
+    unseen = [words[p] for p in MAPPED if p not in parts]
     if unseen:
         notes.append(f"{kit}: no photo of " + ", ".join(unseen))
     return notes
@@ -554,12 +577,20 @@ def open_version(folder, slot: str, version) -> None:
     write_team_json(str(path), team)
 
 
+def stage_texture(staging, team_id: int, team_name: str, slot: str, png, kit):
+    """Stages png (a PNG, or the FTEX of a version) as the texture of the team's slot, like Replace…, with the header
+    of kit (the Kit it replaces; None: none). When kit is a kitserver kit whose numbers would not read on the new
+    texture (numbers.py), the whole kit is staged instead, with its fonts in a colour that reads. Returns the change."""
+    header = kit.texture().data[:0x40] if kit else None
+    fonts = numbers.kit_fonts(kit.file.parent, numbers.texture_rgb(png)) if kit and kit.file else {}
+    if not fonts:
+        return staging.add(team_id, team_name, slot, png, header)
+    files = {p.name: p.read_bytes() for p in sorted(kit.file.parent.iterdir()) if p.is_file()} | fonts
+    files[kit.file.name] = ftex_write.kit_texture(Path(png), header)
+    return staging.add_kit(team_id, team_name, slot, files, kit.file.name, str(png))
+
+
 def stage_textures(staging, team_id: int, team_name: str, made: MadeTeam, current: dict) -> list:
-    """Stages the textures of made as the team's kits (like Replace…): each takes the header of the kit it replaces
+    """Stages the textures of made as the team's kits (stage_texture): each takes the header of the kit it replaces
     (current: slot -> the team's Kit, when it has one). Returns the changes."""
-    changes = []
-    for slot, png in made.textures.items():
-        kit = current.get(slot)
-        header = kit.texture().data[:0x40] if kit else None
-        changes.append(staging.add(team_id, team_name, slot, png, header))
-    return changes
+    return [stage_texture(staging, team_id, team_name, s, png, current.get(s)) for s, png in made.textures.items()]

@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from conftest import build_ftex, dxt5_block, shirt_photo
-from flkm.game import ftex, kits
+from flkm.game import ftex, ftex_write, kits
 from flkm.game.files import GameFiles
 from flkm.photokit import PhotoKitError, models, team
 from flkm.photokit.draft import write_team_json
@@ -24,6 +24,7 @@ MAKER = (BLACK, (0.36, 0.29, 0.42, 0.33))
 CREST = (YELLOW, (0.58, 0.28, 0.64, 0.35))
 SPONSOR = (WHITE, (0.40, 0.42, 0.60, 0.50))
 CREST_COLOUR = (0, 160, 80, 255)
+REAL_PREPARE = team.cutout.prepare
 
 
 @pytest.fixture
@@ -223,6 +224,30 @@ def test_stage_textures_like_replace(tmp_path):
     tex = ftex.parse(staging.path(changes[0]).read_bytes())
     assert tex.width == 256 and staging.path(changes[0]).read_bytes()[:4] == bytes(header[:4])
     assert set(staging.for_team(186)) == {"p1", "p2"}
+
+
+def test_a_texture_whose_numbers_would_not_read_stages_the_kit_with_its_fonts(tmp_path):
+    folder = tmp_path / "Test FC" / "p1"
+    folder.mkdir(parents=True)
+    (folder / "config.txt").write_text("KitFile=u186p1\nBackNumbersFile=u186p1_back\n", encoding="utf-8")
+    strip = Image.new("RGBA", (64, 16), (240, 240, 240, 0))
+    strip.paste((240, 240, 240, 255), (8, 2, 24, 14))
+    (folder / "u186p1_back.ftex").write_bytes(ftex_write.encode_strip(strip))
+    (folder / "u186p1.ftex").write_bytes(build_ftex(4, 4, 4, [dxt5_block(0)]))
+    white, navy = tmp_path / "white.png", tmp_path / "navy.png"
+    Image.new("RGB", (256, 256), (245, 245, 245)).save(white)
+    Image.new("RGB", (256, 256), (20, 30, 90)).save(navy)
+    current = kits.Kit(186, "p1", "kitserver", file=folder / "u186p1.ftex")
+    staging = Staging(tmp_path / "staging")
+    change = team.stage_texture(staging, 186, "Test FC", "p1", white, current)
+    assert (change.kind, change.texture, change.source) == ("kit", "u186p1.ftex", str(white))
+    staged = staging.path(change)
+    assert sorted(p.name for p in staged.iterdir()) == ["config.txt", "u186p1.ftex", "u186p1_back.ftex"]
+    assert ftex.parse((staged / "u186p1.ftex").read_bytes()).width == 256
+    glyph = ftex.to_image(ftex.parse((staged / "u186p1_back.ftex").read_bytes())).getpixel((16, 8))
+    assert max(glyph[:3]) < 60  # dark numbers on the white kit
+    assert team.stage_texture(staging, 186, "Test FC", "p1", navy, current).kind == "texture"  # white reads on navy
+    assert team.stage_texture(staging, 186, "Test FC", "p2", navy, None).kind == "texture"  # no kit to replace
 
 
 def test_place_photos_by_name_then_in_the_first_empty_cells(tmp_path):
@@ -443,6 +468,32 @@ def test_make_team_by_mapping_says_its_steps(fake_game, mapped, tmp_path):
     ]
 
 
+def test_make_team_by_fm_mapping(fake_game, mapped, tmp_path, monkeypatch):
+    """the Football Manager image of the shirt laid by the fixed map (fm.py), the rest like the mapping"""
+    import fake_fm
+
+    work, asked = mapped
+    fake_fm.image(RED, sleeves=WHITE).save(work / "ref" / "home_1.png")
+    laid = []
+    real = team.fm.shirt
+    monkeypatch.setattr(team.fm, "shirt", lambda *a: laid.append(1) or real(*a))
+    monkeypatch.setattr(team.cutout, "prepare", REAL_PREPARE)
+    made = team.make_team(fake_game, 186, work, tmp_path / "makers", method="fm")
+    assert made.method == "fm" and set(made.textures) == {"p1"} and laid == [1]
+    assert "home: no photo of the back (plain)" in made.notes[-1]
+    assert json.loads((work / "team.json").read_text(encoding="utf-8"))["method"] == "fm"
+    home = np.asarray(Image.open(made.textures["p1"]).convert("RGB")).astype(int)
+    assert np.abs(home[160:200, 110:146] - RED[:3]).max() < 30  # the chest
+
+
+def test_fm_mapping_refuses_a_photo_before_making_anything(fake_game, mapped, tmp_path):
+    work, asked = mapped
+    (work / "home.png").write_bytes(b"made before")
+    with pytest.raises(PhotoKitError, match="home: not a Football Manager kit image"):
+        team.make_team(fake_game, 186, work, tmp_path / "makers", method="fm")
+    assert asked == [] and (work / "home.png").read_bytes() == b"made before"
+
+
 def test_steps_never_go_past_the_total():
     said = []
     step = team._Steps(lambda *s: said.append(s), 1)
@@ -453,7 +504,7 @@ def test_steps_never_go_past_the_total():
 
 
 def test_make_team_unknown_method(fake_game, tmp_path):
-    with pytest.raises(PhotoKitError, match="no method painted: mapping or drawn"):
+    with pytest.raises(PhotoKitError, match="no method painted: mapping or fm or drawn"):
         team.make_team(fake_game, 186, tmp_path, tmp_path / "makers", method="painted")
 
 

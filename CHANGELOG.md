@@ -4,6 +4,18 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 ## 0.1.0
 
+- Kits from photos: the **numbers and names read** on the new kit. When it is staged, the back numbers' and names'
+  colour is checked against the back and the shorts numbers' against the shorts; where they would not read (contrast
+  under 3:1) they are recoloured, in a kit colour that reads well or else black or white, and the kit is staged with
+  its number and name files (DXT5 with every mip). Before, only the texture changed and the game's numbers stayed,
+  mostly white.
+- **FM mapping**, a new method of Kits from photos (`kits --method fm`): the shirt made from a Football Manager kit
+  image (square PNG of the FC'12 template) with a fixed map from the template to the game's shirt, so stripes and
+  sponsors stay straight, and the folds the template draws on every image taken away; plain sleeves up to their seam; the
+  shorts and socks in the shirt's wide colours (not the sponsor's or thin lines'), all in one when it has only one; without a back photo
+  the back goes on with the front's stripes, hoops or pattern, taken from under the sponsor. Pictures of another shape are refused. The other methods are
+  now named **Photo mapping** (was Photos mapped) and **Drawing** (was Drawn).
+- Fixed: PNG pictures with more than 1 MB of notes inside (some Football Manager kits) could not be read.
 - `kits` command (`python -m flkm kits ...`): a team's kits from photos into a folder from a terminal, without the
   window; reads the game only, writes the textures, a report and (with `--preview`) preview pictures.
 - Kits shown on a **Mannequin** made of the game's own 3D models (shirt, sleeves, collar, shorts, socks; read from the

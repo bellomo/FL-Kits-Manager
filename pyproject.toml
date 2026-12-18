@@ -28,7 +28,7 @@ packages = ["flkm", "flkm.game", "flkm.photokit"]
 
 [tool.setuptools.package-data]
 "flkm" = ["flkm.ico"]  # the app icon (icon.py)
-"flkm.photokit" = ["kit_zones.png"]  # the texture zones (texture.py)
+"flkm.photokit" = ["kit_zones.png", "fm_folds.png"]  # the texture zones (texture.py), the FM images' folds (fm.py)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

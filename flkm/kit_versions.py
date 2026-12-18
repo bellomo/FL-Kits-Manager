@@ -23,7 +23,7 @@ from flkm.game import kitmap, kits
 from flkm.game.files import GameFiles
 
 DEFAULT = "default"
-METHOD_ORDER = (DEFAULT, "mapping", "drawn")
+METHOD_ORDER = (DEFAULT, "mapping", "fm", "drawn")
 TEXTURES = ("texture.ftex", "texture.png")  # default: the game's FTEX; made from photos: a PNG
 AS_MADE = "made.png"  # a version whose shorts and socks colours were changed: the kit as made
 
@@ -33,7 +33,7 @@ class Version:
     name: str  # "default", "mapping 1", ...
     folder: Path
     texture: Path
-    method: str  # "default", "mapping" or "drawn"
+    method: str  # "default", "mapping", "fm" or "drawn"
     made: str = ""  # when (ISO time)
     notes: tuple = ()
     photos: tuple = field(default=(), compare=False)  # the photos it was made from

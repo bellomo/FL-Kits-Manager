@@ -43,6 +43,7 @@ class Shirt(NamedTuple):
     light: np.ndarray | None  # the lighter of the kit's two colours (plain socks)
     dark: np.ndarray | None  # the darker one (plain shorts)
     photos: dict  # view -> what the cutout found (mask kind, flags, white balance, palette size)
+    back: str = "plain"  # how the back without a photo was made (back.KINDS)
 
 
 def load(game, kit_models: models.KitModels = models.KitModels()) -> list[fmdl.Mesh] | None:
@@ -228,9 +229,11 @@ def long_sleeves(meshes, size=None) -> np.ndarray:
     return m > 0
 
 
-def shirt(meshes, photos: dict, base: Image.Image | None, sess) -> Shirt:
+def shirt(meshes, photos: dict, base: Image.Image | None, sess, samples=None) -> Shirt:
     """the shirt of a kit from its photos: photos {"front": image, "back": image or None}; base: the texture outside
-    the shirt (black without one); sess: the U2-Net session or None (GrabCut)"""
+    the shirt (black without one); sess: the U2-Net session or None (GrabCut); samples: what takes the texels' colours
+    from a photo (view_samples when not given; fm.py has another)"""
+    samples = samples or view_samples
     size = uvraster.TEX
     body = [m for m in meshes if m.part != LONG_SLEEVE]
     box = uvraster.bounds(body)
@@ -245,7 +248,7 @@ def shirt(meshes, photos: dict, base: Image.Image | None, sess) -> Shirt:
         orig = None if info[view]["mask"] == "alpha" else np.asarray(ph, np.float32)
         fl = deshade.deshade(np.asarray(ph), pmask)
         info[view]["palette"] = len(fl["palette"])
-        tu, tv, col, w = view_samples(body, view, Image.fromarray(fl["albedo"]), box, pmask, fl["print"] * 255, orig)
+        tu, tv, col, w = samples(body, view, Image.fromarray(fl["albedo"]), box, pmask, fl["print"] * 255, orig)
         win = w > best_w[tv, tu]  # each texel from the view facing it best
         tex[tv[win], tu[win]] = col[win]
         best_w[tv[win], tu[win]] = w[win]

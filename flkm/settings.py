@@ -8,7 +8,8 @@ from pathlib import Path
 VIEWS = ("mannequin", "texture")
 OLD_VIEWS = {"folded": "mannequin", "unrolled": "texture"}  # the views of 0.0.1
 FONT_SIZES = tuple(range(8, 29))  # text sizes the user can choose, in points
-KIT_METHODS = ("mapping", "drawn")  # kits from photos: the photos mapped onto the game's models, or drawn from them
+# kits from photos: photos or Football Manager images mapped onto the game's models, or kits drawn from the photos
+KIT_METHODS = ("mapping", "fm", "drawn")
 
 
 @dataclass(frozen=True)

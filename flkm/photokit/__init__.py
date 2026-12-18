@@ -11,6 +11,8 @@ The steps, one module each:
 - texture: a 2048x2048 kit texture painted from a spec;
 - build: specs and textures of a team folder in one call;
 - maker: the disk cache of makers' logos (cut from photos, recognised by their shape, reused);
+- mapping, lower, fm: the photos, or Football Manager images, laid onto the game's models (their helpers: cutout,
+  deshade, fill, kitcolours, models, outline, smoothmap, uvraster);
 - team: a team end to end, from the chosen photos to textures waiting for Deploy (crest from the game).
 
 Naming: modules are singular nouns; public functions are verb_object (measure_zones, find_logos, paint_texture);

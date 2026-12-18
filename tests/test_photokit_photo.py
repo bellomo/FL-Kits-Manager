@@ -97,3 +97,13 @@ def test_label_regions_numbers_them_by_their_first_pixel_row_by_row():
     lab, n = photo.label_regions(m)
     assert n == 4 and lab.dtype == np.int32
     assert lab.tolist() == [[0, 0, 1, 0, 2], [3, 0, 1, 0, 2], [3, 3, 0, 0, 0], [0, 0, 0, 4, 4]]
+
+
+def test_a_png_with_megabytes_of_notes_is_read(tmp_path):
+    """as some Football Manager kit images have (Pillow alone refuses more than 1 MB)"""
+    from PIL import PngImagePlugin
+
+    notes = PngImagePlugin.PngInfo()
+    notes.add_text("history", "x" * 4_000_000, zip=True)
+    Image.new("RGB", (8, 8), (200, 30, 40)).save(tmp_path / "kit.png", pnginfo=notes)
+    assert photo.small_array(tmp_path / "kit.png").shape == (8, 8, 3)
