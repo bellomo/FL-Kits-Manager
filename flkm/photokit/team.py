@@ -10,7 +10,9 @@ make_team works in a folder of its own (the photos in ref\\, the logos cut from 
    - mapping (the default): the photos themselves mapped onto the game's models of the kit (mapping.py, lower.py;
      the models its config.txt chooses, models.py); shorts without a photo get the crest and the maker's logo;
    - fm: the same from Football Manager kit images, whose shirt is always the same drawing: a fixed map (fm.py);
-   - drawn: the kit drawn from the colours and logos of team.json (build.py); Check with Claude corrects these.
+   - drawn: the kit drawn from the colours and logos of team.json (build.py); Check with Claude corrects these;
+   - fm27-3d, fm24-3d (the kits command only, not in the window): Football Manager 3D kits, already kit textures in
+     FM's layout, converted by a fixed pixel map (fm3d.py), without crest, draft or maker's logo.
 stage_textures then stages them like Replace… does: they wait for Deploy.
 """
 
@@ -29,14 +31,15 @@ from PIL import Image
 
 from flkm.game import ftex_write, logos
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, cutout, fm, kitcolours, lower, mapping, models, numbers, uvraster
+from flkm.photokit import PhotoKitError, cutout, fm, fm3d, kitcolours, lower, mapping, models, numbers, uvraster
 from flkm.photokit.build import build_team
 from flkm.photokit.draft import draft_team, write_team_json
 from flkm.photokit.maker import find_maker, save_maker
 from flkm.photokit.photo import EXTENSIONS, kit_part
 
 SLOTS = {"home": "p1", "away": "p2", "third": "p3", "gk": "g1"}
-METHODS = ("mapping", "fm", "drawn")  # how the kits are made (see above); the first is the default
+METHODS_3D = tuple(fm3d.LAYOUTS)  # FM 3D kits: the kits command only (settings.KIT_METHODS are the window's)
+METHODS = ("mapping", "fm", "drawn", *METHODS_3D)  # how the kits are made (see above); the first is the default
 PARTS = ("shirt", "back", "shorts", "socks")
 CELLS = [(kit, part) for kit in SLOTS for part in PARTS]  # the photos of a team, in reading order
 
@@ -219,6 +222,8 @@ def make_team(
     if method not in METHODS:
         raise PhotoKitError(f"no method {method}: {' or '.join(METHODS)}")
     folder = Path(folder)
+    if method in METHODS_3D:
+        return _converted_team(folder, method, kit_models, progress, only)
     if method == "fm":
         _check_fm(folder / "ref", only)
     if crest is None:
@@ -292,6 +297,33 @@ def _kit_photos(ref: Path) -> dict[str, dict[str, Path]]:
         if kit:
             out.setdefault(kit, {}).setdefault(part, p)
     return out
+
+
+def _converted_team(folder: Path, method: str, kit_models: dict | None, progress, only: set | None) -> MadeTeam:
+    """the FM 3D methods: each kit's 3D image (its shirt photo) converted into <kit>.png in folder; every image is
+    checked before any texture is written"""
+    found = _kit_photos(folder / "ref")
+    asked = [k for k in SLOTS if not only or k in only]
+    images = {}
+    for kit in (k for k in asked if "shirt" in found.get(k, {})):
+        with Image.open(found[kit]["shirt"]) as img:
+            try:
+                fm3d.check(img)
+            except PhotoKitError as e:
+                raise PhotoKitError(f"{kit}: {e}") from None
+            images[kit] = img.convert("RGB")
+    step = _Steps(progress or (lambda done, total, text: None), len(images))
+    textures = {}
+    for kit, img in images.items():
+        step(f"{kit}: 3D kit converted")
+        target = folder / f"{kit}.png"
+        fm3d.convert(img, method).save(target)
+        textures[SLOTS[kit]] = target
+    step.end()
+    missing = [k for k in asked if k not in images]
+    notes = [f"made from Football Manager 3D kits by the {method} map"]
+    chosen = {slot: (kit_models or {}).get(slot, models.KitModels()) for slot in textures}
+    return MadeTeam(folder, textures, None, missing=missing, notes=notes, method=method, models=chosen)
 
 
 def _check_fm(ref: Path, only: set | None) -> None:

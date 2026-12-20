@@ -25,6 +25,8 @@ if ($LASTEXITCODE -ne 0) { throw "the U2-Net model could not be fetched or check
 & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --name FLKitsManager --paths $root `
     --add-data "$root\flkm\photokit\kit_zones.png;flkm\photokit" `
     --add-data "$root\flkm\photokit\fm_folds.png;flkm\photokit" `
+    --add-data "$root\flkm\photokit\fm3d_fm27.npz;flkm\photokit" `
+    --add-data "$root\flkm\photokit\fm3d_fm24.npz;flkm\photokit" `
     --add-data "$root\flkm\photokit\models\u2net.onnx;flkm\photokit\models" `
     --icon "$root\flkm\flkm.ico" --add-data "$root\flkm\flkm.ico;flkm" `
     --distpath "$root\dist" --workpath "$root\build" --specpath "$root\build" "$root\flkm\__main__.py"

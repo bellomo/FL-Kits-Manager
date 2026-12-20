@@ -22,6 +22,11 @@ Apache-2.0 texts.
 `flkm/photokit/fm_folds.png` (the folds FM mapping takes away) was computed from the Football Manager kit images of
 FM Slovakia (https://fmslovakia.com), with permission; it holds no kit, crest or sponsor.
 
+`flkm/photokit/fm3d_fm27.npz` and `fm3d_fm24.npz` (the pixel maps of `kits --method fm27-3d/fm24-3d`) were measured
+from calibration images the app's author made (each pixel encodes its own place) after conversion by the FM Tigrotto
+online kit converter (https://fmtigrotto.com/tools/kit-converter-online): they hold only pixel positions, no kit
+image.
+
 The Qt libraries are in the exe's folder as separate files (the exe is built as one folder, not one file): they can be
 replaced by other builds of the same Qt version, as the LGPL allows. Their source is at https://download.qt.io.
 

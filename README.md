@@ -260,6 +260,17 @@ the kit on the mannequin and the texture side by side); nothing is staged or dep
 those kits; `--method mapping` (the default), `--method fm` or `--method drawn` chooses the method, like the dialog; the exit code
 is 1 on an error (the last line says which).
 
+Two more methods are only in the `kits` command, not in the window: `--method fm27-3d` and `--method fm24-3d` make the
+kits from **Football Manager 3D kits** (the square textures of FM's 3D kit packs, 1024 or 2048 px): FM26 and FM27 kits
+with `fm27-3d`, FM18 to FM24 kits with `fm24-3d` (FM17 and older have another layout and are not converted). A 3D kit
+is already a whole kit, so it is converted by a fixed pixel map from FM's layout to the game's, without the crest or the
+maker's logo; name the files like the photos (`home.png`, `away.png`, `third.png`, `gk.png`). Another picture (not
+square, or smaller than 256 px) is refused.
+
+```powershell
+.\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\fm3d\186 --out D:\kits\186 --method fm27-3d --preview
+```
+
 ```powershell
 .\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview
 ```
@@ -406,6 +417,7 @@ again).
 | M23 | Kit sources: every source of a team's kits (the game's own, each kitserver folder map.txt names for it, by the name of its top folder) in **Kits from** on the team page, Deploy switching all the team's kits to the one chosen; the team list filtered by source (one or more, only these, in the game now) | ✅ [`4b77554`](https://github.com/bellomo/FL-Kits-Manager/commit/4b77554), [`2e28cb1`](https://github.com/bellomo/FL-Kits-Manager/commit/2e28cb1) |
 | M24 | FM mapping: kits from Football Manager kit images (FC'12 template) by a fixed map, folds taken away; the back made from the front's stripes, hoops or pattern; shorts and socks in the kit's wide colours; numbers and names recoloured where they would not read on the new kit | ✅ [`73d889b`](https://github.com/bellomo/FL-Kits-Manager/commit/73d889b) |
 | M25 | Release 0.1.0: tag `v0.1.0`, exe zip `FLKitsManager_v0.1.0.zip` on the GitHub releases page | ✅ [`v0.1.0`](https://github.com/bellomo/FL-Kits-Manager/releases/tag/v0.1.0) |
+| M26 | FM 3D kits in the `kits` command (`--method fm27-3d` for FM26/FM27, `--method fm24-3d` for FM18 to FM24): converted by a fixed pixel map; not in the window | |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -477,6 +489,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/mapping.py` | Pixel mapping: a kit's shirt from its photos (torso and back from the photos, plain sleeves and long sleeves, number colour) |
 | `flkm/photokit/back.py` | FM mapping without a back photo: the back from the low part of the front (stripes, hoops, pattern; a low sponsor left out) |
 | `flkm/photokit/fm.py` | FM mapping: the shirt's front from a Football Manager kit image by a fixed map; which images are of the template (their folds in `fm_folds.png`) |
+| `flkm/photokit/fm3d.py` | `kits --method fm27-3d/fm24-3d`: Football Manager 3D kits converted to the game's texture by a fixed pixel map per FM version (`fm3d_fm27.npz`, `fm3d_fm24.npz`) |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
 | `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |
 | `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour, number colour and the pair for plain shorts and socks, from the seen torso front |

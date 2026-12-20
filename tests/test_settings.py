@@ -92,6 +92,7 @@ def test_kit_method_is_remembered(home):
 
 
 def test_the_kit_methods_are_the_ones_of_kits_from_photos():
+    """the window offers the methods of kits from photos; the FM 3D ones are for the kits command only"""
     from flkm.photokit import team
 
-    assert settings.KIT_METHODS == team.METHODS
+    assert settings.KIT_METHODS == tuple(m for m in team.METHODS if m not in team.METHODS_3D)

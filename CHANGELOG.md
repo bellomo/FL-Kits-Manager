@@ -2,6 +2,13 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.2.0
+
+- `kits` command: two methods for **Football Manager 3D kits**, only in the command (not in the window):
+  `--method fm27-3d` (FM26 and FM27 3D kits) and `--method fm24-3d` (FM18 to FM24): the square 3D texture is
+  converted to the game's kit texture by a fixed pixel map, without crest, draft or maker's logo; other pictures are
+  refused before any kit is written.
+
 ## 0.1.0
 
 - Kits from photos: the **numbers and names read** on the new kit. When it is staged, the back numbers' and names'

@@ -264,3 +264,25 @@ def test_kits_by_mapping_on_the_kits_own_models(fake_game, photos, tmp_path, mon
     assert code == 0 and "method: mapping" in lines
     assert asked == [("mapping", {"p1": models.KitModels(collar=40)})]
     assert pictures == [(models.KitModels(collar=40), False), (None, True)]  # the goalkeeper with long sleeves
+
+
+@pytest.mark.parametrize("method", ["fm27-3d", "fm24-3d"])
+def test_parse_args_takes_the_fm_3d_methods(method):
+    a = kits_cli.parse_args(["--game", "G", "--team", "1", "--photos", "P", "--out", "O", "--method", method])
+    assert a.method == method
+
+
+def test_kits_from_fm_3d_kits(fake_game, tmp_path):
+    """FM 3D kits named like the photos (home.png...): converted, no crest needed (team 7 has none)"""
+    src = tmp_path / "fm"
+    src.mkdir()
+    Image.new("RGB", (1024, 1024), RED).save(src / "home.png")
+    out = tmp_path / "out"
+    code, lines = run(
+        ["--game", str(fake_game), "--team", "7", "--photos", str(src), "--out", str(out), "--preview"], "fm24-3d"
+    )
+    assert code == 0, lines
+    assert "method: fm24-3d" in lines and f"p1 home: {out / 'home.png'}" in lines
+    with Image.open(out / "home.png") as t:
+        assert t.size == (2048, 2048)
+    assert (out / "preview_home.png").is_file()

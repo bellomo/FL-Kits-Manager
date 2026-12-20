@@ -771,3 +771,50 @@ def test_make_team_only_keeps_the_colours_chosen_for_the_other_kits(fake_game, t
     assert team.chosen_colours(work) == {"p1": {"socks": "#ffffff"}}  # away: made again, as made
     team.make_team(fake_game, 186, work, makers, method="drawn")
     assert team.chosen_colours(work) == {}
+
+
+@pytest.mark.parametrize("method", ["fm27-3d", "fm24-3d"])
+def test_make_team_from_fm_3d_kits(game, tmp_path, method):
+    """an FM 3D kit is already a kit texture: converted by its version's map (fm3d.py), without the crest, the draft
+    or the maker's logo; a kit without its 3D image is missing"""
+    work = tmp_path / "work"
+    (work / "ref").mkdir(parents=True)
+    Image.new("RGB", (1024, 1024), RED).save(work / "ref" / "home_1.png")
+    Image.new("RGB", (1024, 1024), BLUE).save(work / "ref" / "away_1.png")
+    said = []
+    made = team.make_team(
+        GameFiles(game), 186, work, tmp_path / "makers", method=method, progress=lambda *s: said.append(s)
+    )
+    assert made.method == method and set(made.textures) == {"p1", "p2"} and made.maker is None
+    assert made.missing == ["third", "gk"]
+    for slot, colour in (("p1", RED), ("p2", BLUE)):
+        with Image.open(made.textures[slot]) as t:
+            assert t.size == (2048, 2048)
+            assert np.abs(np.asarray(t.convert("RGB")).astype(int) - colour).max() <= 1
+    assert made.textures["p1"] == work / "home.png"
+    assert set(made.models) == {"p1", "p2"}
+    assert said == [(0, 2, "home: 3D kit converted"), (1, 2, "away: 3D kit converted"), (2, 2, "done")]
+    assert not (work / "crest.png").exists() and not (work / "team.json").exists()
+
+
+def test_make_team_from_fm_3d_kits_only_the_kits_asked(game, tmp_path):
+    work = tmp_path / "work"
+    (work / "ref").mkdir(parents=True)
+    for kit in ("home", "away"):
+        Image.new("RGB", (1024, 1024), RED).save(work / "ref" / f"{kit}_1.png")
+    made = team.make_team(GameFiles(game), 186, work, tmp_path / "makers", method="fm27-3d", only={"away"})
+    assert set(made.textures) == {"p2"}
+
+
+def test_make_team_refuses_an_image_that_is_not_an_fm_3d_kit(game, tmp_path):
+    work = tmp_path / "work"
+    (work / "ref").mkdir(parents=True)
+    Image.new("RGB", (600, 800), RED).save(work / "ref" / "home_1.png")
+    with pytest.raises(PhotoKitError, match="home: not a Football Manager 3D kit: 600x800"):
+        team.make_team(GameFiles(game), 186, work, tmp_path / "makers", method="fm24-3d")
+    assert not (work / "home.png").exists()
+
+
+def test_the_3d_methods_are_for_the_command_line_only():
+    assert team.METHODS == ("mapping", "fm", "drawn", "fm27-3d", "fm24-3d")
+    assert team.METHODS_3D == ("fm27-3d", "fm24-3d")

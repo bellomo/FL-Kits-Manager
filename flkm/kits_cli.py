@@ -13,7 +13,8 @@ While the kits are made, a progress bar tells each step: [#####...............] 
 Methods: mapping (the default) lays the photos onto the game's models of each kit, the ones the config.txt of the
 team's kit chooses (collar, shorts, tight kit); fm does the same with Football Manager kit images (square PNGs of the
 FC'12 template, named like the photos) by a fixed map; drawn draws the kits from the colours and logos read on the
-photos.
+photos. Two methods are only here, not in the window: fm27-3d (FM26 and FM27) and fm24-3d (FM18 to FM24) convert
+Football Manager 3D kits (square textures named like the photos: home.png...) by a fixed pixel map, without a crest.
 Exit code 0 when the kits are made, 1 on an error (its message is the last line).
 """
 
@@ -49,7 +50,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--team", required=True, type=int, help="id of the team in the game")
     p.add_argument("--photos", required=True, help="folder of the photos (or the app's work folder of the team)")
     p.add_argument("--out", required=True, help="folder for the textures, notes and previews")
-    p.add_argument("--method", choices=METHODS, default=METHODS[0], help="how the kits are made (default: mapping)")
+    p.add_argument(
+        "--method",
+        choices=METHODS,
+        default=METHODS[0],
+        help="how the kits are made (default: mapping; fm27-3d, fm24-3d: FM 3D kits)",
+    )
     p.add_argument("--kits", type=_kits, help="only these kits, e.g. home,away (default: all with a photo)")
     p.add_argument("--preview", action="store_true", help="also write preview_<kit>.png (photos, mannequin, texture)")
     p.add_argument("--makers", help="makers' logos cache (default: <out>\\makers)")

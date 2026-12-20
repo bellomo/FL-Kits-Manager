@@ -1,6 +1,6 @@
 [project]
 name = "fl-kits-manager"
-version = "0.1.0"
+version = "0.2.0"
 description = "Browse, replace, generate and deploy the kits and logos installed in SP Football Life 2027"
 requires-python = ">=3.12"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -28,7 +28,7 @@ packages = ["flkm", "flkm.game", "flkm.photokit"]
 
 [tool.setuptools.package-data]
 "flkm" = ["flkm.ico"]  # the app icon (icon.py)
-"flkm.photokit" = ["kit_zones.png", "fm_folds.png"]  # the texture zones (texture.py), the FM images' folds (fm.py)
+"flkm.photokit" = ["kit_zones.png", "fm_folds.png", "fm3d_fm27.npz", "fm3d_fm24.npz"]  # texture zones, FM folds, FM 3D maps
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
