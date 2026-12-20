@@ -480,13 +480,30 @@ def test_make_team_by_fm_mapping(fake_game, mapped, tmp_path, monkeypatch):
     work, asked = mapped
     fake_fm.image(RED, sleeves=WHITE).save(work / "ref" / "home_1.png")
     laid = []
-    real = team.fm.shirt
-    monkeypatch.setattr(team.fm, "shirt", lambda *a: laid.append(1) or real(*a))
+    real = team.fm_templates.fm.shirt
+    monkeypatch.setattr(team.fm_templates.fm, "shirt", lambda *a: laid.append(1) or real(*a))
     monkeypatch.setattr(team.cutout, "prepare", REAL_PREPARE)
     made = team.make_team(fake_game, 186, work, tmp_path / "makers", method="fm")
     assert made.method == "fm" and set(made.textures) == {"p1"} and laid == [1]
     assert "home: no photo of the back (plain)" in made.notes[-1]
     assert json.loads((work / "team.json").read_text(encoding="utf-8"))["method"] == "fm"
+    home = np.asarray(Image.open(made.textures["p1"]).convert("RGB")).astype(int)
+    assert np.abs(home[160:200, 110:146] - RED[:3]).max() < 30  # the chest
+
+
+def test_fm_mapping_takes_images_of_other_templates_laid_on_fc12(fake_game, mapped, tmp_path, monkeypatch):
+    """an image of another FM template (fm_templates.py) is accepted and laid on FC'12 before the fixed map"""
+    import fake_fm
+
+    work, asked = mapped
+    fake_fm.wide(RED, sleeves=WHITE).save(work / "ref" / "home_1.png")
+    fronts = []
+    real = team.fm_templates.fm.shirt
+    monkeypatch.setattr(team.fm_templates.fm, "shirt", lambda m, p, *a: fronts.append(p["front"]) or real(m, p, *a))
+    monkeypatch.setattr(team.cutout, "prepare", REAL_PREPARE)
+    made = team.make_team(fake_game, 186, work, tmp_path / "makers", method="fm")
+    assert set(made.textures) == {"p1"} and len(fronts) == 1
+    team.fm_templates.fm.check(fronts[0])
     home = np.asarray(Image.open(made.textures["p1"]).convert("RGB")).astype(int)
     assert np.abs(home[160:200, 110:146] - RED[:3]).max() < 30  # the chest
 

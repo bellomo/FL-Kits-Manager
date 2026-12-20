@@ -2,6 +2,13 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.4.0
+
+- **FM mapping** (`kits --method fm` and the window): also Football Manager kit images of the **wide template** (a
+  wider shirt with longer sleeves, square PNGs at any size, e.g. 200, 220, 414 or 440 pixels), recognised by their
+  shape and laid on the FC'12 template before the fixed map: a thin plate spline through the two outlines and armhole
+  seams matched point by point, their folds swapped for FC'12's (`fm_templates.py`, `fm_wide_folds.png`).
+
 ## 0.3.0
 
 - `kits` command: two methods for **Football Manager 3D kits**, only in the command (not in the window):

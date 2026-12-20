@@ -9,7 +9,8 @@ make_team works in a folder of its own (the photos in ref\\, the logos cut from 
    three methods:
    - mapping (the default): the photos themselves mapped onto the game's models of the kit (mapping.py, lower.py;
      the models its config.txt chooses, models.py); shorts without a photo get the crest and the maker's logo;
-   - fm: the same from Football Manager kit images, whose shirt is always the same drawing: a fixed map (fm.py);
+   - fm: the same from Football Manager kit images, whose shirt is always the same drawing: a fixed map (fm.py;
+     images of other templates are laid on FC'12 first, fm_templates.py);
    - drawn: the kit drawn from the colours and logos of team.json (build.py); Check with Claude corrects these;
    - fm27-3d, fm24-3d (the kits command only, not in the window): Football Manager 3D kits, already kit textures in
      FM's layout, converted by a fixed pixel map (fm3d.py), without crest, draft or maker's logo.
@@ -31,7 +32,18 @@ from PIL import Image
 
 from flkm.game import logos
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, cutout, fm, fm3d, kitcolours, kitfolder, lower, mapping, models, uvraster
+from flkm.photokit import (
+    PhotoKitError,
+    cutout,
+    fm3d,
+    fm_templates,
+    kitcolours,
+    kitfolder,
+    lower,
+    mapping,
+    models,
+    uvraster,
+)
 from flkm.photokit.build import build_team
 from flkm.photokit.draft import draft_team, write_team_json
 from flkm.photokit.maker import find_maker, save_maker
@@ -332,7 +344,7 @@ def _check_fm(ref: Path, only: set | None) -> None:
         if "shirt" in parts and (not only or kit in only):
             with Image.open(parts["shirt"]) as img:
                 try:
-                    fm.check(img)
+                    fm_templates.check(img)
                 except PhotoKitError as e:
                     raise PhotoKitError(f"{kit}: {e}") from None
 
@@ -385,7 +397,7 @@ def _mapped_kit(kit, parts, meshes, low, folder, crest, maker, sess, shirt_done,
     """one kit of _mapped_team: <kit>.png in folder, shirt_done set once its shirt is mapped; returns its notes"""
     views = (("front", "shirt"), ("back", "back"), ("shorts", "shorts"), ("socks", "socks"))
     photos = {view: Image.open(parts[part]) if part in parts else None for view, part in views}
-    shirt = (fm if method == "fm" else mapping).shirt(meshes, photos, None, sess)
+    shirt = (fm_templates if method == "fm" else mapping).shirt(meshes, photos, None, sess)
     shirt_done.set()
     made = lower.kit(shirt, low, photos, sess, crest=crest, maker=maker)
     Image.fromarray(made.texture).save(folder / f"{kit}.png")

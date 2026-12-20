@@ -19,12 +19,13 @@ $root = (Get-Location).Path
 & $Python -m flkm.buildfiles model
 if ($LASTEXITCODE -ne 0) { throw "the U2-Net model could not be fetched or checked" }
 
-# kit_zones.png: the texture zones of kits from photos (flkm\photokit\texture.py); fm_folds.png: the folds of
-# Football Manager kit images (flkm\photokit\fm.py); flkm.ico: the app icon, of the exe
+# kit_zones.png: the texture zones of kits from photos (flkm\photokit\texture.py); fm_folds.png, fm_wide_folds.png: the folds
+# of Football Manager kit images (flkm\photokit\fm.py, fm_templates.py); flkm.ico: the app icon, of the exe
 # and of its windows (flkm\icon.py)
 & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --name FLKitsManager --paths $root `
     --add-data "$root\flkm\photokit\kit_zones.png;flkm\photokit" `
     --add-data "$root\flkm\photokit\fm_folds.png;flkm\photokit" `
+    --add-data "$root\flkm\photokit\fm_wide_folds.png;flkm\photokit" `
     --add-data "$root\flkm\photokit\fm3d_fm27.npz;flkm\photokit" `
     --add-data "$root\flkm\photokit\fm3d_fm24.npz;flkm\photokit" `
     --add-data "$root\flkm\photokit\models\u2net.onnx;flkm\photokit\models" `

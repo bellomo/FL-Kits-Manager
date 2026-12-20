@@ -187,7 +187,9 @@ had no photo and how they were made. A kit without the shirt from the front is n
   with a sponsor or a drawing there that is no pattern; hoops follow the ones seen at the sides of the front; a slanting
   pattern becomes a zigzag). The shorts and socks are
   as above; only colours in wide areas of the shirt count for them, not the sponsor's or those of thin lines, and a
-  shirt with one such colour has it on the shorts and socks too. Any other picture is refused with a message. No kit
+  shirt with one such colour has it on the shorts and socks too. Images of another template the app knows (the *wide*
+  template: a wider shirt with longer sleeves, at any size) are first laid on FC'12, matching the two outlines and
+  armhole seams point by point and swapping their folds for FC'12's. Any other picture is refused with a message. No kit
   image comes with the app; the packs belong to their authors, so check their terms before you share a kit made from
   one.
 - **Drawing**: the kits are drawn from the colours, logos and stripes read on the photos. Without its back the kit's
@@ -411,7 +413,7 @@ listed. A kit without its shirt is not made.
 | Method | From | In the window |
 |---|---|---|
 | `mapping` | photos laid onto the game's models of each kit (the ones its `config.txt` chooses) | Photo mapping |
-| `fm` | Football Manager kit images of the FC'12 template (square PNGs, the shirt from the front) | FM mapping |
+| `fm` | Football Manager kit images of the FC'12 template or the wide one (square PNGs, the shirt from the front) | FM mapping |
 | `drawn` | the kit drawn from the colours and logos read on the photos | Drawing |
 | `fm27-3d` | Football Manager **3D kits** of FM26 and FM27 (square textures, 1024 or 2048 px) | — |
 | `fm24-3d` | Football Manager **3D kits** of FM18 to FM24 | — |
@@ -513,6 +515,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/mapping.py` | Pixel mapping: a kit's shirt from its photos (torso and back from the photos, plain sleeves and long sleeves, number colour) |
 | `flkm/photokit/back.py` | FM mapping without a back photo: the back from the low part of the front (stripes, hoops, pattern; a low sponsor left out) |
 | `flkm/photokit/fm.py` | FM mapping: the shirt's front from a Football Manager kit image by a fixed map; which images are of the template (their folds in `fm_folds.png`) |
+| `flkm/photokit/fm_templates.py` | FM mapping: images of other FM templates (the wide one, folds in `fm_wide_folds.png`) known by their shape and laid on FC'12 by a warp through matching landmarks |
 | `flkm/photokit/fm3d.py` | `kits --method fm27-3d/fm24-3d`: Football Manager 3D kits converted to the game's texture by a fixed pixel map per FM version (`fm3d_fm27.npz`, `fm3d_fm24.npz`) |
 | `flkm/photokit/kitfolder.py` | A new texture as a whole kitserver kit (every method): fonts that read, the kit's colours in `config.txt`, a kit the team has not got made from the nearest one; `kits --team-folder` |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |

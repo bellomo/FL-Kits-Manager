@@ -1,9 +1,10 @@
-"""A Football Manager kit image drawn by the tests (the FC'12 template's shape and folds in plain colours)."""
+"""A Football Manager kit image drawn by the tests (the FC'12 template's shape and folds in plain colours; wide: the
+same on the wide template of fm_templates.py)."""
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from flkm.photokit import fm
+from flkm.photokit import fm, fm_templates
 
 RED, WHITE, BLUE = (200, 30, 40), (250, 250, 250), (30, 60, 200)
 
@@ -26,6 +27,28 @@ def image(body=RED, sleeves=None, bands=(), marks=(), size=fm.SIZE, folds=True) 
         draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=colour)
     if folds:
         shade = np.exp(fm.folds(fm.SIZE))[..., None]
+        px = (np.asarray(out, np.float32) + fm.DARK) * shade - fm.DARK
+        out = Image.fromarray(np.clip(px, 0, 255).round().astype(np.uint8))
+    out.putalpha(shape)
+    return out if size == fm.SIZE else out.resize((size, size), Image.LANCZOS)
+
+
+def wide(body=RED, sleeves=None, marks=(), size=fm_templates.SIZE, folds=True) -> Image.Image:
+    """the same on the wide template (fm_templates.WIDE): its shape, its armhole seam and its folds"""
+    t = fm_templates.WIDE
+    shape = Image.new("L", (fm.SIZE, fm.SIZE), 0)
+    ImageDraw.Draw(shape).polygon(t.outline, fill=255)
+    out = Image.new("RGB", (fm.SIZE, fm.SIZE), body)
+    draw = ImageDraw.Draw(out)
+    if sleeves:
+        x, y = t.armpit
+        seam = [*t.seam, (x + 30, y + 40), (fm.SIZE, y + 40), (fm.SIZE, 0)]
+        draw.polygon(seam, fill=sleeves)
+        draw.polygon([(2 * t.axis - x, y) for x, y in seam], fill=sleeves)
+    for x0, y0, x1, y1, colour in marks:
+        draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=colour)
+    if folds:
+        shade = np.exp(fm_templates.folds(t, fm.SIZE))[..., None]
         px = (np.asarray(out, np.float32) + fm.DARK) * shade - fm.DARK
         out = Image.fromarray(np.clip(px, 0, 255).round().astype(np.uint8))
     out.putalpha(shape)
