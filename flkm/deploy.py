@@ -30,6 +30,7 @@ from pathlib import Path, PureWindowsPath
 
 from flkm import kit_sources
 from flkm.game import kitmap, kits, process, sider_ini
+from flkm.photokit import kitfolder
 from flkm.staging import Staging
 
 APP_ROOT = ".\\livecpk\\" + kitmap.APP_FOLDER  # the app's root as sider.ini names it
@@ -203,11 +204,10 @@ def _kit_folder(paths: _Paths, kit_map: kitmap.KitMap, team_id: int) -> Path | N
 def _list_kit(journal: _Journal, folder: Path, slot: str) -> None:
     """adds the kit to order.ini (players) or gk_order.ini (goalkeepers) when it is not listed"""
     path = folder / ("gk_order.ini" if slot.startswith("g") else "order.ini")
-    lines = (
-        [s.strip() for s in path.read_text(encoding="utf-8-sig").splitlines() if s.strip()] if path.is_file() else []
-    )
-    if slot not in lines:
-        journal.write(path, ("\n".join([*lines, slot]) + "\n").encode())
+    raw = path.read_bytes() if path.is_file() else b""
+    text = kitfolder.with_slot(raw.decode("utf-8-sig"), slot)
+    if text != raw.decode("utf-8-sig"):  # in the team's own list, before the competitions' (a BOM kept)
+        journal.write(path, (_BOM if raw.startswith(_BOM) else b"") + text.encode("utf-8"))
 
 
 def _put_kit(journal: _Journal, folder: Path, staging: Staging, change, listed: bool) -> None:

@@ -246,8 +246,13 @@ def test_a_texture_whose_numbers_would_not_read_stages_the_kit_with_its_fonts(tm
     assert ftex.parse((staged / "u186p1.ftex").read_bytes()).width == 256
     glyph = ftex.to_image(ftex.parse((staged / "u186p1_back.ftex").read_bytes())).getpixel((16, 8))
     assert max(glyph[:3]) < 60  # dark numbers on the white kit
-    assert team.stage_texture(staging, 186, "Test FC", "p1", navy, current).kind == "texture"  # white reads on navy
-    assert team.stage_texture(staging, 186, "Test FC", "p2", navy, None).kind == "texture"  # no kit to replace
+    assert "ShirtColor1=#f5f5f5" in (staged / "config.txt").read_text(encoding="utf-8")  # the kit's colours
+    navy_kit = team.stage_texture(staging, 186, "Test FC", "p1", navy, current)
+    assert navy_kit.kind == "kit"  # every method: a kitserver kit is staged whole, with its colours
+    assert (staging.path(navy_kit) / "u186p1_back.ftex").read_bytes() == (folder / "u186p1_back.ftex").read_bytes()
+    assert team.stage_texture(staging, 186, "Test FC", "p2", navy, None).kind == "texture"  # no kit to make it from
+    new = team.stage_texture(staging, 186, "Test FC", "g2", navy, None, {"p1": current})
+    assert (new.kind, new.texture) == ("kit", "u186g2.ftex")  # a slot the team has not got, from the nearest
 
 
 def test_place_photos_by_name_then_in_the_first_empty_cells(tmp_path):

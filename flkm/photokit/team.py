@@ -29,9 +29,9 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from flkm.game import ftex_write, logos
+from flkm.game import logos
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, cutout, fm, fm3d, kitcolours, lower, mapping, models, numbers, uvraster
+from flkm.photokit import PhotoKitError, cutout, fm, fm3d, kitcolours, kitfolder, lower, mapping, models, uvraster
 from flkm.photokit.build import build_team
 from flkm.photokit.draft import draft_team, write_team_json
 from flkm.photokit.maker import find_maker, save_maker
@@ -609,20 +609,23 @@ def open_version(folder, slot: str, version) -> None:
     write_team_json(str(path), team)
 
 
-def stage_texture(staging, team_id: int, team_name: str, slot: str, png, kit):
-    """Stages png (a PNG, or the FTEX of a version) as the texture of the team's slot, like Replace…, with the header
-    of kit (the Kit it replaces; None: none). When kit is a kitserver kit whose numbers would not read on the new
-    texture (numbers.py), the whole kit is staged instead, with its fonts in a colour that reads. Returns the change."""
-    header = kit.texture().data[:0x40] if kit else None
-    fonts = numbers.kit_fonts(kit.file.parent, numbers.texture_rgb(png)) if kit and kit.file else {}
-    if not fonts:
-        return staging.add(team_id, team_name, slot, png, header)
-    files = {p.name: p.read_bytes() for p in sorted(kit.file.parent.iterdir()) if p.is_file()} | fonts
-    files[kit.file.name] = ftex_write.kit_texture(Path(png), header)
-    return staging.add_kit(team_id, team_name, slot, files, kit.file.name, str(png))
+def stage_texture(staging, team_id: int, team_name: str, slot: str, png, kit, team_kits: dict | None = None):
+    """Stages png (a PNG, or the FTEX of a version) as the team's kit of slot, whatever method made it. kit: the Kit
+    it replaces (None: none); team_kits: slot -> the team's Kit (to make a slot it has not got; {slot: kit} when not
+    given). A kitserver kit is staged whole (kitfolder.py): its fonts recoloured where they would not read, its colours
+    in config.txt, a new slot made from the nearest one; the game's own kits get the texture alone, like Replace…,
+    with the header of the kit it replaces. Returns the change."""
+    if team_kits is None:
+        team_kits = {slot: kit} if kit else {}
+    made = kitfolder.kit_files(png, slot, team_id, team_kits)
+    if made is None:
+        return staging.add(team_id, team_name, slot, png, kit.texture().data[:0x40] if kit else None)
+    return staging.add_kit(team_id, team_name, slot, made.files, made.texture, str(png))
 
 
 def stage_textures(staging, team_id: int, team_name: str, made: MadeTeam, current: dict) -> list:
     """Stages the textures of made as the team's kits (stage_texture): each takes the header of the kit it replaces
     (current: slot -> the team's Kit, when it has one). Returns the changes."""
-    return [stage_texture(staging, team_id, team_name, s, png, current.get(s)) for s, png in made.textures.items()]
+    return [
+        stage_texture(staging, team_id, team_name, s, png, current.get(s), current) for s, png in made.textures.items()
+    ]

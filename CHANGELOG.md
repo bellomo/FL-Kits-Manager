@@ -8,6 +8,11 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   `--method fm27-3d` (FM26 and FM27 3D kits) and `--method fm24-3d` (FM18 to FM24): the square 3D texture is
   converted to the game's kit texture by a fixed pixel map, without crest, draft or maker's logo; other pictures are
   refused before any kit is written.
+- Every method: a kit staged for a team with a kitserver folder goes whole, with **its colours** (read on the new
+  texture) in `config.txt`, and a kit the team has not got (third, second goalkeeper...) is **made from the nearest
+  one** with its files renamed; Deploy lists it in the team's own kit list (`order.ini`/`gk_order.ini`), before the
+  competitions' lists (it went after them before). A font that cannot be written again keeps its colour.
+- `kits --team-folder`: also writes `<out>\team`, the team's kitserver folder with the kits made put in.
 
 ## 0.1.0
 

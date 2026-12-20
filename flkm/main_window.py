@@ -764,8 +764,10 @@ class MainWindow(QMainWindow):
             self.staging.remove(team.id, slot)
         else:
             try:
-                kit = next((k for k in self.catalog.kits(team.id) if k.slot == slot), None)
-                photo_team.stage_texture(self.staging, team.id, team.name, slot, version.texture, kit)
+                team_kits = {k.slot: k for k in self.catalog.kits(team.id)}
+                photo_team.stage_texture(
+                    self.staging, team.id, team.name, slot, version.texture, team_kits.get(slot), team_kits
+                )
             except (ftex.FtexError, ValueError, OSError) as e:
                 QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be used for this kit: {e}")
                 return

@@ -2,7 +2,8 @@
 Claude sessions on real photos).
 
     python -m flkm kits --game <game folder> --team <id> --photos <folder> --out <folder>
-                        [--method mapping|fm|drawn] [--kits home,away,third,gk] [--preview] [--makers <folder>]
+                        [--method mapping|fm|drawn|fm27-3d|fm24-3d] [--kits home,away,third,gk] [--preview]
+                        [--makers <folder>] [--team-folder]
 
 The photos are named like the window saves them (home_1.png, back_home_1.png, home_shorts_1.png, home_socks_1.png;
 the short names h1, hs, hso work too); --photos can also be the app's work folder of a team (its photos are in ref).
@@ -15,6 +16,9 @@ team's kit chooses (collar, shorts, tight kit); fm does the same with Football M
 FC'12 template, named like the photos) by a fixed map; drawn draws the kits from the colours and logos read on the
 photos. Two methods are only here, not in the window: fm27-3d (FM26 and FM27) and fm24-3d (FM18 to FM24) convert
 Football Manager 3D kits (square textures named like the photos: home.png...) by a fixed pixel map, without a crest.
+With --team-folder, <out>\team is also written: a copy of the team's kitserver folder with the kits made put in
+(photokit/kitfolder.py, as Deploy would install them): their fonts recoloured where they would not read, their colours
+in config.txt, a kit the team has not got made from the nearest one and added to order.ini/gk_order.ini.
 Exit code 0 when the kits are made, 1 on an error (its message is the last line).
 """
 
@@ -27,7 +31,7 @@ from PIL import Image
 from flkm import mannequin, render
 from flkm.game import kitmap, kits
 from flkm.game.files import GameFiles
-from flkm.photokit import PhotoKitError, models
+from flkm.photokit import PhotoKitError, kitfolder, models
 from flkm.photokit import team as photo_team
 from flkm.photokit.photo import kit_part
 
@@ -57,6 +61,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="how the kits are made (default: mapping; fm27-3d, fm24-3d: FM 3D kits)",
     )
     p.add_argument("--kits", type=_kits, help="only these kits, e.g. home,away (default: all with a photo)")
+    p.add_argument(
+        "--team-folder",
+        action="store_true",
+        help="also write <out>\\team: the team's kitserver folder with the kits made put in, ready to install",
+    )
     p.add_argument("--preview", action="store_true", help="also write preview_<kit>.png (photos, mannequin, texture)")
     p.add_argument("--makers", help="makers' logos cache (default: <out>\\makers)")
     return p.parse_args(argv)
@@ -87,10 +96,15 @@ def photos_of(folder, kits: list[str] | None = None) -> tuple[dict, list[str]]:
     return found, ignored
 
 
+def team_kits(game: GameFiles, team_id: int) -> dict:
+    """slot -> the team's Kit in the game (its kitserver folder, else the game's own)"""
+    kit_map = kitmap.load(game.sider_folder / "content" / "kits" / "map.txt")
+    return {k.slot: k for k in kits.team_kits(team_id, kit_map, game)}
+
+
 def team_models(game: GameFiles, team_id: int) -> dict:
     """slot -> the models the team's kit of that slot is worn on (its config.txt; models.of_kit)"""
-    kit_map = kitmap.load(game.sider_folder / "content" / "kits" / "map.txt")
-    return {k.slot: models.of_kit(k) for k in kits.team_kits(team_id, kit_map, game)}
+    return {slot: models.of_kit(k) for slot, k in team_kits(game, team_id).items()}
 
 
 def preview(photos: dict[str, list], texture: Path, target: Path, kit_models=None, long_sleeves=False) -> Path:
@@ -152,6 +166,10 @@ def make(args: argparse.Namespace, say, steps=print) -> None:
         say("missing: " + ", ".join(missing))
     for note in made.notes:
         say(f"note: {note}")
+    if args.team_folder:
+        for note in kitfolder.team_folder(out / "team", args.team, team_kits(game, args.team), made.textures):
+            say(f"note: {note}")
+        say(f"team folder: {out / 'team'}")
     say(f"time: {time.perf_counter() - start:.1f} s")
     if args.preview:
         if mannequin.use(game) is None:

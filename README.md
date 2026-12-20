@@ -174,6 +174,12 @@ had no photo and how they were made. A kit without the shirt from the front is n
   least); one that would not read is recoloured, in a colour of the kit where one reads well (4.5:1), else black or
   white, and the kit goes to the game with its number and name files. Backs in two strong colours (a swirl,
   pinstripes) may keep the colour they have.
+- **The kit's colours and new kits:** whatever the method, a kit staged for a team with a kitserver folder goes
+  whole, with its colours read on the new texture written into its `config.txt` (shirt, undershirt, shorts, socks:
+  the colours the game's kit menu shows). A kit the team has not got (a third kit, a second goalkeeper kit) is made
+  from its nearest kit (third from away, goalkeeper from home...), its files named for the new kit, and Deploy adds
+  it to the team's kit list (`order.ini`, `gk_order.ini`), before the lists of competitions. Teams with the game's
+  own kits get the texture alone, as before.
 - **FM mapping**: the same from Football Manager kit images instead of photos: square PNGs of the FC'12 template (420
   pixels, the shirt from the front on a transparent background), put in the *Shirt* boxes. The template draws every
   shirt in the same place, so each point of the game's shirt is taken from a known point of the image: stripes, hoops
@@ -266,6 +272,11 @@ with `fm27-3d`, FM18 to FM24 kits with `fm24-3d` (FM17 and older have another la
 is already a whole kit, so it is converted by a fixed pixel map from FM's layout to the game's, without the crest or the
 maker's logo; name the files like the photos (`home.png`, `away.png`, `third.png`, `gk.png`). Another picture (not
 square, or smaller than 256 px) is refused.
+
+`--team-folder` (any method) also writes `<out>\team`: a copy of the team's kitserver folder with the kits made put
+in as Deploy would install them (numbers and names recoloured where they would not read, the kit's colours in
+`config.txt`, a kit the team has not got made from the nearest one and added to `order.ini`/`gk_order.ini`), ready
+to copy into a kit pack. A team with the game's own kits has no folder to copy: an error.
 
 ```powershell
 .\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\fm3d\186 --out D:\kits\186 --method fm27-3d --preview
@@ -417,7 +428,7 @@ again).
 | M23 | Kit sources: every source of a team's kits (the game's own, each kitserver folder map.txt names for it, by the name of its top folder) in **Kits from** on the team page, Deploy switching all the team's kits to the one chosen; the team list filtered by source (one or more, only these, in the game now) | ✅ [`4b77554`](https://github.com/bellomo/FL-Kits-Manager/commit/4b77554), [`2e28cb1`](https://github.com/bellomo/FL-Kits-Manager/commit/2e28cb1) |
 | M24 | FM mapping: kits from Football Manager kit images (FC'12 template) by a fixed map, folds taken away; the back made from the front's stripes, hoops or pattern; shorts and socks in the kit's wide colours; numbers and names recoloured where they would not read on the new kit | ✅ [`73d889b`](https://github.com/bellomo/FL-Kits-Manager/commit/73d889b) |
 | M25 | Release 0.1.0: tag `v0.1.0`, exe zip `FLKitsManager_v0.1.0.zip` on the GitHub releases page | ✅ [`v0.1.0`](https://github.com/bellomo/FL-Kits-Manager/releases/tag/v0.1.0) |
-| M26 | FM 3D kits in the `kits` command (`--method fm27-3d` for FM26/FM27, `--method fm24-3d` for FM18 to FM24): converted by a fixed pixel map; not in the window | |
+| M26 | FM 3D kits in the `kits` command (`--method fm27-3d` for FM26/FM27, `--method fm24-3d` for FM18 to FM24): converted by a fixed pixel map; not in the window. For every method: the kit's colours in `config.txt`, a kit the team has not got made from the nearest one, `kits --team-folder` | |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -490,6 +501,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/back.py` | FM mapping without a back photo: the back from the low part of the front (stripes, hoops, pattern; a low sponsor left out) |
 | `flkm/photokit/fm.py` | FM mapping: the shirt's front from a Football Manager kit image by a fixed map; which images are of the template (their folds in `fm_folds.png`) |
 | `flkm/photokit/fm3d.py` | `kits --method fm27-3d/fm24-3d`: Football Manager 3D kits converted to the game's texture by a fixed pixel map per FM version (`fm3d_fm27.npz`, `fm3d_fm24.npz`) |
+| `flkm/photokit/kitfolder.py` | A new texture as a whole kitserver kit (every method): fonts that read, the kit's colours in `config.txt`, a kit the team has not got made from the nearest one; `kits --team-folder` |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
 | `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |
 | `flkm/photokit/kitcolours.py` | Pixel mapping: the kit's main colour, number colour and the pair for plain shorts and socks, from the seen torso front |

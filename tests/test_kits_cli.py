@@ -5,7 +5,7 @@ per kit."""
 import pytest
 from PIL import Image
 
-from conftest import shirt_photo
+from conftest import build_ftex, dxt5_block, shirt_photo
 from flkm import cli, kits_cli
 from flkm.photokit import models
 from flkm.photokit.team import MadeTeam
@@ -286,3 +286,45 @@ def test_kits_from_fm_3d_kits(fake_game, tmp_path):
     with Image.open(out / "home.png") as t:
         assert t.size == (2048, 2048)
     assert (out / "preview_home.png").is_file()
+
+
+def test_kits_team_folder_ready_to_install(fake_game, tmp_path):
+    """--team-folder: <out>\\team = the team's kitserver folder with the kits made put in (kitfolder.py)"""
+    kits_dir = fake_game / "SiderAddons" / "content" / "kits"
+    (kits_dir / "Test" / "p1").mkdir(parents=True)
+    (kits_dir / "map.txt").write_text('186, "Test"\n', encoding="utf-8")
+    (kits_dir / "Test" / "p1" / "config.txt").write_text("KitFile=u186p1\nShirtColor1=#000000\n", encoding="utf-8")
+    (kits_dir / "Test" / "p1" / "u186p1.ftex").write_bytes(build_ftex(4, 4, 4, [dxt5_block(0)]))
+    (kits_dir / "Test" / "order.ini").write_text("p1\n", encoding="utf-8")
+    src = tmp_path / "fm"
+    src.mkdir()
+    Image.new("RGB", (1024, 1024), RED).save(src / "home.png")
+    Image.new("RGB", (1024, 1024), BLUE).save(src / "away.png")
+    out = tmp_path / "out"
+    argv = ["--game", str(fake_game), "--team", "186", "--photos", str(src), "--out", str(out), "--team-folder"]
+    code, lines = run(argv, "fm27-3d")
+    assert code == 0, lines
+    team = out / "team"
+    assert "ShirtColor1=#c81e28" in (team / "p1" / "config.txt").read_text(encoding="utf-8")
+    assert (team / "p2" / "u186p2.ftex").is_file() and (team / "order.ini").read_text(encoding="utf-8") == "p1\np2\n"
+    assert f"team folder: {team}" in lines and "note: p2: a new kit (made from p1)" in lines
+    assert (kits_dir / "Test" / "order.ini").read_text(encoding="utf-8") == "p1\n"  # the game only read
+
+
+def test_kits_team_folder_of_a_team_with_the_games_own_kits(fake_game, tmp_path):
+    src = tmp_path / "fm"
+    src.mkdir()
+    Image.new("RGB", (1024, 1024), RED).save(src / "home.png")
+    argv = [
+        "--game",
+        str(fake_game),
+        "--team",
+        "7",
+        "--photos",
+        str(src),
+        "--out",
+        str(tmp_path / "o"),
+        "--team-folder",
+    ]
+    code, lines = run(argv, "fm24-3d")
+    assert code == 1 and lines[-1] == "error: the team's kits are the game's own: no kitserver folder to copy"
