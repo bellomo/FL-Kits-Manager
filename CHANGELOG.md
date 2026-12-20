@@ -2,7 +2,7 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
-## 0.2.0
+## 0.3.0
 
 - `kits` command: two methods for **Football Manager 3D kits**, only in the command (not in the window):
   `--method fm27-3d` (FM26 and FM27 3D kits) and `--method fm24-3d` (FM18 to FM24): the square 3D texture is
@@ -13,6 +13,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   one** with its files renamed; Deploy lists it in the team's own kit list (`order.ini`/`gk_order.ini`), before the
   competitions' lists (it went after them before). A font that cannot be written again keeps its colour.
 - `kits --team-folder`: also writes `<out>\team`, the team's kitserver folder with the kits made put in.
+- README: the roadmap is gone (this changelog says what changed); a **Command line** section documents the `kits`
+  command (from the exe or the source, every option, photo names, methods, what it writes).
 
 ## 0.1.0
 

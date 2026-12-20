@@ -28,7 +28,7 @@
    - [Export kits](#export)
    - [Deploy and what the app writes](#what-the-app-writes)
    - [Claude (optional)](#claude-optional)
-4. [Roadmap](#roadmap)
+4. [Command line](#command-line)
 5. [Development](#development)
    - [Code layout](#code-layout)
    - [Build and release](#build-and-release)
@@ -54,10 +54,8 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
 
 The app ships no kits and no logos: it reads what is installed in your game and edits it.
 
-> Status: early development: browsing teams and kits, importing kits and logos from packs (folder or zip), replacing
-> a kit's texture with an `.ftex`, `.png` or `.dds` file, team crests and competition logos, kits from your own
-> photos checked and corrected by Claude, Deploy and Undo work; the first release comes next. See the
-> [roadmap](#roadmap).
+> What changed in each version: [CHANGELOG.md](CHANGELOG.md). The releases (exe zip) are on the
+> [releases page](https://github.com/bellomo/FL-Kits-Manager/releases).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -258,36 +256,8 @@ To undo a try: **Cancel** before Add to changes stages nothing; after it, **Keep
 pictures pasted, the logos cut from them, the kits made) after asking: it cannot be undone, and your own photo files
 are not touched. The makers' logos stay in their cache for the next teams.
 
-**From a terminal**, without the window (to try the kit making on many teams, or in a script): the `kits` command
-makes a team's kits from a folder of photos into another folder. It only reads the game and writes only into `--out`
-(the textures `<kit>.png`, `report.txt` with what it printed and, with `--preview`, `preview_<kit>.png`: the photos,
-the kit on the mannequin and the texture side by side); nothing is staged or deployed. `--photos` can be a folder of photos named like
-`home_1.png`, `back_home_1.png`, `home_shorts_1.png`, or the team's work folder above. `--kits home,away` makes only
-those kits; `--method mapping` (the default), `--method fm` or `--method drawn` chooses the method, like the dialog; the exit code
-is 1 on an error (the last line says which).
-
-Two more methods are only in the `kits` command, not in the window: `--method fm27-3d` and `--method fm24-3d` make the
-kits from **Football Manager 3D kits** (the square textures of FM's 3D kit packs, 1024 or 2048 px): FM26 and FM27 kits
-with `fm27-3d`, FM18 to FM24 kits with `fm24-3d` (FM17 and older have another layout and are not converted). A 3D kit
-is already a whole kit, so it is converted by a fixed pixel map from FM's layout to the game's, without the crest or the
-maker's logo; name the files like the photos (`home.png`, `away.png`, `third.png`, `gk.png`). Another picture (not
-square, or smaller than 256 px) is refused.
-
-`--team-folder` (any method) also writes `<out>\team`: a copy of the team's kitserver folder with the kits made put
-in as Deploy would install them (numbers and names recoloured where they would not read, the kit's colours in
-`config.txt`, a kit the team has not got made from the nearest one and added to `order.ini`/`gk_order.ini`), ready
-to copy into a kit pack. A team with the game's own kits has no folder to copy: an error.
-
-```powershell
-.\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\fm3d\186 --out D:\kits\186 --method fm27-3d --preview
-```
-
-```powershell
-.\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview
-```
-
-While the kits are made it prints a progress bar, one line per step (`[#####...............] 1/4 maker's logo`);
-the bar is not written to `report.txt`.
+**From a terminal**, without the window, the `kits` command makes a team's kits the same way: see
+[Command line](#command-line).
 
 <a id="replace-many"></a>
 
@@ -396,39 +366,82 @@ again).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-<a id="roadmap"></a>
+<a id="command-line"></a>
 
-## 🗺️ Roadmap
+## ⌨️ Command line
 
-| Milestone | Content | Done |
+The `kits` command makes a team's kits from photos (or Football Manager kit images) without the window: to make the
+kits of many teams in a script, or in a Claude session. It **only reads the game** and writes only into `--out`;
+nothing is staged or deployed.
+
+From the exe, in PowerShell in the folder of `FLKitsManager.exe` (the zip of a release, unzipped; pipe it to
+`Out-Host`, so PowerShell waits for it and shows what it prints):
+
+```powershell
+.\FLKitsManager.exe kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview | Out-Host
+```
+
+From the source (see [Development](#development)):
+
+```powershell
+.\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\photos\186 --out D:\kits\186 --preview
+```
+
+`kits --help` lists the options:
+
+| Option | What it does |
+|---|---|
+| `--game <folder>` | the folder of SP Football Life 2027 (only read) |
+| `--team <id>` | the team's id in the game (shown on the team page) |
+| `--photos <folder>` | the photos or kit images, named by kit (below); or the team's work folder of Kits from photos (`%APPDATA%\FLKitsManager\photokits\<team id>`, its photos are in `ref`) |
+| `--out <folder>` | where everything is written (made if missing) |
+| `--method <name>` | how the kits are made: `mapping` (default), `fm`, `drawn`, `fm27-3d`, `fm24-3d` (below) |
+| `--kits home,away,third,gk` | only these kits (default: every kit with a photo) |
+| `--preview` | also writes `preview_<kit>.png`: the photos, the kit on the game's mannequin (front, side, back) and the texture side by side |
+| `--team-folder` | also writes `<out>\team`, the team's kitserver folder with the kits made put in (below) |
+| `--makers <folder>` | the cache of the makers' logos (default: `<out>\makers`; the window's is `%APPDATA%\FLKitsManager\makers`) |
+
+**Names of the photos.** One kit per name: `home`, `away`, `third`, `gk`. The shirt from the front is `home_1.png`
+(or `home.png`, `h1.jpg`); the back `back_home_1.png`; the shorts `home_shorts_1.png` (`hs`); the socks
+`home_socks_1.png` (`hso`); the same with `away` (`a`), `third` (`t`), `gk` (`g`). Other pictures are ignored and
+listed. A kit without its shirt is not made.
+
+**Methods.**
+
+| Method | From | In the window |
 |---|---|---|
-| M0 | Project skeleton, tests, exe built by GitHub Actions | ✅ [`3f7e7a6`](https://github.com/bellomo/FL-Kits-Manager/commit/3f7e7a6) |
-| M1 | Read the game: sider.ini, kitserver map, CPK, FTEX textures, team catalog by federation, country and league, which kit each team uses | ✅ [`de8cefa`](https://github.com/bellomo/FL-Kits-Manager/commit/de8cefa) |
-| M2 | Team list and team page, kits folded and unrolled | ✅ [`39314f2`](https://github.com/bellomo/FL-Kits-Manager/commit/39314f2) |
-| M3 | Staging, deploy, undo | ✅ [`6b99c15`](https://github.com/bellomo/FL-Kits-Manager/commit/6b99c15) |
-| M4 | Import whole kits from kit packs, folder or zip (match by id and name); PNG and DDS images | ✅ [`2103776`](https://github.com/bellomo/FL-Kits-Manager/commit/2103776), [`0e554a2`](https://github.com/bellomo/FL-Kits-Manager/commit/0e554a2) |
-| M5 | Logos: view and replace crests and competition logos | ✅ [`942d72e`](https://github.com/bellomo/FL-Kits-Manager/commit/942d72e) |
-| M6 | Kits from photos loaded by the user (end-to-end script) | ✅ [`bbadf03`](https://github.com/bellomo/FL-Kits-Manager/commit/bbadf03), [`48e61f6`](https://github.com/bellomo/FL-Kits-Manager/commit/48e61f6), [`fce889d`](https://github.com/bellomo/FL-Kits-Manager/commit/fce889d) |
-| M7 | Claude: detection, account and plan, a window before every run (usage estimate, limits and warning), run log | ✅ [`5b506c7`](https://github.com/bellomo/FL-Kits-Manager/commit/5b506c7), [`9b552bc`](https://github.com/bellomo/FL-Kits-Manager/commit/9b552bc), [`4593542`](https://github.com/bellomo/FL-Kits-Manager/commit/4593542) |
-| M8 | Checks with Claude: a kit or a team's kits made from photos checked and corrected with Sonnet or Opus, progress window with Cancel | ✅ [`b0300fb`](https://github.com/bellomo/FL-Kits-Manager/commit/b0300fb) |
-| M9 | Release 0.0.1: tag `v0.0.1`, exe zip `FLKitsManager_v0.0.1.zip` on the GitHub releases page | ✅ [`v0.0.1`](https://github.com/bellomo/FL-Kits-Manager/releases/tag/v0.0.1) |
-| M10 | `kits` command: kits from photos in a terminal, without the window (`--preview` pictures) | ✅ [`ca1343d`](https://github.com/bellomo/FL-Kits-Manager/commit/ca1343d) |
-| M11 | Mannequin: the game's own 3D kit models (FMDL, read from the CPKs) wear the kits, front, side and back; views Mannequin and Texture | ✅ [`e8ae70e`](https://github.com/bellomo/FL-Kits-Manager/commit/e8ae70e) |
-| M12 | Pixel mapping, cutout: the garment cut out of each photo with U2-Net (onnxruntime), GrabCut without the model | ✅ [`b07a56c`](https://github.com/bellomo/FL-Kits-Manager/commit/b07a56c) |
-| M13 | Pixel mapping, folds and shadows taken away from the photos; the smooth map from the photo to the model | ✅ [`ae30de3`](https://github.com/bellomo/FL-Kits-Manager/commit/ae30de3) |
-| M14 | Pixel mapping, shirt: the photos mapped onto the shirt model, plain sleeves (short and long; the long sleeves' cuffs share the texture with the shorts) and back without a photo, number colour | ✅ [`7f471e9`](https://github.com/bellomo/FL-Kits-Manager/commit/7f471e9) |
-| M15 | Pixel mapping, shorts and socks: from their photos, else plain (shorts the darker colour with the crest and the maker's logo where the game puts them, socks the lighter) | ✅ [`9a29974`](https://github.com/bellomo/FL-Kits-Manager/commit/9a29974) |
-| M16 | Pixel mapping in the app: the new method by default, the drawn one as an option (dialog, settings, `kits --method`); each kit made and shown on the models its config.txt chooses (collar, shorts, tight kit) | ✅ [`7f8813a`](https://github.com/bellomo/FL-Kits-Manager/commit/7f8813a) |
-| M17 | Exe with the U2-Net model (fetched and checked by the build, license notes) | ✅ [`8dae11e`](https://github.com/bellomo/FL-Kits-Manager/commit/8dae11e) |
-| M18 | Kit versions: the game's kit kept as `default`, each kit from photos a new version (`mapping 1`, `drawn 1`, ...) with its photos; the team page chooses the version of each kit, Deploy installs it | ✅ [`534c8b8`](https://github.com/bellomo/FL-Kits-Manager/commit/534c8b8) |
-| M19 | Shorts and socks colour: after the kits are made, change the colour of the shorts and of the socks, choosing among the kit's colours | ✅ [`62a1b31`](https://github.com/bellomo/FL-Kits-Manager/commit/62a1b31) |
-| M20 | Progress while the kits are made from photos, with both methods (mapping and drawn): a progress bar in the dialog (and in the `kits` command) with the kit and the step it is at (mapping: cut-out, mapping, shorts and socks; drawn: draft, logos, drawing) | ✅ [`6de00ab`](https://github.com/bellomo/FL-Kits-Manager/commit/6de00ab) |
-| M21 | Export kits: choose teams, leagues or nations (any mix) and export one zip with the kit folders ready to install in FL27 and a `map.txt` with the lines of the exported teams | ✅ [`e7ed932`](https://github.com/bellomo/FL-Kits-Manager/commit/e7ed932) |
-| M22 | Save and edit kits: **Save** keeps the kits made from photos as versions without adding them to the changes (no Deploy needed); a saved version opens again in Kits from photos with its photos and colours, to change the shorts and socks colour, or change or add photos and make the kits again (saved as a new version) | ✅ [`2281421`](https://github.com/bellomo/FL-Kits-Manager/commit/2281421) |
-| M23 | Kit sources: every source of a team's kits (the game's own, each kitserver folder map.txt names for it, by the name of its top folder) in **Kits from** on the team page, Deploy switching all the team's kits to the one chosen; the team list filtered by source (one or more, only these, in the game now) | ✅ [`4b77554`](https://github.com/bellomo/FL-Kits-Manager/commit/4b77554), [`2e28cb1`](https://github.com/bellomo/FL-Kits-Manager/commit/2e28cb1) |
-| M24 | FM mapping: kits from Football Manager kit images (FC'12 template) by a fixed map, folds taken away; the back made from the front's stripes, hoops or pattern; shorts and socks in the kit's wide colours; numbers and names recoloured where they would not read on the new kit | ✅ [`73d889b`](https://github.com/bellomo/FL-Kits-Manager/commit/73d889b) |
-| M25 | Release 0.1.0: tag `v0.1.0`, exe zip `FLKitsManager_v0.1.0.zip` on the GitHub releases page | ✅ [`v0.1.0`](https://github.com/bellomo/FL-Kits-Manager/releases/tag/v0.1.0) |
-| M26 | FM 3D kits in the `kits` command (`--method fm27-3d` for FM26/FM27, `--method fm24-3d` for FM18 to FM24): converted by a fixed pixel map; not in the window. For every method: the kit's colours in `config.txt`, a kit the team has not got made from the nearest one, `kits --team-folder` | |
+| `mapping` | photos laid onto the game's models of each kit (the ones its `config.txt` chooses) | Photo mapping |
+| `fm` | Football Manager kit images of the FC'12 template (square PNGs, the shirt from the front) | FM mapping |
+| `drawn` | the kit drawn from the colours and logos read on the photos | Drawing |
+| `fm27-3d` | Football Manager **3D kits** of FM26 and FM27 (square textures, 1024 or 2048 px) | — |
+| `fm24-3d` | Football Manager **3D kits** of FM18 to FM24 | — |
+
+A 3D kit is already a whole kit: it is converted by a fixed pixel map from FM's layout to the game's, without the
+crest, the maker's logo or the other photos (`home.png`, `away.png`, `third.png`, `gk.png`). FM17 and older 3D kits
+have another layout and are not converted; a picture that is not square or is smaller than 256 px is refused before
+any kit is written.
+
+**What it writes into `--out`:**
+
+- `<kit>.png`: the kit's texture (2048x2048), with the work files: the copies of the photos in `ref` (and, for
+  the photo methods, the logos cut from them and `team.json`);
+- `report.txt`: everything it printed (the method, the team, each kit made and its slot, the kits missing, notes,
+  the time), without the progress bar; the last line is the error, if any;
+- with `--preview`, `preview_<kit>.png`;
+- with `--team-folder`, `team\`: a copy of the team's kitserver folder (the one `map.txt` names for it) with the kits
+  made put in as Deploy would install them: the numbers and names recoloured where they would not read, the kit's
+  colours in `config.txt`, a kit the team has not got (a third kit, a second goalkeeper kit) made from its nearest
+  one and added to `order.ini`/`gk_order.ini`. Ready to copy into a kit pack with its line in `map.txt`. A team with
+  the game's own kits has no folder to copy: an error.
+
+While the kits are made it prints a progress bar, one line per step (`[#####...............] 1/4 maker's logo`).
+The exit code is 0 when the kits are made, 1 on an error.
+
+An example with Football Manager 3D kits, with the team's folder ready to install:
+
+```powershell
+.\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\fm3d\186 --out D:\kits\186 --method fm27-3d --team-folder --preview
+```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
