@@ -445,6 +445,53 @@ An example with Football Manager 3D kits, with the team's folder ready to instal
 .\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\fm3d\186 --out D:\kits\186 --method fm27-3d --team-folder --preview
 ```
 
+<a id="fantasy-kits"></a>
+
+### 🎨 Fantasy kits
+
+The `fantasy` command makes invented but believable kits for the teams that wear generic ones (Mod Studio's drawn kits,
+a missing goalkeeper's kit...). A team with some real shirts keeps them; only its generic ones are made, with the same
+sponsors, maker and number font. **They carry real makers and sponsors: for your own game only, never in a published
+pack.** There is no window for it: only this command. The whole method is in
+[`docs/fantasy-kits.md`](docs/fantasy-kits.md).
+
+```powershell
+$game = "D:\Program Files\SP Football Life 2027"
+.\.venv\Scripts\python -m flkm fantasy scan --game $game                       # which shirts are generic
+.\.venv\Scripts\python -m flkm fantasy fonts --game $game                      # number fonts, from the game's kits
+.\.venv\Scripts\python -m flkm fantasy prepare --game $game --country Mali     # colours, makers, sponsors (web, slow)
+.\.venv\Scripts\python -m flkm fantasy paint --game $game --country Mali       # the textures
+.\.venv\Scripts\python -m flkm fantasy sheet --game $game --country Mali       # control sheets, to look at them
+.\.venv\Scripts\python -m flkm fantasy build --game $game --country Mali       # the kitserver folders
+.\.venv\Scripts\python -m flkm fantasy install --game $game --country Mali     # into the game (closed)
+.\.venv\Scripts\python -m flkm fantasy check --game $game --country Mali       # are they the painted ones?
+```
+
+| Option | What it does |
+|---|---|
+| `--game <folder>` | the folder of SP Football Life 2027 (default: the one the window uses) |
+| `--data <folder>` | the folder of the work (default: `%APPDATA%\FLKitsManager\fantasy`) |
+| `--country A,B` | only these countries (default: all) |
+| `--team 1,2` | only these teams, by id (not for `prepare`: a league's teams share out the sponsors); `paint` keeps their kits, unless `--seed` or `--alone` asks for others |
+| `--jobs N` | processes at the same time (default 8) |
+| `--seed N` | `paint`: the same seed gives the same pictures, another one gives other kits (default 0) |
+| `--alone` | `paint`: each team by itself, whatever the others have |
+| `--replay --out <folder>` | `paint`: every kit again from its memory, and says whether the pictures are the same |
+| `--only shirts`, `--only keepers` | `paint`: only these kits |
+| `--out <folder>` | `paint`: elsewhere than in the country's folder |
+| `--offline` | `prepare`, `logo`: asks nothing on the web, uses only what was asked before |
+| `--banks` | `prepare`: banks may be sponsors too, never central banks (without it only a few financial companies are) |
+| `--name`, `--file` or `--commons`, `--on-white`, `--box` | `logo`: adds a logo found by hand |
+| `--close` | `sheet`: the chests beside the real shirt they were made like |
+| `--dry` | `install`: only says what it would do |
+
+**What it writes.** Everything goes into the data folder, except `install` and `undo`: `install` copies the kits into
+`SiderAddons\content\kits\FantasyKits` and writes their lines in `map.txt`, in two marked blocks of their own;
+`map.txt` is copied beside itself first, and nothing is written while the game is running. `undo` takes the lines out:
+the teams go back to the kits they had. After a new Deploy from the window, run `install` again (its lines go last).
+`prepare` asks Wikidata and Wikimedia Commons, slowly, for companies, towns and logos; the questions name only the
+country or the company, and every answer is kept. The exit code is 0, or 1 on an error or when something is wrong.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <a id="development"></a>
@@ -467,8 +514,16 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 
 | Path | Content |
 |---|---|
-| `flkm/cli.py` | Command line of the exe (`--game <folder>`, `--smoke-test`, `kits ...`) |
+| `flkm/cli.py` | Command line of the exe (`--game <folder>`, `--smoke-test`, `kits ...`, `fantasy ...`) |
 | `flkm/kits_cli.py` | The `kits` command: a team's kits from photos into a folder, without the window |
+| `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
+| `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
+| `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
+| `flkm/fantasy/recipes.py`, `prints.py`, `motifs.py`, `cloth.py`, `fabric.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, the cloth's grain, the finished texture |
+| `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read |
+| `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |
+| `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: number fonts from real kits; the kitserver files (fine DXT5, `config.txt`, numbers that read) |
+| `flkm/fantasy/corrections.py`, `tables.py`, `data/` | Fantasy kits: the corrections made by hand and the other tables, the fabrics |
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
@@ -536,6 +591,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/team.py` | A team from its photos: crest from the game, maker from the cache, the kits mapped or drawn, textures staged for Deploy |
 | `flkm/photokit/models.py` | The game's kit models a kit is worn on, from its `config.txt` (collar, shorts, tight kit), and their meshes |
 | `tests/` | One test file per module, `test_rule_*.py` for repository rules |
+| `tests/fake_cloth.py`, `fake_real.py`, `fake_fantasy.py` | Made-up cloth, real shirts and a small game for the tests of the fantasy kits |
 | `tests/fake_claude.py` | A fake Claude Code for the tests: it answers what the real one answers (and can wait to be cancelled) |
 | `scripts/build.ps1` | Builds the one-folder exe with the U2-Net model and the license notes, and smoke-tests it (local hook and release) |
 | `flkm/buildfiles.py` | For the build: the U2-Net model fetched once and checked by its SHA256; the packages' license files |

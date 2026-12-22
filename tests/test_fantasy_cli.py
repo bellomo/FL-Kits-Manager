@@ -1,0 +1,267 @@
+"""The `fantasy` command (fantasy_cli.py): every step on a fake game, from the scan to the kits in map.txt and back."""
+
+import json
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import pytest
+from fake_cloth import wear
+from fake_fantasy import logos, make, painted
+from PIL import Image
+from test_fantasy_logofiles import word
+
+from flkm import cli, fantasy_cli, mannequin
+from flkm.fantasy import FantasyError, cloth, install, paint, painting, workshop
+from flkm.game import kitmap
+
+
+@pytest.fixture
+def run(game, tmp_path, monkeypatch):
+    """a step in this process, on the fake game and a data folder of its own"""
+    wear(monkeypatch, whole=True)
+    make(game, monkeypatch)
+    monkeypatch.setattr(cloth, "ready", lambda files=None: None)
+    monkeypatch.setattr(install.process, "game_running", lambda: False)
+    monkeypatch.setattr(install.install, "__defaults__", (False, lambda: False))
+    monkeypatch.setattr(install.undo, "__defaults__", (None, lambda: False))
+    data = tmp_path / "data"
+
+    def step(*argv, jobs="1"):
+        said = []
+        code = fantasy_cli.main([*argv, "--game", str(game), "--data", str(data), "--jobs", jobs], out=said.append)
+        return code, said
+
+    step.data, step.game, step.map = data, game, install.map_file(game)
+    return step
+
+
+def test_every_step_from_the_scan_to_the_game_and_back(run):
+    before = run.map.read_bytes()
+    logos(run.data)
+    assert run("scan")[1] == ["2 teams with generic shirts, 5 shirts"]
+    assert run("fonts") == (0, ["2 fonts"])
+    code, said = run("prepare", "--offline")
+    assert code == 0 and said[-1] == "2 teams prepared" and any("written in letters" in s for s in said)
+    code, said = run("paint")
+    assert (code, said) == (0, ["2 teams painted"])
+    pictures = {p.relative_to(run.data): p.read_bytes() for p in run.data.glob("*/*/out/*/*.png")}
+    assert sorted({p.name for p in pictures}) == ["g1.png", "p1.png", "p2.png", "p3.png"] and len(pictures) == 6
+
+    code, said = run("paint", "--replay", "--team", "102", "--out", str(run.data / "again"))
+    assert (code, said) == (0, ["1 teams painted again, 0 not the same"])
+
+    assert run("build")[1] == ["2 teams built"]
+    assert run("install", "--dry")[1] == ["2 teams would be installed; nothing written"]
+    assert run.map.read_bytes() == before
+    code, said = run("install")
+    assert code == 0 and "map.txt as it was" in said[0] and said[-1] == "2 teams installed in FantasyKits"
+    assert run("install") == (0, ["2 teams installed in FantasyKits"])  # again: the map is as it must be
+    assert run("check") == (0, ["2 teams, 0 wrong"])
+    assert kitmap.load(run.map).entries[101].folder == "FantasyKits\\Serbia\\First League\\Rudar Test"
+    assert run("scan")[1] == ["2 teams with generic shirts, 5 shirts"]  # the kits under the fantasy ones
+    assert run("undo", "--team", "101")[1][-1] == "the teams are back to the kits they had"
+    assert kitmap.load(run.map).entries[101].folder == "gen"
+    assert run("undo")[0] == 0 and run.map.read_bytes().lstrip(b"\xef\xbb\xbf") == before
+    assert run("undo")[1] == ["no fantasy kits in map.txt"]
+
+
+# ---------------------------------------------------------------- the steps, one by one
+
+
+def test_the_drawing_is_the_same_for_the_same_seed(run, monkeypatch):
+    seen = []
+    painted(run.data)
+    painted(run.data, team_id=102)
+    monkeypatch.setattr(painting, "paint_group", lambda job: seen.append(job) or [(t["id"], None) for t, _ in job[3]])
+    assert run("paint", "--seed", "7", "--only", "shirts", "--out", str(run.data / "o")) == (0, ["2 teams painted"])
+    ((data, out, seed, group),) = seen
+    assert (seed, out) == (7, run.data / "o" / "fantasy" / "Serbia") and group[0][1] == ["p1", "p2", "p3"]
+    run("paint", "--alone")
+    assert len(seen) == 1 + 4  # two teams, their shirts and then their keepers
+
+
+def test_some_teams_by_themselves(run, monkeypatch):
+    painted(run.data)
+    painted(run.data, team_id=102, todo=["g1"], plans={})
+    seen = []
+    monkeypatch.setattr(painting, "paint_again", lambda job: seen.append(job) or [(job[3]["id"], "trouble")])
+    code, said = run("paint", "--team", "101,102", "--only", "shirts")
+    assert code == 1 and said == ["101: trouble", "1 teams painted; 1 with something wrong"]
+    assert seen[0][4] == ["p1", "p2", "p3"]
+    assert run("paint", "--team", "5")[1] == ["error: none of those teams is prepared"]
+
+
+def test_other_kits_for_one_team(run, monkeypatch):
+    painted(run.data)
+    seen = []
+    monkeypatch.setattr(painting, "paint_group", lambda job: seen.append(job) or [(101, None)])
+    out = run.data / "try"
+    assert run("paint", "--team", "101", "--seed", "4", "--out", str(out)) == (0, ["1 teams painted"])
+    run("paint", "--team", "101", "--alone")
+    assert [(job[1], job[2]) for job in seen] == [
+        (out / "fantasy" / "Serbia", 4),
+        (run.data / "fantasy" / "Serbia" / "out", 0),
+    ]
+    assert seen[0][3][0][1] == ["p1", "p2", "p3", "g1"]
+
+
+def test_many_teams_say_how_far_they_are(run):
+    command = fantasy_cli.Command(fantasy_cli.parse_args(["scan"]), said := [].append)
+    said = []
+    command.say = said.append
+    assert command.told((i, None) for i in range(401)) == 401 and said == ["200 teams", "400 teams"]
+
+
+def test_sheets(run, monkeypatch):
+    folder = painted(run.data)
+    painted(run.data, team_id=102, slots=())
+    assert run("sheet", "--close") == (0, [str(folder / "sheets" / "close_1.png"), "1 teams"])
+    assert run("sheet")[1] == ["error: the game's models cannot be read"]
+    monkeypatch.setattr(mannequin, "use", lambda files: True)
+    assert run("sheet") == (0, [str(folder / "sheets" / "kits_1.png"), "1 teams"])
+
+
+def test_a_logo_found_by_hand(run, tmp_path, monkeypatch):
+    word().save(tmp_path / "a.png")
+    code, said = run("logo", "--name", "mine", "--file", str(tmp_path / "a.png"), "--on-white", "--box", "0,0,50,100")
+    assert code == 0 and said[0].endswith("mine, better as mono")
+    with Image.open(run.data / "logos" / "color" / "mine.png") as im:
+        assert im.width < 300
+    asked = []
+    data = (tmp_path / "a.png").read_bytes()
+    monkeypatch.setattr(fantasy_cli.Web, "picture", lambda self, title: asked.append(title) or data)
+    assert run("logo", "--name", "web", "--commons", "File:A.svg")[0] == 0 and asked == ["File:A.svg"]
+    assert "no picture" in run("logo", "--name", "x", "--file", "none.png")[1][0]
+    (tmp_path / "b.png").write_bytes(b"text")
+    assert "cannot be read" in run("logo", "--name", "x", "--file", str(tmp_path / "b.png"))[1][0]
+
+
+def test_steps_out_of_order_are_said(run):
+    assert run("prepare")[1] == ["error: no scan yet: run the scan step first"]
+    assert "nothing prepared" in run("paint")[1][0]
+    (run.data / "scan.json").parent.mkdir(exist_ok=True)
+    (run.data / "scan.json").write_text("{}")
+    assert "whole countries" in run("prepare", "--team", "5")[1][0]
+    painted(run.data)
+    assert "not built" in run("install")[1][0]
+    assert "fonts step" in run("build")[1][0]
+
+
+def test_banks_may_be_asked_for(run, monkeypatch):
+    run.data.mkdir()
+    (run.data / "scan.json").write_text("{}")
+    asked, real = [], workshop.Prepare
+    monkeypatch.setattr(workshop, "Prepare", lambda *a, **k: asked.append(k) or real(*a, **k))
+    assert run("prepare", "--offline")[0] == run("prepare", "--offline", "--banks")[0] == 0
+    assert asked == [{"banks": False}, {"banks": True}]
+
+
+def test_what_prepare_leaves_out_is_said(run):
+    run.data.mkdir()
+    (run.data / "scan.json").write_text(json.dumps({"103": {"p1": "S"}, "102": {"p3": "S"}}))
+    logos(run.data)
+    code, said = run("prepare", "--offline")
+    assert code == 0 and "left out: 103 Ghost: the game's own kits, no kitserver folder" in said
+    assert "Serbia: 1 teams (coherent)" in said
+
+
+def test_a_font_that_is_not_in_the_game(run, monkeypatch):
+    monkeypatch.setattr(fantasy_cli.fontstore, "build", lambda *a: ["Lost FC"])
+    monkeypatch.setattr(fantasy_cli.fontstore, "load", lambda *a: {"a": 1})
+    assert run("fonts")[1] == ["not in this game: the font of Lost FC", "1 fonts"]
+
+
+def test_teams_that_cannot_be_built(run):
+    assert run("fonts")[0] == 0
+    painted(run.data, slots=("p1",))
+    code, said = run("build")
+    assert code == 1 and "not painted: p2, p3, g1" in said[0] and said[-1] == "1 teams built; 1 with something wrong"
+
+
+def test_a_map_that_gives_other_kits(run):
+    painted(run.data)
+    code, said = run("check")
+    assert code == 1 and "map.txt gives it" in said[0]
+
+
+def test_what_is_wrong_in_the_kits(run, monkeypatch):
+    folder = painted(run.data)
+    now = Path("x")
+    monkeypatch.setattr(fantasy_cli.kitfiles, "wrong", lambda made, now, todo: ["p1", "g1"])
+    team = workshop.teams_of(folder)[0]
+    assert fantasy_cli.check_team((folder, team, now, now)) == (101, "p1, g1")
+
+
+# ---------------------------------------------------------------- options
+
+
+def test_defaults():
+    a = fantasy_cli.parse_args(["paint"])
+    assert (a.seed, a.jobs, a.only, a.country, a.team) == (0, fantasy_cli.JOBS, "all", None, None)
+    a = fantasy_cli.parse_args(["paint", "--country", "Mali, Chad", "--team", "1,2"])
+    assert (a.country, a.team) == (["Mali", "Chad"], [1, 2])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["dance"],
+        ["paint", "--team", "x"],
+        ["logo", "--name", "a"],
+        ["logo", "--name", "a", "--file", "b", "--commons", "c"],
+        ["logo", "--name", "a", "--file", "b", "--box", "1,2"],
+        ["paint", "--replay"],
+        ["paint", "--seed", "-1"],
+        ["paint", "--jobs", "0"],
+    ],
+)
+def test_options_that_make_no_sense(argv, capsys):
+    with pytest.raises(SystemExit):
+        fantasy_cli.parse_args(argv)
+    assert "error" in capsys.readouterr().err
+
+
+def test_the_game_folder(tmp_path, home):
+    said = []
+    assert fantasy_cli.main(["scan"], out=said.append) == 1 and "--game" in said[0]
+    assert fantasy_cli.main(["scan", "--game", str(tmp_path)], out=said.append) == 1 and "no game in" in said[1]
+
+
+def test_the_data_folder_is_the_apps_own(home):
+    assert fantasy_cli.Command(fantasy_cli.parse_args(["scan"]), print).data == home / "fantasy"
+
+
+def test_the_cloth_is_measured_from_the_game_only_once(run, home, monkeypatch):
+    asked = []
+    monkeypatch.setattr(cloth, "ready", asked.append)
+    painted(run.data)
+    monkeypatch.setattr(paint, "paint", lambda *a: None)
+    monkeypatch.setattr(workshop, "ready", lambda data: None)
+    run("paint", "--only", "shirts")
+    cloth.cache_file().parent.mkdir(parents=True, exist_ok=True)
+    cloth.cache_file().touch()
+    run("paint", "--only", "shirts")
+    assert asked[0] is not None and asked[1] is None
+
+
+def test_more_processes(run, monkeypatch):
+    args = fantasy_cli.parse_args(["paint", "--jobs", "2", "--data", str(run.data), "--game", str(run.game)])
+    command = fantasy_cli.Command(args, print)
+    for pool in (command.pool(), command.painters()):
+        assert isinstance(pool, ProcessPoolExecutor)
+        pool.shutdown()
+    assert run("scan", jobs="2")[1] == ["2 teams with generic shirts, 5 shirts"]  # really in two
+
+
+def test_the_command_of_the_app(monkeypatch):
+    asked = []
+    monkeypatch.setattr(fantasy_cli, "main", lambda argv: asked.append(argv) or 3)
+    assert cli.main(["fantasy", "scan", "--jobs", "1"]) == 3 and asked == [["scan", "--jobs", "1"]]
+
+
+def test_an_error_is_one_line(run, monkeypatch):
+    def broken(self):
+        raise FantasyError("a reason")
+
+    monkeypatch.setattr(fantasy_cli.Command, "scan", broken)
+    assert run("scan") == (1, ["error: a reason"])

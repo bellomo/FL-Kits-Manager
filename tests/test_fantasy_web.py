@@ -1,0 +1,268 @@
+import io
+import json
+import urllib.error
+
+import pytest
+
+from flkm.fantasy import web
+from flkm.fantasy.web import Web, WebError
+
+
+class Site:
+    """answers by a part of the question; each question asked is written down"""
+
+    def __init__(self, **answers):
+        self.answers, self.asked = answers, []
+
+    def __call__(self, url, params=None, **more):
+        self.asked.append(what := f"{url} {params}")
+        for part, answer in self.answers.items():
+            if part in what:
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+        raise WebError("400")
+
+
+def rows(*found):
+    return {"results": {"bindings": [{k: {"value": str(v)} for k, v in r.items()} for r in found]}}
+
+
+COUNTRIES = rows(
+    {"c": "http://x/Q403", "iso": "RS", "cLabel": "Serbia", "alts": "Srbija|Republic of Serbia"},
+    {"c": "http://x/Q912", "iso": "ML", "cLabel": "Mali"},
+)
+
+
+def ask(tmp_path, said=None, **answers):
+    site = Site(**{"wdt:P297": COUNTRIES} | answers)
+    return Web(tmp_path / "cache", site, (said if said is not None else []).append), site
+
+
+# ---------------------------------------------------------------- one page
+
+
+class Answer(io.BytesIO):
+    pass
+
+
+def opener(*answers):
+    left = list(answers)
+
+    def open_(request, timeout):
+        a = left.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return Answer(a)
+
+    return open_
+
+
+def refused(code, **headers):
+    return urllib.error.HTTPError("http://x", code, "no", headers, None)
+
+
+def test_a_page_is_asked_slowly_and_without_saying_who_asks():
+    slept, seen = [], []
+
+    def open_(request, timeout):
+        seen.append(request)
+        return Answer(b"data")
+
+    assert web.fetch("http://x", {"q": "a b"}, opener=open_, sleep=slept.append) == b"data"
+    assert seen[0].full_url == "http://x?q=a+b" and slept == [1.5]
+    assert "@" not in seen[0].get_header("User-agent")
+
+
+def test_it_waits_as_the_site_asks():
+    slept = []
+    page = opener(refused(429, **{"Retry-After": "7"}), refused(429), refused(503), OSError("cut"), b"ok")
+    assert web.fetch("http://x", opener=page, sleep=slept.append) == b"ok"
+    assert slept == [7, 40, 9, 12, 1.5]
+
+
+@pytest.mark.parametrize("errors", [[refused(404)], [refused(400)], [refused(500), refused(500)], [OSError("x")] * 6])
+def test_it_gives_up(errors):
+    with pytest.raises(WebError):
+        web.fetch("http://x", opener=opener(*errors), sleep=lambda s: None)
+
+
+# ---------------------------------------------------------------- answers kept
+
+
+def test_an_answer_is_asked_once_and_kept(tmp_path):
+    w, site = ask(tmp_path)
+    assert w.countries()["RS"] == {"q": "Q403", "name": "Serbia", "alts": ["Srbija", "Republic of Serbia"]}
+    assert w.countries()["XK"]["name"] == "Kosovo"
+    again = Web(tmp_path / "cache", None)
+    assert again.countries()["ML"]["q"] == "Q912" and len(site.asked) == 1
+
+
+def test_a_question_that_failed_is_said_and_not_asked_again(tmp_path):
+    said = []
+    w, site = ask(tmp_path, said)
+    assert w.optional(w.waters, "RS") == [] == w.optional(w.waters, "RS")
+    assert len([q for q in site.asked if "P206" in q]) == 1 and len(said) == 1
+
+
+def test_offline_nothing_is_asked_and_nothing_half_known_kept(tmp_path):
+    said = []
+    w = Web(tmp_path / "cache", None, said.append)
+    assert w.optional(w.sights, "RS") == [] and w.iso_of("Serbia") is None
+    assert not (tmp_path / "cache").exists() and all("--offline" in s for s in said)
+    with pytest.raises(WebError, match="offline"):
+        w.picture("A.png")
+
+
+def test_a_cut_answer_is_an_error(tmp_path):
+    w, _ = ask(tmp_path, P206=b'{"results": {"bind')
+    with pytest.raises(WebError, match="cut short"):
+        w.waters("RS")
+
+
+def test_countries_as_the_game_names_them(tmp_path):
+    w, _ = ask(tmp_path)
+    assert (w.iso_of("SERBIA"), w.iso_of("srbija"), w.iso_of("Nowhere")) == ("RS", "RS", None)
+    from flkm.fantasy.tables import table
+
+    name, iso = next(iter(table("brands")["countries"].items()))
+    assert w.iso_of(name) == iso
+    with pytest.raises(WebError, match="no country"):
+        w.waters("ZZ")
+
+
+# ---------------------------------------------------------------- the lists
+
+
+COMPANY = {
+    "c": "http://x/Q1",
+    "cLabel": "Delta",
+    "sl": 12,
+    "emp": "5e3",
+    "coord": "Point(20.5 44.8)",
+    "inds": "food",
+    "types": "business",
+}
+
+
+def test_companies(tmp_path):
+    w, _ = ask(tmp_path, P452=rows(COMPANY, COMPANY, {"c": "http://x/Q2", "cLabel": "Bank", "emp": "many"}))
+    a, b = w.companies("RS")
+    assert a == {
+        "q": "Q1",
+        "name": "Delta",
+        "logo": None,
+        "emp": 5000,
+        "coord": (44.8, 20.5),
+        "links": 12,
+        "labels": "food|business",
+    }
+    assert (b["emp"], b["coord"], b["links"], b["labels"]) == (None, None, 0, "|")
+
+
+def test_companies_of_a_large_country_some_at_a_time(tmp_path):
+    first = rows(*({"c": f"http://x/Q{i}", "sl": i + 2} for i in range(120)))
+    w, site = ask(
+        tmp_path,
+        **{"SELECT DISTINCT ?c ?sl": WebError("500"), "Q891723 ; wdt": WebError("500"), "?sl > 1": first}
+        | {"P452": rows(COMPANY)},
+    )
+    assert len(w.companies("RS")) == 1
+    assert sum("VALUES ?c" in q for q in site.asked) == 2
+
+
+def test_too_few_companies(tmp_path):
+    w, _ = ask(tmp_path, **{"SELECT DISTINCT ?c ?sl": WebError("500"), "?sl > 1": rows({"c": "x/Q1", "sl": 3})})
+    with pytest.raises(WebError, match="too few"):
+        w.companies("RS")
+
+
+TOWNS = rows(
+    {"l": "Niš", "pop": 180000, "coord": "Point(21.9 43.3)"},
+    {"l": "Nis", "pop": 5, "coord": "Point(1 1)"},
+    {"l": "Bor", "pop": 30000},
+)
+
+
+def test_towns_the_largest_of_a_name(tmp_path):
+    w, _ = ask(tmp_path, P1082=TOWNS)
+    assert [list(p) for p in w.places("RS")] == [["nis", 180000, 43.3, 21.9]]
+
+
+def test_towns_of_a_large_country_without_the_villages(tmp_path):
+    w, _ = ask(tmp_path, **{"?pop >= 0": WebError("500"), "?pop >= 3000": TOWNS})
+    assert len(w.places("RS")) == 1
+
+
+def test_clubs(tmp_path):
+    found = rows(
+        {"c": "x", "place": "Niš", "coord": "Point(21.9 43.3)", "names": "FK Radnički|Radnicki Nis|FK Radnicki"},
+        {"c": "y", "place": "Bor", "names": "Bor"},
+    )
+    w, _ = ask(tmp_path, Q476028=found)
+    assert w.clubs("RS") == [[["fk radnicki", "radnicki nis"], "Niš", 43.3, 21.9]]
+
+
+def test_sights_with_the_motif_each_gives(tmp_path):
+    from flkm.fantasy.tables import table
+
+    kind, sight = next(iter(table("brands")["sights"].items()))
+    t = sight["types"].split()[0]
+    one = {"x": "x/Q9", "t": f"x/{t}", "xy": "Point(21 43)", "sl": 9, "l": "Old Fort"}
+    w, _ = ask(tmp_path, P625=rows(one, one | {"x": "x/Q8", "xy": "nowhere"}))
+    assert [list(s) for s in w.sights("RS")] == [["Old Fort", kind, 9, 43.0, 21.0]]
+
+
+def test_sights_that_are_too_many_are_asked_in_halves(tmp_path):
+    w, site = ask(tmp_path)
+    assert w.sights("RS") == []  # each part refused down to two types
+    assert len(site.asked) > 30
+
+
+def test_waters(tmp_path):
+    w, _ = ask(tmp_path, P206=rows({"xy": "Point(20 45)", "wl": "Danube", "tl": "river"}, {"wl": "x", "tl": "y"}))
+    assert [list(x) for x in w.waters("RS")] == [["Danube", "river", 45.0, 20.0]]
+
+
+# ---------------------------------------------------------------- one company, one picture
+
+
+def entity(i, **claims):
+    return {"entities": {i: {"claims": claims, "sitelinks": {"a": 1, "b": 2}}}}
+
+
+def test_a_company_by_name_passing_over_what_is_no_thing(tmp_path):
+    logo = [{"mainsnak": {"datavalue": {"value": "Big one.svg"}}}]
+    w, _ = ask(
+        tmp_path,
+        wbsearchentities={"search": [{"id": "Q5"}, {"id": "Q6", "description": "maker of shoes"}]},
+        **{"'ids': 'Q5'": entity("Q5"), "'ids': 'Q6'": entity("Q6", P31=[1], P154=logo)},
+    )
+    assert w.by_name("Big") == {
+        "q": "Q6",
+        "name": "Big",
+        "logo": "Special:FilePath/Big%20one.svg",
+        "links": 2,
+        "labels": "maker of shoes",
+    }
+
+
+def test_a_company_without_logo_and_an_unknown_one(tmp_path):
+    w, _ = ask(tmp_path, wbsearchentities={"search": [{"id": "Q5"}]}, **{"'ids'": entity("Q5", P31=[1])})
+    assert w.by_name("Small")["logo"] is None
+    w, _ = ask(tmp_path / "b", wbsearchentities={})
+    assert w.by_name("None")["q"] is None
+
+
+def test_a_picture_of_commons(tmp_path):
+    w, site = ask(tmp_path, **{"960px-Big_one.svg.png": b"PNG"})
+    assert w.picture("http://x/Special:FilePath/big%20one.svg") == b"PNG" == w.picture("File:Big one.svg")
+    w, site = ask(tmp_path, **{"960px": WebError("400"), "Small.png": b"small"})
+    assert w.picture("Small.png") == b"small" and len(site.asked) == 2
+    with pytest.raises(WebError):
+        w.picture("Small.svg")
+
+
+def test_names_and_distances():
+    assert web.norm("Čačak - Zrinjski 1920") == "cacak zrinjski 1920" and web.slug("!") == "x"
+    assert web.km((45.0, 20.0), (45.0, 21.0)) == pytest.approx(78.6, abs=0.5)

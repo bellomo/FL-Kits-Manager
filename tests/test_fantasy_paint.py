@@ -1,0 +1,225 @@
+import json
+
+import numpy as np
+import pytest
+from fake_cloth import team, wear
+from PIL import Image
+
+from flkm.fantasy import cloth, paint
+from flkm.fantasy.marks import Logos
+from flkm.fantasy.recipes import Shirt
+from flkm.fantasy.run import Run
+
+
+@pytest.fixture
+def out(tmp_path):
+    return tmp_path / "out"
+
+
+def picture(out, slot, t=7):
+    with Image.open(out / str(t) / f"{slot}.png") as im:
+        return np.asarray(im)
+
+
+def test_the_same_seed_gives_the_same_picture_and_another_seed_another(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    t, logos = team(tmp_path), Logos(tmp_path / "logos")
+    paint.paint(Run(), t, "p1", out, logos)
+    paint.paint(Run(), t, "p1", tmp_path / "again", logos)
+    paint.paint(Run(5), t, "p1", tmp_path / "other", logos)
+    a, b, c = picture(out, "p1"), picture(tmp_path / "again", "p1"), picture(tmp_path / "other", "p1")
+    assert a.shape == (2048, 2048, 3) and np.array_equal(a, b) and not np.array_equal(a, c)
+    info = json.loads((out / "7" / "kit.json").read_text(encoding="utf-8"))["p1"]
+    assert info["collar"] in cloth.COLLARS and info["element"] and info["base"][0] == "#"
+
+
+def test_a_maker_with_no_style_of_its_own_puts_no_tape_on_the_shoulders(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    taped = []
+    monkeypatch.setattr(paint.fabric, "taping", lambda style, *_: taped.append(style))
+    logos, t = Logos(tmp_path / "logos"), team(tmp_path)
+    paint.paint(Run(), {**t, "maker": {**t.get("maker", {}), "style": None}}, "p1", out, logos)
+    assert taped == [] and picture(out, "p1").shape == (2048, 2048, 3)
+    paint.paint(Run(), {**t, "maker": {**t.get("maker", {}), "style": "adidas"}}, "p1", out, logos)
+    assert taped == ["adidas"]
+
+
+def test_a_kit_is_painted_again_alone_from_its_memory(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    logos, run = Logos(tmp_path / "logos"), Run()
+    other, t = team(tmp_path, 8), team(tmp_path)
+    paint.paint(run, other, "p1", out, logos)  # what it gets, the next team avoids
+    paint.paint(run, t, "p1", out, logos)
+    paint.replay(t, "p1", out, tmp_path / "again", logos)
+    assert np.array_equal(picture(out, "p1"), picture(tmp_path / "again", "p1"))
+    memory = json.loads((out / "7" / "memory.json").read_text(encoding="utf-8"))["p1"]
+    assert memory["seed"] == 0 and ["rc"] == [k for k, *_ in memory["used"]][:1]
+
+
+def test_a_keeper_differs_from_the_shirts_as_painted(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    folder = out / "7"
+    folder.mkdir(parents=True)
+    info = {s: {"base": c, "c1": "#101010", "element": "clean"} for s, c in zip(("p1", "p2", "p3"), COLOURS)}
+    (folder / "kit.json").write_text(json.dumps(info), encoding="utf-8")
+    for s, c in zip(info, COLOURS):
+        Image.new("RGB", (2048, 2048), c).save(folder / f"{s}.png")
+    t, run = team(tmp_path), Run()
+    paint.drawn(run, t, out)
+    assert run.plans[7, "p2"]["shorts"].tolist() == [32, 192, 96]
+    paint.paint(run, t, "g1", out, Logos(tmp_path / "logos"))
+    kit = json.loads((folder / "kit.json").read_text(encoding="utf-8"))
+    assert set(kit) == {"p1", "p2", "p3", "g1"} and kit["g1"]["element"] != "clean"
+
+
+COLOURS = ("#c01020", "#20c060", "#2040c0")
+
+
+# ---------------------------------------------------------------- the parts, on their own
+
+
+def shirt(t, r=1, slot="p1", **opts):
+    k = Shirt(Run(), t, slot, np.random.default_rng(r), *(np.array(c, np.float32) for c in BASES), opts)
+    p = {"opts": opts, "recipe": "clean", "shorts": BASES[0], "socks": BASES[1], "from": None}
+    return k, p
+
+
+BASES = ((190, 20, 35), (240, 240, 238), (20, 24, 28))
+
+
+def test_collars_of_every_shape(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    t, shapes = team(tmp_path), set()
+    for r in range(40):
+        k, p = shirt(t, r)
+        k.pipe = np.array([0, 255, 0.0]) if r % 2 else None
+        model, shape, line = paint._collar_and_cuffs(k, "p1", p, k.r)
+        paint._collar_strip(k, model, line)
+        assert model in cloth.COLLAR_MODELS[shape]
+        shapes.add(shape)
+    assert shapes == {"crew", "v", "polo"}
+
+
+def test_a_collar_chosen_for_the_team(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    t = team(tmp_path)
+    for want, shape in ((26, "polo"), ("v", "v"), (999, "crew")):
+        k, p = shirt(t, collar=want)
+        model, got, _ = paint._collar_and_cuffs(k, "p1", p, k.r)
+        assert got == shape and (want == "v" or model == want)
+
+
+def test_trims_a_recipe_chose_are_kept(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    for trim, cuff in ((9, None), (9, 8), (None, 8)):
+        k, p = shirt(team(tmp_path))
+        k.trim = trim and np.full(3, float(trim))
+        k.cuff = cuff and np.full(3, float(cuff))
+        paint._collar_and_cuffs(k, "p1", p, k.r)
+        assert trim is None or k.trim[0] == 9
+        assert k.cuff[0] == 8 if cuff else k.cuff is k.trim
+
+
+def test_shorts_and_socks_in_every_way(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    looks = set()
+    for r in range(40):
+        k, p = shirt(team(tmp_path), r)
+        k.cover = r % 2
+        paint._shorts(k, p, k.r)
+        paint._socks(k, p, k.r)
+        looks.add((k.img[cloth.ZONE["shorts"]].tobytes(), k.img[cloth.ZONE["socks"]].tobytes()))
+    assert len(looks) >= 8
+
+
+def placed(tmp_path, monkeypatch, cloth_of, sponsor=None, recipe="clean", cover=0.0, box=None, **more):
+    """[(arguments, options)] of the marks on a shirt whose cloth is cloth_of(img)"""
+    wear(monkeypatch, whole=True)
+    t = team(tmp_path, **{"sponsor": sponsor or {"text": "Test Bank"}} | more)
+    k, p = shirt(t)
+    cloth_of(k.img)
+    k.cover, k.sponsor_box, p["recipe"] = cover, box, recipe
+    return k, paint._marks(k, t, p, Logos(tmp_path / "logos"))
+
+
+def plain(img):
+    img[:] = BASES[0]
+
+
+def bands(wide):
+    def paint_it(img):
+        img[:] = BASES[0]
+        img[:, (np.arange(2048) // wide) % 2 == 0] = BASES[1]
+
+    return paint_it
+
+
+def test_marks_on_plain_cloth_read_without_a_field(tmp_path, monkeypatch):
+    k, got = placed(tmp_path, monkeypatch, plain, back_sponsor={"logo": "block", "mode": "color"})
+    assert len(got) == 6  # sponsor, back, maker on the chest, the shorts and both sleeves
+    (logo, x, y), options = got[0]
+    assert x == 1024 and y >= paint.SPONSOR_Y and "outline" not in options and options["color"] == "#f0f0ee"
+    assert "color" not in got[1][1] and got[1][1]["rotate"] == 180  # its own colours
+    assert (k.img == np.array(BASES[0], np.float32)).all()
+
+
+def test_on_wide_stripes_the_sponsor_gets_a_plain_field(tmp_path, monkeypatch):
+    k, got = placed(tmp_path, monkeypatch, bands(40), cover=0.5)
+    y = int(got[0][0][2])
+    assert np.ptp(k.img[y, 900:1150], axis=0).sum() == 0
+    k, got = placed(tmp_path, monkeypatch, bands(40), recipe="checks", cover=0.5)
+    assert np.ptp(k.img[int(got[0][0][2]), 900:1150], axis=0).sum() == 0
+    k, got = placed(tmp_path, monkeypatch, bands(40), recipe="side_art")
+    assert np.ptp(k.img[int(got[0][0][2]), 900:1150], axis=0).sum() == 0
+
+
+def test_the_maker_on_two_colours_gets_a_soft_field(tmp_path, monkeypatch):
+    k, _ = placed(tmp_path, monkeypatch, bands(16), cover=0.2)
+    assert np.ptp(k.img[paint.CREST_Y, 880:925], axis=0).sum() < 60
+
+
+def test_an_outline_where_the_cloth_is_two_tone_and_no_field_helps(tmp_path, monkeypatch):
+    def faint(img):
+        img[:] = 128
+        img[:, (np.arange(2048) // 40) % 2 == 0] = 150
+
+    _, got = placed(tmp_path, monkeypatch, bands(100), cover=0.2)
+    assert any("outline" in options for _, options in got)
+    _, got = placed(tmp_path, monkeypatch, faint, cover=0.5)
+    assert all("color" in options for _, options in got)
+
+
+def test_thin_lines_across_a_mark_do_not_change_its_colour(tmp_path, monkeypatch):
+    def lined(img):
+        img[:] = BASES[0]
+        img[:, np.arange(2048) % 40 < 5] = BASES[1]
+
+    k, got = placed(tmp_path, monkeypatch, lined, cover=0.05)
+    assert got[0][1]["color"] in ("#f0f0ee", "#f4f4f3", "#ffffff") and "outline" not in got[0][1]
+    assert np.ptp(k.img[int(got[0][0][2]), 900:1150], axis=0).sum() > 0  # no field under it
+
+
+def test_a_real_sponsor_keeps_its_size_and_place(tmp_path, monkeypatch):
+    _, got = placed(tmp_path, monkeypatch, plain, sponsor={"logo": "block", "mode": "color", "box": [300, 120, 1400]})
+    assert got[0][0][2] == 1400 and got[0][1].get("w", 0) == 300 or got[0][1].get("h") == 120
+    _, got = placed(tmp_path, monkeypatch, plain, box=(200, 90, 1300))
+    assert got[0][0][2] == 1300
+
+
+def test_a_thin_wordmark_on_lines_is_written_in_letters(tmp_path, monkeypatch):
+    team(tmp_path)
+    im = Image.new("RGBA", (600, 160))
+    for y in range(0, 160, 16):
+        im.paste((255, 255, 255, 255), (0, y, 600, y + 3))
+    im.save(tmp_path / "logos" / "mono" / "thin.png")
+    _, got = placed(tmp_path, monkeypatch, bands(9), sponsor={"logo": "thin"}, cover=0.1)
+    assert got[0][0][0].size != (600, 147)
+
+
+def test_a_team_without_marks(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    t = team(tmp_path)
+    for key in ("maker", "sponsor", "brand_info"):
+        del t[key]
+    k, p = shirt(t)
+    assert paint._marks(k, t, p, Logos(tmp_path / "logos")) == []

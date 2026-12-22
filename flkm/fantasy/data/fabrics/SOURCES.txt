@@ -1,0 +1,5 @@
+Fabric height maps (normalised to 8-bit), all CC0 (public domain):
+mesh.png  <- ambientCG Fabric070 (Displacement, 1K)   https://ambientcg.com/a/Fabric070
+knit.png  <- Poly Haven bi_stretch (Displacement, 1k)   https://polyhaven.com/a/bi_stretch
+pique.png <- Poly Haven waffle_pique_cotton (Displacement, 1k)   https://polyhaven.com/a/waffle_pique_cotton
+rib.png   <- Poly Haven cotton_jersey (Displacement, 1k)   https://polyhaven.com/a/cotton_jersey

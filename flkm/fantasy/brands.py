@@ -1,0 +1,349 @@
+"""Makers and sponsors for the fantasy kits, chosen for any team of any country.
+
+Sponsors come in steps, nearest first, so a team of a small league or country is never left without one: the town
+(companies with their seat within 40 km) -> the country -> its region -> companies working across the continent; and
+small shops of the town for lower leagues of countries where few companies are known. Famous companies go to top
+leagues, small and local ones to lower leagues; inside a league and a country the same company is picked less again.
+Makers have weights by league level and region (data/brands.json). Without a usable logo the name is written in
+letters. Banks only when asked for (`banks`): the kits made before that option have none. Companies: Wikidata (CC0);
+logos: Wikimedia Commons, kept in the user's data folder."""
+
+import functools
+import math
+import re
+from pathlib import Path
+
+import numpy as np
+
+from flkm.fantasy import logofiles
+from flkm.fantasy.cities import town_of
+from flkm.fantasy.run import pick
+from flkm.fantasy.tables import region_of, table
+from flkm.fantasy.web import Web, WebError, km, norm, slug
+
+NOT_A_BRAND = re.compile(  # offices, schools, projects, arms makers...
+    r"infrastruktur|infrastructure|\bTPP\b|\bHPP\b|power plant|postal|institut|[ée]cole|school|universit|projet|"
+    r"project|programme|program\b|ministr|minist[èe]re|agence|agency|authority|autorit|office national|embassy|"
+    r"ambassade|commission|council|conseil|federation|f[ée]d[ée]ration|association|hospital|h[ôo]pital|foundation|"
+    r"fondation|centre |center |strat[ée]g|\bteam\b|\.\w{2,4}$|nekretnine|javno preduze|public enterprise|"
+    r"national park|orchestra|zajednic|udruženje|aussiebum|apparel|nso group|uvision|spyware|cyber weapon|incident|"
+    r"accident|disaster|YIFY|network of|^list of|^\w+s? in [A-Z]|organi[sz]ation|\bfund\b|tramway|\btrams\b|"
+    r"chemins de fer|railways co|raytheon|lockheed|films company|healing|testing|research|\bPE\b|\bJP\b|society|"
+    r"sociedad de|theat|\bopera\b|police|army|prison|cemetery|war crime|massacre",
+    re.I,
+)
+NOT_A_KIND = re.compile(
+    r"football (team|club)|soccer|sports? (club|team)|basketball|political party|trade union|central bank", re.I
+)
+BUSINESS = re.compile(
+    r"compan|business|enterprise|brand|corporation|cooperative|manufactur|brewer|bank|conglomerate|retail|mobile|"
+    r"airline",
+    re.I,
+)
+ALCOHOL = re.compile(
+    r"\bbeer|brewer|brasserie|distill|winer|\bwine|\brum\b|vodka|whisk|casino|lotter|\bbet|bet\b|heineken|guinness|"
+    r"carlsberg",
+    re.I,
+)
+BANK = re.compile(r"\b(bank|banking|banque|banca|banco|banka)\b", re.I)
+NOT_A_BANK = re.compile(  # central banks, those of many states, and what only has a bank's name
+    r"central bank|reserve bank|monetary author|bank for international|\bclubs?\b|museum|school|universit|exchange|"
+    r"multilateral|international financial institution|post office|bureau de poste|"
+    r"software|petroleum|brew|historic|building$|\blist\b|ministry|agency",
+    re.I,
+)
+ABROAD = ("other", "media", "tech", "build", "transport")  # kinds that no one sponsors in the next country
+SMALL_WORDS = "de du des with for & la le les et of the and d l y del da do i a".split()
+# how famous the sponsors of each level are: the place in the country's own ranking (0 the best known), how strictly
+FAME = ((0.0, 0.25), (0.30, 0.22), (0.60, 0.25), (0.85, 0.30))
+LONG = 22  # letters of a name that would end up as initials
+
+
+def category(labels) -> str:
+    """the kind of company; a word must start a word of the labels: "bus" is not "business" """
+    text = " " + re.sub(r"[^a-z]+", " ", (labels or "").lower()) + " "
+    for name, words in table("brands")["categories"]:
+        if any(f" {w[:-1]} " in text if w.endswith("=") else f" {w}" in text for w in words.split()):
+            return name
+    return "other"
+
+
+def big(c: dict) -> bool:
+    return (c.get("links") or 0) >= 15 or (c.get("emp") or 0) >= 5000
+
+
+def clean_name(n: str) -> str:
+    """without the company's legal form"""
+    n = re.sub(r"\s*\(.*?\)", "", n or "")
+    n = re.split(r",| - |\s(?:d\.?o\.?o\.?|a\.d\.|Ltd\.?|DOO)(?=\s|$)", n)[0].strip() or n
+    legal = (
+        r"\b(d\.?o\.?o\.?|a\.?d\.?|s\.?a\.?|s\.?a\.?r\.?l\.?|ltd\.?|limited|plc|inc\.?|llc|gmbh|ag|s\.?p\.?a\.?|"
+        r"company|corporation|corp\.?|group|holding|holdings|j\.?s\.?c\.?|s\.?a\.?s\.?)$"
+    )
+    return re.sub(legal, "", n.strip(), flags=re.I).strip(" ,.-") or n
+
+
+def shirt_text(web: Web, name: str) -> str:
+    """the name as it fits on a shirt: "Orange Burkina" -> "Orange"; a long official name by its first words, when they
+    say something by themselves ("Empresa de Energia" does not), else by its initials"""
+    n = re.sub(r"(,?\s*(&\s*Co|\bCo)\.?)$", "", clean_name(name)).strip()
+    m = re.match(r"([A-Z0-9]{2,6})\s*[-–:]\s*\w", n)  # "AWI-Ability With Innovation"
+    n = m.group(1) if m else n
+    places = {norm(c["name"]) for c in web.countries().values()} | {"srbija", "burkina", "faso", "cote d ivoire"}
+    words = n.split()
+    for k in (3, 2, 1):
+        if len(words) > k and norm(" ".join(words[-k:])) in places:
+            n = re.sub(r"(\s(du|de|des|of|del|da|do|la|the|in))+$", "", " ".join(words[:-k]), flags=re.I)
+            break
+    if len(n) <= LONG:
+        return n
+    words = [w for w in re.split(r"[\s'’-]+", n) if w and w.lower() not in SMALL_WORDS]
+    if words and norm(words[0]) not in table("brands")["generic_words"].split():
+        for k in (3, 2, 1):
+            short = " ".join(words[:k])
+            if len(words) > k and len(short) <= 18 and (k > 1 or len(short) >= 5):
+                return short
+    return "".join(w[0].upper() for w in words)[:6]
+
+
+def level(country: str, league: str) -> int:
+    """0 first division, 1 second, 2 third, 3 fourth and lower: from the corrections, else from the league's name"""
+    known = table("corrections")["levels"].get(country, {})
+    if league in known:
+        return min(known[league], 3)
+    n = norm(league)
+    low = (
+        r"\b(3|4|5|iii|iv|third|tercera|treca|zone|zona|regional|amateur|istok|zapad|sjever|jug|vojvodina|beograd|"
+        r"group|pool|north|south|east|west|nord|sud|est|ouest)\b"
+    )
+    if re.search(low, n):
+        return 2
+    return int(bool(re.search(r"\b(2|ii|second|segunda|druga|b|prva|first|championship)\b", n)))
+
+
+class Chooser:
+    """gives every team of a list its maker and sponsors, remembering what the others got"""
+
+    def __init__(self, web: Web, logos: Path, say=print, banks=False):
+        self.web, self.logos, self.say, self.banks = web, Path(logos), say, banks
+        self.by_league: dict = {}
+        self.by_country: dict = {}
+        self.refused: set[str] = set()
+
+    # ---------------------------------------------------------------- logos
+
+    def logo(self, company: dict) -> str | None:
+        """the company's logo from Commons, prepared; None without one that can be used"""
+        name = "wd_" + slug(company["name"])
+        if not company.get("logo") or name in self.refused:
+            return None
+        return self._prepared(name, company["logo"])
+
+    def _prepared(self, name: str, title: str) -> str | None:
+        try:
+            if not (self.logos / "mono" / f"{name}.png").is_file():
+                logofiles.prepare(self.web.picture(title), self.logos, name)
+            if logofiles.usable(self.logos, name):
+                return name
+        except (WebError, OSError, ValueError) as e:  # no picture, or not one that can be read
+            self.say(f"  no logo {name}: {str(e)[-80:]}")
+        self.refused.add(name)
+        return None
+
+    # ---------------------------------------------------------------- which companies a team may get
+
+    def _market(self, iso) -> int:
+        """how big a country's economy looks: its well known companies"""
+        return sum(map(big, self.web.optional(self.web.companies, iso)))
+
+    def pool(self, iso, town, tier: int) -> list[tuple]:
+        """[(company, weight, from where, kind)], nearest first"""
+        web, region, tables = self.web, region_of().get(iso), table("brands")
+        mine = web.optional(web.companies, iso)
+        out, seen = [], set()
+        fit = [
+            c
+            for c in mine
+            if _brand(c) and (self.banks and _bank(c) or category(c["labels"]) not in ("excluded", "sportswear"))
+        ]
+        fit.sort(key=lambda c: -((c["links"] or 0) + min((c["emp"] or 0) / 1000, 15) + (3 if c["logo"] else 0)))
+        rank = {c["q"]: i / max(len(fit) - 1, 1) for i, c in enumerate(fit)}
+
+        def add(c, weight, where):
+            kind = "bank" if self.banks and _bank(c) else _kind(c)
+            if c["q"] in seen or not _suits(c, kind, where, iso):
+                return
+            seen.add(c["q"] or c["name"])
+            size = _size(rank.get(c["q"], 1.0), where, tier)
+            known = 1.0 if (c["links"] or 0) >= 2 else 0.5 if c["links"] == 1 else 0.2
+            if where in ("town", "country"):
+                known = max(known, (0.2, 0.4, 0.7, 0.9)[tier])
+            known *= 0.25 if len(clean_name(c["name"])) > LONG else 1
+            weight *= known * tables["category_weight"].get(kind, 0.35) * size * (1.4 if c["logo"] else 0.8)
+            out.append((c, weight, where, kind))
+
+        for c in mine if town else []:
+            if c["coord"] and km(c["coord"], town["coord"]) < 40:
+                add(c, 6, "town")
+        for c in mine:
+            add(c, 3, "country")
+        if iso == "KP":  # no foreign company there
+            return out
+        if len(out) < 20 and region:
+            for other in tables["regions"][region].split():
+                if other != iso:
+                    for c in filter(big, web.optional(web.companies, other)[:60]):
+                        add(c, 1, "region")
+        if len(out) < 20 or sum(1 for o in out if o[0]["logo"]) < 8:
+            near = tables["next_regions"].get(region, [tables["continents"].get(region, "")])
+            for name in [n for k in [region, *near] for n in tables["multinationals"].get(k, [])]:
+                try:
+                    add(web.by_name(name), 1.2, "multinational")
+                except WebError:
+                    continue
+        return out
+
+    def _shops(self, pool, iso, town, country, tier, teams) -> list[tuple]:
+        """small businesses of the town, where a country has few companies for its teams"""
+        own = sum(1 for x in pool if x[2] in ("town", "country"))
+        few = own < 12  # a small country: also in its top league
+        if not few and not (tier == 3 or tier >= 1 and own < 3 * teams):
+            return []
+        name = " ".join(w.capitalize() for w in town["name"].split()) if town else country if few else ""
+        if not 3 <= len(name) <= 14:
+            return []
+        weight = (sum(x[1] for x in pool) or 1) * (0.15 if own >= 3 * teams else 0.5) / 10
+        out = []
+        for form in table("brands")["town_shops"][_language(iso)]:
+            shop = form.format(name)
+            out.append(({"q": shop, "name": shop, "logo": None}, weight, "shop", "shop " + form))
+        return out
+
+    # ---------------------------------------------------------------- the choice
+
+    def maker(self, r, iso, tier: int, used: dict) -> dict:
+        """in a small football market even the top league is dressed like a lower one elsewhere"""
+        makers = table("brands")["makers"]
+        tier = min(tier + (0 if self._market(iso) >= 12 else 1), 2)
+        region = region_of().get(iso)
+        name = pick(
+            r,
+            {n: m["weight"][tier] * m["more_in"].get(region, 1) / (1 + 3 * used.get(n, 0)) for n, m in makers.items()},
+        )
+        used[name] = used.get(name, 0) + 1
+        out = {"text": "NIKE" if name == "Nike" else name, "font": "arialbd.ttf", "style": makers[name]["tape"]}
+        logo = makers[name].get("logo")
+        if logo and not (self.logos / "mono" / f"{logo}.png").is_file():
+            logo = None
+        if not logo:
+            try:
+                sportswear = name + " sportswear" if name in ("Select Sport", "Airness") else name
+                logo = self.logo(self.web.by_name(sportswear))
+            except WebError:
+                logo = None
+        return out | ({"logo": logo} if logo else {})
+
+    def _sponsors(self, r, pool, used, all_used) -> list[tuple]:
+        """front, then back: another one, of another kind when there is"""
+        chosen = []
+        for _ in range(2):
+            weights = {}
+            for i, (c, weight, _, kind) in enumerate(pool):
+                if any(c is x[0] for x in chosen):
+                    continue
+                name = c["q"] or c["name"]
+                weight *= 0.3 if chosen and kind == chosen[0][3] else 1
+                weight /= (1 + 8 * used.get(name, 0)) * (1 + 2 * used.get("kind:" + kind, 0))
+                weights[i] = weight * 0.12 ** all_used.get(name, 0)
+            if not sum(weights.values()) > 0:
+                break
+            chosen.append(pool[pick(r, weights)])
+            name, kind = chosen[-1][0]["q"] or chosen[-1][0]["name"], chosen[-1][3]
+            for counts, key in ((used, name), (all_used, name), (used, "kind:" + kind)):
+                counts[key] = counts.get(key, 0) + 1
+        return chosen
+
+    def choose(self, teams: list[dict]) -> dict[int, dict]:
+        """team id -> {"maker", "sponsor", "back_sponsor", "brand_info"}; from the top league down: the famous sponsors
+        go where they belong"""
+        size: dict = {}
+        for t in teams:
+            size[t["country"]] = size.get(t["country"], 0) + 1
+        out = {}
+        for t in sorted(teams, key=lambda t: level(t["country"], t["league"])):
+            tier, iso = level(t["country"], t["league"]), self.web.iso_of(t["country"])
+            r = np.random.default_rng([t["id"], 77])
+            used = self.by_league.setdefault((t["country"], t["league"]), {})
+            town = town_of(self.web, t["name"], iso) if iso else None
+            made = {"maker": self.maker(r, iso, tier, used)}
+            pool = self.pool(iso, town, tier)
+            pool += self._shops(pool, iso, town, t["country"], tier, size[t["country"]])
+            info = {"town": town and town["name"], "tier": tier, "region": region_of().get(iso)}
+            chosen = self._sponsors(r, pool, used, self.by_country.setdefault(t["country"], {}))
+            for slot, (c, _, where, kind) in zip(("sponsor", "back_sponsor"), chosen):
+                logo = self.logo(c)
+                if logo:
+                    made[slot] = {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
+                else:
+                    text = c["name"] if where == "shop" else shirt_text(self.web, c["name"])
+                    font = table("brands")["category_font"].get(kind, "bahnschrift.ttf")
+                    made[slot] = {"text": text, "font": font}
+                info[slot] = {"name": c["name"], "q": c["q"], "from": where, "kind": kind}
+            out[t["id"]] = made | {"brand_info": info}
+        return out
+
+
+@functools.cache
+def _languages() -> dict[str, str]:
+    return {iso: lang for lang, isos in table("brands")["languages"].items() for iso in isos.split()}
+
+
+def _language(iso) -> str:
+    return _languages().get(iso, "en")
+
+
+def _brand(c) -> bool:
+    return not NOT_A_KIND.search(c["labels"] or "") and not NOT_A_BRAND.search(c["name"] or "")
+
+
+def _kind(c) -> str:
+    """from the labels, else from the company's own name (Vista Bank, Brasserie..., Air...)"""
+    kind = category(c["labels"])
+    if kind != "other":
+        return kind
+    name = re.sub(r"(?i)brasserie|cervecer\w*|pivovar", "brewery", c["name"] or "")
+    return category(re.sub(r"(?i)banque|banca|banco|banka", "bank", name))
+
+
+def _bank(c) -> bool:
+    """a bank with customers: by its labels, or a company with a bank's name"""
+    name, labels = c["name"] or "", c["labels"] or ""
+    if NOT_A_BANK.search(name) or NOT_A_BANK.search(labels):
+        return False
+    return bool(
+        BANK.search(labels) or BANK.search(name) and re.search(r"business|compan|enterprise|financ|credit", labels)
+    )
+
+
+def _suits(c, kind, where, iso) -> bool:
+    """may this company be on a shirt of that country"""
+    name, labels = c["name"] or "", c["labels"] or ""
+    if not name or re.match(r"Q\d+$", name) or kind in ("excluded", "sportswear") or not _brand(c):
+        return False
+    if name[0].islower() and " " in name:  # a thing, not a name
+        return False
+    if iso in table("brands")["dry"].split() and (kind in ("beer", "betting") or ALCOHOL.search(f"{name} {labels}")):
+        return False
+    if where == "region" and (kind in ABROAD or len(clean_name(name)) > LONG):
+        return False
+    return kind != "other" or bool(BUSINESS.search(labels))
+
+
+def _size(rank: float, where: str, tier: int) -> float:
+    """famous companies for the top league, less known and local ones going down; those of other countries, all well
+    known, are hardly on a minor league's shirt"""
+    if where not in ("town", "country"):
+        return (1.6, 1.0, 0.35, 0.15)[tier]
+    middle, wide = FAME[tier]
+    size = 0.03 + math.exp(-(((rank - middle) / wide) ** 2) / 2)
+    return size * ((1, 1.5, 3, 4)[tier] if where == "town" else 1)

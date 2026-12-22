@@ -2,6 +2,7 @@
 post-commit hook (scripts/hooks, enabled with `git config core.hooksPath scripts/hooks`) runs it after every commit,
 in the background; the release workflow runs the same script."""
 
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,3 +59,12 @@ def test_the_release_workflow_keeps_the_model_between_builds():
     from flkm import buildfiles
 
     assert f"key: u2net-{buildfiles.MODEL_SHA256}" in workflow
+
+
+def test_the_exe_and_the_package_have_the_tables_of_the_fantasy_command():
+    assert r'--add-data "$root\flkm\fantasy\data;flkm\fantasy\data"' in BUILD.read_text(encoding="utf-8")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    folders = {p.parent for p in (ROOT / "flkm").rglob("*.py")}
+    assert set(project["packages"]) == {".".join(f.relative_to(ROOT).parts) for f in folders}
+    have = {f for g in project["package-data"]["flkm.fantasy"] for f in (ROOT / "flkm" / "fantasy").glob(g)}
+    assert have == {f for f in (ROOT / "flkm" / "fantasy" / "data").rglob("*") if f.is_file()}

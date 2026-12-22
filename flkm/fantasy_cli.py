@@ -1,0 +1,338 @@
+r"""The `fantasy` command: invented kits, for the user alone, in place of the generic ones; no window.
+
+    python -m flkm fantasy <step> [--game <game folder>] [--data <folder>] [--country A,B] [--team 1,2] [--jobs N]
+
+The steps, in order (each can be run again; what a step makes is in the data folder, workshop.py says where):
+  scan      which teams have generic shirts, and which shirts (reads the game)             -> scan.json
+  fonts     number and name fonts, from real kits of the game                              -> fonts\
+  prepare   colours, crest, town's motif, maker and sponsors of each team; the marks of the real shirts, for the teams
+            that have some; the corrections made by hand (asks Wikidata and Wikimedia Commons, slowly; --offline: only
+            what was asked before)                                                    -> <kind>\<country>\teams.json
+  logo      adds a logo found by hand: --name <name> --file <picture> or --commons "File:....svg"; --on-white takes the
+            white between its letters away too, --box x0,y0,x1,y1 (hundredths) keeps only a part
+  paint     the textures                                                                   -> out\<id>\<slot>.png
+            --only shirts|keepers; --seed N (default 0: other numbers give other kits); --alone: each team by itself, so
+            that it does not depend on the others; --team: only those teams, from what their run remembered
+            (with --seed or --alone: anew, each by itself);
+            --out <folder>: elsewhere, in the same folders; --replay: paints every kit again from its memory and says
+            whether the pictures are the same (into --out, which it needs)
+  sheet     control sheets: the kits worn; with --close, the chests beside the real one     -> sheets\
+  build     the teams' kitserver folders (reads the game)                                  -> install\
+  install   into the game, content\kits\FantasyKits and two marked blocks of map.txt, which is backed up; --dry: says
+            what it would do. The game must be closed
+  check     the game's files against the pictures
+  undo      takes the teams' lines out of map.txt: they go back to the kits they had
+
+The same data, teams and seed give the same pictures, pixel by pixel. Exit code 0, or 1 on an error or when check,
+paint or build found something wrong (said on the last lines).
+"""
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from PIL import Image
+
+from flkm import mannequin, settings
+from flkm.fantasy import FantasyError, cloth, fontstore, install, kitfiles, logofiles, painting, scan, sheets, workshop
+from flkm.fantasy.web import Web, fetch
+from flkm.game import kitmap
+from flkm.game.files import GameFiles
+
+STEPS = ("scan", "fonts", "prepare", "logo", "paint", "sheet", "build", "install", "check", "undo")
+JOBS = 8
+
+
+def _names(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _numbers(value: str) -> list[int]:
+    try:
+        return [int(v) for v in _names(value)]
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(f"whole numbers, with commas between them; not: {value}") from e
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="FLKitsManager fantasy", description="Invented kits in place of the generic ones.")
+    p.add_argument("step", choices=STEPS)
+    p.add_argument("--game", help="folder of SP Football Life 2027 (default: the one the window uses)")
+    p.add_argument("--data", help="folder of the work (default: fantasy, in the app's data folder)")
+    p.add_argument("--country", type=_names, help="only these countries, with commas (default: all)")
+    p.add_argument("--team", type=_numbers, help="only these teams, by id")
+    p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
+    p.add_argument("--offline", action="store_true", help="prepare, logo: nothing is asked on the web")
+    p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
+    p.add_argument("--name", help="logo: its name")
+    p.add_argument("--file", help="logo: the picture")
+    p.add_argument("--commons", help="logo: its title on Wikimedia Commons")
+    p.add_argument("--on-white", action="store_true", help="logo: the white between its letters goes too")
+    p.add_argument("--box", type=_numbers, help="logo: only this part, in hundredths: x0,y0,x1,y1")
+    p.add_argument("--only", choices=("all", "shirts", "keepers"), default="all", help="paint: only these kits")
+    p.add_argument("--seed", type=int, default=0, help="paint: other kits for the same teams (default 0)")
+    p.add_argument("--alone", action="store_true", help="paint: each team by itself")
+    p.add_argument("--replay", action="store_true", help="paint: every kit again from its memory, and compare")
+    p.add_argument("--out", help="paint: elsewhere than in the country's folder")
+    p.add_argument("--close", action="store_true", help="sheet: the chests, beside the real one")
+    p.add_argument("--dry", action="store_true", help="install: only say what it would do")
+    args = p.parse_args(argv)
+    if args.step == "logo" and not (args.name and bool(args.file) != bool(args.commons)):
+        p.error("logo needs --name and one of --file and --commons")
+    if args.box and len(args.box) != 4:
+        p.error("--box is x0,y0,x1,y1")
+    if args.replay and not args.out:
+        p.error("--replay needs --out: the pictures made again go there")
+    if args.seed < 0 or args.jobs < 1:
+        p.error("--seed is 0 or more, --jobs 1 or more")
+    return args
+
+
+class _Inline:
+    """a pool of one: in this process"""
+
+    def map(self, f, jobs):
+        return map(f, jobs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+class Command:
+    def __init__(self, args, out):
+        self.args, self.say = args, out
+        self.data = Path(args.data) if args.data else settings.home() / "fantasy"
+        self.wrong = 0
+
+    # ---------------------------------------------------------------- what the steps share
+
+    @property
+    def game(self) -> Path:
+        folder = self.args.game or settings.load().game_dir
+        if not folder or not settings.is_game_dir(Path(folder)):
+            raise FantasyError(f"no game in {folder}" if folder else "say where the game is with --game")
+        return Path(folder)
+
+    def _measured(self) -> None:
+        """the shirt's geometry, measured once from the game's models and then kept"""
+        cloth.ready(None if cloth.cache_file().is_file() else GameFiles(self.game))
+
+    def pool(self):
+        if self.args.jobs == 1:
+            workshop.use_own(self.data)
+            return _Inline()
+        return ProcessPoolExecutor(self.args.jobs, initializer=workshop.use_own, initargs=(self.data,))
+
+    def painters(self):
+        self._measured()
+        if self.args.jobs == 1:
+            workshop.ready(self.data)
+            return _Inline()
+        return ProcessPoolExecutor(self.args.jobs, initializer=workshop.ready, initargs=(self.data,))
+
+    def folders(self) -> list[Path]:
+        found = workshop.folders(self.data, self.args.country)
+        if not found:
+            raise FantasyError(f"nothing prepared in {self.data}")
+        return found
+
+    def places(self) -> list[tuple]:
+        """(folder, team, place) of the teams asked"""
+        asked = self.args.team
+        found = [x for x in workshop.places(self.folders()) if not asked or x[1]["id"] in asked]
+        if not found:
+            raise FantasyError("none of those teams is prepared")
+        return found
+
+    def told(self, results) -> int:
+        """says what went wrong, team by team; how many teams there were"""
+        n = 0
+        for n, (team, error) in enumerate(results, 1):
+            if error:
+                self.wrong += 1
+                self.say(f"{team}: {error}")
+            if n % 200 == 0:
+                self.say(f"{n} teams")
+        return n
+
+    # ---------------------------------------------------------------- the steps
+
+    def scan(self) -> str:
+        base = install.base_map(install.map_file(self.game))
+        with self.pool() as pool:
+            found = scan.scan(base, pool)
+        workshop.write(self.data / "scan.json", found)
+        return f"{len(found)} teams with generic shirts, {sum(map(len, found.values()))} shirts"
+
+    def fonts(self) -> str:
+        missing = fontstore.build(install.map_file(self.game).parent, self.data / "fonts")
+        for team in missing:
+            self.say(f"not in this game: the font of {team}")
+        return f"{len(fontstore.load(self.data / 'fonts'))} fonts"
+
+    def _web(self) -> Web:
+        return Web(self.data / "brands_cache", None if self.args.offline else fetch, self.say)
+
+    def prepare(self) -> str:
+        self._measured()
+        workshop.use_own(self.data)
+        generic = workshop.generic_shirts(self.data)
+        if self.args.team:
+            raise FantasyError("prepare works on whole countries: a league's teams share out the sponsors")
+        work = workshop.Prepare(self.data, self.game, self._web(), self.say, banks=self.args.banks)
+        teams = 0
+        for (kind, country), rows in work.teams(generic, self.args.country).items():
+            folder = work.country(kind, country, rows)
+            made = workshop.teams_of(folder)
+            teams += len(made)
+            self.say(f"{country}: {len(made)} teams ({kind})")
+            letters = workshop.in_letters(folder)
+            if letters:
+                self.say(f"  written in letters, no logo: {', '.join(letters)}")
+        for line in work.skipped:
+            self.say(f"left out: {line}")
+        return f"{teams} teams prepared"
+
+    def logo(self) -> str:
+        a = self.args
+        if a.file and not Path(a.file).is_file():
+            raise FantasyError(f"no picture {a.file}")
+        picture = Path(a.file) if a.file else self._web().picture(a.commons)
+        try:
+            logofiles.prepare(picture, self.data / "logos", a.name, a.on_white, a.box)
+        except (OSError, ValueError) as e:
+            raise FantasyError(f"the picture cannot be read: {e}") from e
+        return f"{self.data / 'logos'}: {a.name}, better as {logofiles.mode(self.data / 'logos', a.name)}"
+
+    def _out(self, folder: Path) -> Path:
+        return Path(self.args.out) / folder.relative_to(self.data) if self.args.out else folder / "out"
+
+    def paint(self) -> str:
+        a = self.args
+        with self.painters() as pool:
+            if a.replay or a.team:
+                n = self._some(pool)
+            else:
+                rounds = ([], [])
+                for d in self.folders():
+                    for jobs, runs in zip(rounds, painting.groups(d, a.only, a.alone)):
+                        jobs += [(self.data, self._out(d), a.seed, g) for g in runs]
+                for jobs in rounds:  # the keepers after all the shirts: they must differ from them
+                    self.told(r for done in pool.map(painting.paint_group, jobs) for r in done)
+                n = len({team["id"] for jobs in rounds for *_, group in jobs for team, _ in group})
+        return f"{n} teams painted" if not a.replay else f"{n} teams painted again, {self.wrong} not the same"
+
+    def _some(self, pool) -> int:
+        """teams by themselves: each needs only its own memory"""
+        jobs, other = [], (self.args.alone or self.args.seed) and not self.args.replay
+        for d, team, _ in self.places():
+            made = d / "out"
+            wanted = {"all": "pg", "shirts": "p", "keepers": "g"}[self.args.only]
+            slots = [s for s in team["todo"] if s[0] in wanted]
+            if slots and other:  # other kits than those it has: not from its memory
+                jobs.append((self.data, self._out(d), self.args.seed, [(team, slots)]))
+            elif slots:
+                jobs.append((self.data, made, self._out(d), team, slots))
+        work = painting.replay if self.args.replay else painting.paint_group if other else painting.paint_again
+        return self.told(r for done in pool.map(work, jobs) for r in done)
+
+    def sheet(self) -> str:
+        close, base = self.args.close, None
+        if close:
+            base = install.base_map(install.map_file(self.game))
+        elif mannequin.use(GameFiles(self.game)) is None:
+            raise FantasyError("the game's models cannot be read")
+        rows: dict[Path, list[Image.Image]] = {}
+        for d, team, _ in self.places():
+            made = d / "out" / str(team["id"])
+            if not kitfiles.slots_of(made):
+                continue
+            if close:
+                row = sheets.close(made, team, base.path_of(team["id"]), workshop.logos_of(self.data))
+            else:
+                row = sheets.worn(made, f"{team['id']} {team['name']}")
+            rows.setdefault(d, []).append(row)
+        for d, r in rows.items():
+            for f in sheets.save(r, d / "sheets", "close" if close else "kits"):
+                self.say(str(f))
+        return f"{sum(map(len, rows.values()))} teams"
+
+    def build(self) -> str:
+        info = fontstore.load(self.data / "fonts")
+        base = install.base_map(install.map_file(self.game))
+        given = {}
+        for d in self.folders():  # a league's teams share out the fonts: all of them, also when few are asked
+            given |= fontstore.give(workshop.teams_of(d), info)
+        store = self.data / "fonts"
+        jobs = [(d, t, rel, base.path_of(t["id"]), given[t["id"]], store, info) for d, t, rel in self.places()]
+        with self.pool() as pool:
+            n = self.told(pool.map(build_team, jobs))
+        return f"{n} teams built"
+
+    def install(self) -> str:
+        teams = []
+        for d, t, rel in self.places():
+            built = d / "install" / rel
+            if not all((built / s / "config.txt").is_file() for s in t["todo"]):
+                raise FantasyError(f"{t['id']} {t['name']} is not built: run the build step first")
+            teams.append((t["id"], built, rel, f"{t['name']} - fantasy: {', '.join(t['todo'])}"))
+        backup = install.install(install.map_file(self.game), teams, self.args.dry)
+        if self.args.dry:
+            return f"{len(teams)} teams would be installed; nothing written"
+        if backup:
+            self.say(f"map.txt as it was: {backup}")
+        return f"{len(teams)} teams installed in {install.TOP}"
+
+    def check(self) -> str:
+        file = install.map_file(self.game)
+        now = kitmap.load(file)
+        jobs = [(d, t, file.parent / install.TOP / rel, now.path_of(t["id"])) for d, t, rel in self.places()]
+        with self.pool() as pool:
+            n = self.told(pool.map(check_team, jobs))
+        return f"{n} teams, {self.wrong} wrong"
+
+    def undo(self) -> str:
+        asked = {t["id"] for _, t, _ in self.places()} if self.args.country or self.args.team else None
+        backup = install.undo(install.map_file(self.game), asked)
+        if backup is None:
+            return "no fantasy kits in map.txt"
+        self.say(f"map.txt as it was: {backup}")
+        return "the teams are back to the kits they had"
+
+
+def build_team(job) -> tuple[int, str | None]:
+    folder, team, rel, source, font, store, info = job
+    made, target = folder / "out" / str(team["id"]), folder / "install" / rel
+    try:
+        lost = [s for s in team["todo"] if not (made / f"{s}.png").is_file()]
+        if lost:
+            raise FantasyError(f"not painted: {', '.join(lost)}")
+        if kitfiles.first_real(source, team["todo"]):
+            kitfiles.beside_real(made, source, target, team["id"], team["todo"])
+        else:
+            kitfiles.all_new(made, source, target, team["id"], font, store, info)
+    except Exception as e:  # noqa: BLE001 one team's trouble must not stop the others
+        return team["id"], repr(e)
+    return team["id"], None
+
+
+def check_team(job) -> tuple[int, str | None]:
+    folder, team, meant, now = job
+    if now != meant:
+        return team["id"], f"map.txt gives it {now}"
+    return team["id"], ", ".join(kitfiles.wrong(folder / "out" / str(team["id"]), now, team["todo"])) or None
+
+
+def main(argv: list[str], out=print) -> int:
+    args = parse_args(argv)
+    command = Command(args, out)
+    try:
+        last = getattr(command, args.step)()
+    except (FantasyError, OSError) as e:
+        out(f"error: {e}")
+        return 1
+    out(last if not command.wrong else f"{last}; {command.wrong} with something wrong")
+    return 1 if command.wrong else 0

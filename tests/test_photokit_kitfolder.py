@@ -58,6 +58,20 @@ def cfg(files):
     return files["config.txt"].decode("utf-8")
 
 
+def test_fonts_whose_names_do_not_say_what_they_are_stay_apart(tmp_path):
+    """ "EFL BLACK" for the numbers and "EFL WHITE" for the names: two files, not one over the other"""
+    t = tmp_path / "T"
+    folder = slot_folder(
+        t, "p2", config="KitFile=away\nBackNumbersFile=EFL BLACK\nNameFontFile=EFL WHITE\nLegNumbersFile=EFL BLACK\n"
+    )
+    for old, new in (("u186p2", "away"), ("u186p2_back", "EFL BLACK"), ("u186p2_name", "EFL WHITE")):
+        (folder / f"{old}.ftex").rename(folder / f"{new}.ftex")
+    (folder / "EFL WHITE.ftex").write_bytes(font(RED))
+    made = kitfolder.kit_files(png(tmp_path, NAVY), "p3", 186, kits_of(t))
+    named = [line.split("=")[1] for line in cfg(made.files).splitlines() if "File=" in line]
+    assert len({named[0], named[1], named[2]}) == 3 and all(f"{n}.ftex" in made.files for n in named)
+
+
 def test_the_kit_of_the_slot_with_its_texture_fonts_and_colours(team, tmp_path):
     made = kitfolder.kit_files(png(tmp_path, WHITE), "p1", 186, kits_of(team))
     assert (made.texture, made.new) == ("u186p1.ftex", False)

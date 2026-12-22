@@ -2,6 +2,16 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.5.0
+
+- `fantasy` command, only in the terminal (not in the window): **invented kits** for the teams that wear generic ones,
+  and the missing shirts of teams with real ones made to match them. Every step of the method: `scan`, `fonts`,
+  `prepare`, `logo`, `paint`, `sheet`, `build`, `install`, `check`, `undo`. The same `--seed` gives the same pictures;
+  `--replay` checks it. The corrections made by hand are part of the method (`data/corrections.json`), and the user can
+  add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and sponsors. See `docs/fantasy-kits.md`.
+- Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
+  ("EFL BLACK"): one was written over the other.
+
 ## 0.4.0
 
 - **FM mapping** (`kits --method fm` and the window): also Football Manager kit images of the **wide template** (a

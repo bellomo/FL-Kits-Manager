@@ -23,7 +23,15 @@ from flkm.game import ftex, ftex_write, kits
 from flkm.photokit import PhotoKitError, kitcolours, numbers, texture
 
 NEAREST = {"p1": ("p2",), "p2": ("p1",), "p3": ("p2", "p1"), "g1": ("p1",), "g2": ("g1", "p2"), "g3": ("g1", "p1")}
-FILE_KEYS = ("KitFile", "BackNumbersFile", "LegNumbersFile", "NameFontFile", "ChestNumbersFile")  # renamed
+# the files config.txt names, renamed for a new slot; the endings tell them apart when their own names do not
+FILE_ENDS = {
+    "KitFile": "",
+    "BackNumbersFile": "_back",
+    "LegNumbersFile": "_leg",
+    "NameFontFile": "_name",
+    "ChestNumbersFile": "_chest",
+}
+FILE_KEYS = tuple(FILE_ENDS)
 COLOUR_KEYS = (
     "ShirtColor1",
     "ShirtColor2",
@@ -95,6 +103,15 @@ def with_slot(text: str, slot: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def list_slot(target: Path, slot: str) -> None:
+    """slot in the team's kit list, when its folder has one"""
+    order = target / ("gk_order.ini" if slot[0] == "g" else "order.ini")
+    if order.is_file():
+        raw = order.read_bytes()
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        order.write_bytes(bom + with_slot(raw.decode("utf-8-sig"), slot).encode("utf-8"))
+
+
 def _kit_folder(kit) -> Path | None:
     """the kitserver folder of a kit (one with config.txt), or None (the game's own kit)"""
     return kit.file.parent if kit is not None and kit.file and (kit.file.parent / "config.txt").is_file() else None
@@ -116,13 +133,16 @@ def _new_slot(folder: Path, slot: str, team_id: int) -> tuple[dict[str, bytes], 
     old_texture = (
         f"{kit.group(2)}.ftex" if kit and kit.group(2) else next(n for n in files if n.endswith(f"{folder.name}.ftex"))
     )
-    out, texture_name = {}, f"u{team_id}{slot}.ftex"
+    out, texture_name, given = {}, f"u{team_id}{slot}.ftex", {}
     for key in FILE_KEYS:
         m = _value(text, key)
         if not m or not m.group(2) or f"{m.group(2)}.ftex" not in files:
             continue  # a file the folder has not got: the reference stays as it is
         old = m.group(2)
         new = f"u{team_id}{slot}" + (old[old.rfind("_") :] if "_" in old else "")
+        if given.setdefault(new, old) != old:  # another file has that name (fonts called "EFL BLACK", without a "_")
+            new = f"u{team_id}{slot}{FILE_ENDS[key]}"
+            given[new] = old
         out[f"{new}.ftex"] = files[f"{old}.ftex"]
         text = text[: m.start(2)] + new + text[m.end(2) :]
         if key == "KitFile":
@@ -196,10 +216,5 @@ def team_folder(target, team_id: int, team_kits: dict, textures: dict) -> list[s
         notes += made.notes
         if made.new:
             notes.append(f"{slot}: a new kit (made from {made.source})")
-            order = target / ("gk_order.ini" if slot[0] == "g" else "order.ini")
-            if order.is_file():
-                raw = order.read_bytes()
-                bom = raw.startswith(b"\xef\xbb\xbf")
-                text = with_slot(raw.decode("utf-8-sig"), slot)
-                order.write_bytes((b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"))
+            list_slot(target, slot)
     return notes

@@ -1,0 +1,111 @@
+# Fantasy kits: the method
+
+The `fantasy` command (`flkm/fantasy_cli.py`, `flkm/fantasy/`) makes invented but believable kits for the teams that
+wear generic ones: the shirts Mod Studio draws, the ones a fan pack's generator made, a missing goalkeeper's kit. It
+works in a terminal only, there is no window for it. The kits carry **real makers and sponsors**: they are for the
+user's own game, in a folder of their own (`FantasyKits`), and never belong in a published pack.
+
+Two kinds of teams:
+
+- **invented** (`fantasy\<country>`): every shirt is generic. Three shirts and the goalkeeper's are made new.
+- **coherent** (`coherent\<country>`): the team has some real shirts. They stay as they are, byte for byte; only the
+  generic ones are made, with the marks, maker, crest and number font of the real ones.
+
+## The steps
+
+| Step | Reads | Makes (in the data folder) |
+|---|---|---|
+| `scan` | every kit `map.txt` gives a team | `scan.json`: team → generic shirts and why |
+| `fonts` | real kits of the game (`data/fonts.json` says which) | `fonts\`: number and name fonts, all cut to the same measures |
+| `prepare` | the kits now, crests, Wikidata, Commons, the real shirts | `<kind>\<country>\teams.json`, `crests\`, `logos\` |
+| `logo` (by hand) | a picture or a Commons title | one more logo in `logos\` |
+| `paint` | `teams.json` | `out\<id>\p1.png p2.png p3.png g1.png`, `kit.json`, `memory.json` |
+| `sheet` | the pictures | `sheets\`: to look at them before they go in the game |
+| `build` | the pictures, the team's folder now | `install\<country>\<league>\<team>`: whole kitserver folders |
+| `install` | those folders | the game: `content\kits\FantasyKits` and two marked blocks of `map.txt` |
+| `check` | the game | nothing: says which kits are not the painted ones |
+| `undo` | `map.txt` | takes the lines out again |
+
+The data folder is `%APPDATA%\FLKitsManager\fantasy`, or `--data`.
+
+### What `scan` calls generic
+
+`S` a file Mod Studio's kit maker drew (same bytes), `P` its style in another file, `F` a fan pack's generator, `M`
+missing. `P` and `F` are told by how little there is in the texture; what that gets wrong was looked at by eye and is
+in the corrections. The fantasy kits already installed are not counted.
+
+### What `prepare` decides
+
+- **Colours**: from the kits the team wears now, then its crest.
+- **Maker and sponsors** (`brands.py`): companies of the town, then the country, its region, the continent, so that a
+  team of a small country has one too. Famous companies go to the top leagues, small and local ones to the lower
+  leagues. In a league and a country the same company is picked less again. No alcohol or betting where it is forbidden.
+  Banks only with `--banks` (central banks never): the kits made before that option have none, and without it the same
+  choices come out again.
+- **Motif** (`cities.py`): what the town is known for (castle, bridge, mine, port, river...), from Wikidata.
+- **Coherent teams** (`shirtmarks.py`, `smallmarks.py`, `coherent.py`): sponsor, back sponsor and maker are cut out of
+  the real shirt. No sponsor if the real shirt has none.
+
+### What `paint` keeps to
+
+- 96 recipes and 83 prints, learned from 7929 real kits and 4650 Football Manager 3D kits; colours of real cloth
+  (`data/palettes.json`: 526 kits without maker and sponsor were left out).
+- The away kit contrasts with the home one, light against dark, shorts and socks too. The third has colours the club
+  does not wear, bright, never brown or dull. The goalkeeper clashes with none of the three and has long sleeves.
+- Collar shape, recipe, print and number font come back seldom in a league.
+- Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. A mark that would not read
+  gets another colour, a field of plain cloth or an outline; the number on the shorts stays clear of the maker.
+- One shirt of each invented team carries the motif of its town.
+
+## The same kits again: seed and memory
+
+Every random choice comes from dice made of `--seed`, the team's id and the kit's number. **The same data, teams and
+seed give the same pictures, pixel by pixel**, whatever `--jobs` is. Seed 0 is the default; any other number gives
+other kits for the same teams.
+
+A kit also depends on what its league already has. So each kit's `memory.json` keeps what the run knew before it:
+
+```powershell
+# paint two teams again; the others stay as they are
+.\.venv\Scripts\python -m flkm fantasy paint --team 73941,73942
+# paint everything again from its memory, elsewhere, and compare: "N teams painted again, 0 not the same"
+.\.venv\Scripts\python -m flkm fantasy paint --replay --out D:\again
+# other kits for one team, elsewhere, to compare them
+.\.venv\Scripts\python -m flkm fantasy paint --team 73941 --seed 4 --out D:\try
+# each team by itself: its kits depend on nothing else
+.\.venv\Scripts\python -m flkm fantasy paint --alone --seed 3 --country Mali --out D:\try
+```
+
+## The corrections made by hand
+
+`flkm/fantasy/data/corrections.json` has every choice that was made by eye, so the method makes it again by itself.
+The docstring of `flkm/fantasy/corrections.py` explains each key.
+
+| Key | What it corrects |
+|---|---|
+| `names` | a company's official name → the name a shirt shows |
+| `swap` | what was picked but is no sponsor (offices, arms makers) → a real company of that country |
+| `logos` | a company → its true logo on Wikimedia Commons |
+| `levels` | the level of a league its name does not tell |
+| `teams` | anything of one team's `teams.json` |
+| `real_shirts`, `generic_shirts` | what `scan` gets wrong |
+| `coherent` | how the sponsor of a real shirt is cut: rectangle and ink read by eye, the shirt to take it from, a clean logo, letters, no sponsor... |
+
+Your own go in `corrections.json` in the data folder, with the same keys: they are added to the app's, and win.
+
+### What stays by hand
+
+- **Looking at the sheets** (`sheet`, `sheet --close`). Which sponsor is cut badly is seen by eye; the correction then
+  goes in `corrections.json`.
+- **A logo Wikidata does not have.** `prepare` lists the sponsors written in letters; a logo found elsewhere is added
+  with `logo` and named in `teams` or `coherent` (`same`). The logos themselves are not in this repository: a correction
+  that names a logo that is not in `logos\` is skipped, and the mark cut from the shirt stays.
+- **The tables** `data/palettes.json` and `data/fonts.json` were made once, from a study of the kits of one game; no
+  step makes them again.
+
+## In the game
+
+`install` copies `map.txt` beside itself first (`map.txt.bak-<date>-fantasy`), and refuses when the game is running or
+when another team's line would change. The first block stands before the app's own lines; the second one, for the teams
+the app has a line for, after them. When the window deploys again its lines go last and win: run `install` once more.
+`undo` takes the lines out; the folders stay on the disk, unused.

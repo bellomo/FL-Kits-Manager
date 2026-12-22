@@ -27,6 +27,10 @@ def main(argv: list[str] | None = None, app: QApplication | None = None) -> int:
         from flkm import kits_cli
 
         return kits_cli.main(argv[1:])
+    if argv[:1] == ["fantasy"]:  # the fantasy command: no window (fantasy_cli.py)
+        from flkm import fantasy_cli
+
+        return fantasy_cli.main(argv[1:])
     if argv == ["--check-model"]:  # the build checks the exe opens its U2-Net model (no window)
         from flkm.photokit import cutout
 

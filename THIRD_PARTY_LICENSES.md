@@ -27,6 +27,11 @@ from calibration images the app's author made (each pixel encodes its own place)
 online kit converter (https://fmtigrotto.com/tools/kit-converter-online): they hold only pixel positions, no kit
 image.
 
+`flkm/fantasy/data/fabrics` (the grain of the fantasy kits' cloth) are height maps of real fabrics from ambientCG
+(https://ambientcg.com) and Poly Haven (https://polyhaven.com), CC0 (public domain); `SOURCES.txt` there names each one.
+`flkm/fantasy/data/brands.json` holds names from Wikidata (CC0). The names of companies in it and in
+`corrections.json` are trademarks of their owners; no logo is in the app or its source.
+
 The Qt libraries are in the exe's folder as separate files (the exe is built as one folder, not one file): they can be
 replaced by other builds of the same Qt version, as the LGPL allows. Their source is at https://download.qt.io.
 

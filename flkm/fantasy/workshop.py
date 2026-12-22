@@ -1,0 +1,254 @@
+"""The data folder of the fantasy kits, and the steps that read and write it (fantasy_cli.py runs them).
+
+  scan.json              the generic shirts of the game's teams (scan.py)
+  corrections.json       the user's own corrections, if any
+  brands_cache/          Wikidata's answers    logos/    fonts/
+  fantasy/<country>/     teams whose shirts are all generic: invented kits
+  coherent/<country>/    teams with real shirts: the generic ones made like them
+    teams.json  crests/<id>.png  out/<id>/ (the pictures)  install/ (the kitserver folders)
+
+A country's folder may be anywhere one or two levels under the data folder; teams3.json, where there is one, comes
+before teams.json."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from flkm import catalog
+from flkm.fantasy import FantasyError, brands, cities, cloth, coherent, corrections, install, logofiles, shirtmarks
+from flkm.fantasy import run as runs
+from flkm.fantasy.colour import hexs, lum
+from flkm.fantasy.marks import Logos
+from flkm.fantasy.plan import SHIRTS
+from flkm.fantasy.tables import use_own
+from flkm.fantasy.web import Web, WebError
+from flkm.game import kits, logos
+from flkm.photokit import kitfolder, texture
+
+ALL = [*SHIRTS, "g1"]
+WHITE, DARK, GOLD = (np.array(c, float) for c in ((244, 244, 242), (22, 23, 26), (212, 175, 55)))
+
+
+def ready(data: Path) -> None:
+    """in every process that works: the shirt's geometry and the user's corrections"""
+    use_own(data)
+    cloth.ready()
+
+
+def write(file: Path, value) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def logos_of(data: Path) -> Logos:
+    return Logos(data / "logos")
+
+
+# ---------------------------------------------------------------- the countries' folders
+
+
+def folders(data: Path, only=None) -> list[Path]:
+    """the countries' folders with teams in them; only: their names, or paths under the data folder"""
+    found = sorted({f.parent for p in ("*/teams*.json", "*/*/teams*.json") for f in data.glob(p)})
+    if only is None:
+        return found
+    names = {install.safe(n) for n in only}
+    chosen = [d for d in found if d.name in names or d.relative_to(data).as_posix() in only]
+    if not chosen:
+        raise FantasyError(f"nothing prepared for {', '.join(only)} in {data}")
+    return chosen
+
+
+def teams_of(folder: Path) -> list[dict]:
+    """the country's teams, with the kits to make ("todo") and the crest's place"""
+    file = next(f for f in (folder / "teams3.json", folder / "teams.json") if f.is_file())
+    out = []
+    for t in json.loads(file.read_text(encoding="utf-8")):
+        t = {"todo": ALL, "country": folder.name, "brand_info": {}} | t
+        t["crest"] = str(folder / "crests" / f"{t['id']}.png")
+        if "plans" in t:
+            t["plans"] = {s: {k: runs._array(v) for k, v in p.items()} for s, p in t["plans"].items()}
+        out.append(t)
+    return out
+
+
+def places(where: list[Path]) -> list[tuple[Path, dict, Path]]:
+    """(country's folder, team, its folder under FantasyKits); two teams of one name in a league: the id tells them"""
+    out, seen = [], set()
+    for d in where:
+        for t in teams_of(d):
+            rel = Path(*(install.safe(t[k] or "-") for k in ("country", "league", "name")))
+            if str(rel).lower() in seen:
+                rel = rel.with_name(f"{rel.name} {t['id']}")
+            seen.add(str(rel).lower())
+            out.append((d, t, rel))
+    return out
+
+
+# ---------------------------------------------------------------- prepare
+
+
+def crest_colours(crest: Image.Image, n=4) -> list[np.ndarray]:
+    """the crest's main colours"""
+    a = np.asarray(crest.convert("RGBA").resize((96, 96)), float).reshape(-1, 4)
+    a = a[a[:, 3] > 200][:, :3]
+    key = (a // 32).astype(int) @ np.array([64, 8, 1])
+    u, counts = np.unique(key, return_counts=True)
+    return [np.median(a[key == k], axis=0) for k in u[np.argsort(-counts)][:n]]
+
+
+def kit_colours(found: dict[str, kits.Kit]) -> dict[str, dict]:
+    """slot -> {zone: its median colour} of the kits the team has now"""
+    zones, _, _ = texture.zone_masks()
+    out = {}
+    for s in SHIRTS:
+        if s in found:
+            a = np.asarray(found[s].picture(2048).convert("RGB").resize((2048, 2048)))
+            out[s] = {
+                z: np.median(a[zones[z]], axis=0).astype(int).astype(float)
+                for z in ("body", "sleeve", "shorts", "socks", "collar")
+            }
+    return out
+
+
+def club_colours(kit: dict[str, dict], crest: Image.Image) -> dict[str, str]:
+    """primary = the home shirt; secondary and accent = the next colours of the kits and the crest that stand apart"""
+    order = "p1 body,p1 sleeve,p1 shorts,p1 collar,p2 body,p1 socks,p2 sleeve,p2 shorts,p3 body,p3 sleeve".split(",")
+    seen = [kit[s][z] for s, z in (o.split() for o in order) if s in kit] + crest_colours(crest)
+
+    def apart(a, b, least):
+        return abs(lum(a) - lum(b)) + 0.2 * np.abs(a - b).sum() > least
+
+    first = seen[0]
+    second = next((c for c in seen if apart(c, first, 80)), WHITE if lum(first) < 128 else DARK)
+    accent = next((c for c in seen if apart(c, first, 60) and apart(c, second, 60)), GOLD)
+    return {"primary": hexs(first), "secondary": hexs(second), "accent": hexs(accent)}
+
+
+class Prepare:
+    """from the generic shirts of scan.json to the teams.json of each country"""
+
+    def __init__(self, data: Path, game: Path, web: Web, say=print, banks=False):
+        self.data, self.web, self.say = data, web, say
+        self.catalog = catalog.load(game)
+        self.map = install.base_map(install.map_file(game))
+        self.chooser = brands.Chooser(web, data / "logos", say, banks)
+        self.skipped: list[str] = []
+
+    def teams(self, generic: dict, only=None) -> dict[tuple[str, str], list[dict]]:
+        """(kind, country) -> its teams, by league and id"""
+        out: dict = {}
+        for t in self.catalog.teams:
+            todo = generic.get(str(t.id))
+            country = t.country or "No country"
+            if not todo or only and country not in only:
+                continue
+            folder = self.map.path_of(t.id)
+            if folder is None or not folder.is_dir():
+                self.skipped.append(f"{t.id} {t.name}: the game's own kits, no kitserver folder")
+                continue
+            todo = [s for s in todo if s in ALL]
+            real = kit_real(folder, todo)
+            kind = "coherent" if real else "fantasy"
+            row = {"id": t.id, "name": t.name.strip(), "league": t.league or "No league", "country": country}
+            row["todo"] = todo if real else ALL
+            if row["todo"]:
+                out.setdefault((kind, country), []).append(row)
+        return {k: sorted(v, key=lambda t: (t["league"], t["id"])) for k, v in sorted(out.items())}
+
+    def _crest(self, team: dict, folder: Path) -> Image.Image | None:
+        found = logos.find_crest(self.catalog.files, team["id"])
+        if not found:
+            self.skipped.append(f"{team['id']} {team['name']}: no crest in the game")
+            return None
+        crest = logos.picture(found).convert("RGBA")
+        file = folder / "crests" / f"{team['id']}.png"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        crest.save(file)
+        return crest
+
+    def country(self, kind: str, country: str, teams: list[dict]) -> Path:
+        """one country's teams.json (and crests); corrections included"""
+        folder = self.data / kind / install.safe(country)
+        ready_ = [(t, crest) for t in teams if (crest := self._crest(t, folder))]
+        made = self._invented(ready_) if kind == "fantasy" else self._coherent([t for t, _ in ready_])
+        write(folder / "teams.json", made)
+        return folder
+
+    def _invented(self, teams) -> list[dict]:
+        used: dict = {}
+        chosen = self.chooser.choose([t for t, _ in teams])
+        out = []
+        for t, crest in teams:
+            found = {k.slot: k for k in kits.folder_kits(t["id"], self.map.path_of(t["id"]), "")}
+            colours = kit_colours(found)
+            if not colours:
+                self.skipped.append(f"{t['id']} {t['name']}: no kit to read its colours from")
+                continue
+            town = cities.motif(self.web, t["name"], self.web.iso_of(t["country"]), used.setdefault(t["league"], {}))
+            out.append(t | {"colours": club_colours(colours, crest), "motif": town} | chosen[t["id"]])
+        for line in corrections.fix_names(out):
+            self.say(line)
+        corrections.true_logos(out, self._true_logo)
+        corrections.by_team(out)
+        return out
+
+    def _true_logo(self, name: str, title: str) -> tuple[str, str] | None:
+        made = self.chooser._prepared(name, title)
+        return made and (made, logofiles.mode(self.data / "logos", made))
+
+    def makers(self) -> None:
+        """the clean logos of the makers, to know the small ones of the real shirts by"""
+        for name, brand in shirtmarks.KNOWN.items():
+            if logos_of(self.data).file(name) is None:
+                try:
+                    title = self.web.by_name(brand).get("logo")
+                except WebError:
+                    title = None
+                if title:
+                    self.chooser._prepared(name, title)
+
+    def _coherent(self, teams) -> list[dict]:
+        self.makers()
+        out = []
+        for t in teams:
+            hand = corrections.coherent(t["id"])
+            folder, marks = self.map.path_of(t["id"]), self.data / "logos"
+            made = coherent.team_of(t, folder, t["todo"], hand, logos_of(self.data), marks)
+            if made is None:
+                self.skipped.append(f"{t['id']} {t['name']}: its real shirts cannot be read")
+                continue
+            made["plans"] = {s: {k: runs._plain(v) for k, v in p.items()} for s, p in made["plans"].items()}
+            out.append(made)
+        return out
+
+
+def kit_real(folder: Path, todo) -> bool:
+    """has the team a shirt that is not to be made again?"""
+    for s in SHIRTS:
+        config = folder / s / "config.txt"
+        if s not in todo and config.is_file():
+            text = config.read_text(encoding="utf-8-sig", errors="replace")
+            m = kitfolder._value(text, "KitFile")
+            if m and (folder / s / f"{m.group(2)}.ftex").is_file():
+                return True
+    return False
+
+
+def generic_shirts(data: Path) -> dict:
+    file = data / "scan.json"
+    if not file.is_file():
+        raise FantasyError("no scan yet: run the scan step first")
+    return json.loads(file.read_text(encoding="utf-8"))
+
+
+def in_letters(folder: Path) -> list[str]:
+    """the sponsors still written in letters: a logo found by hand may take their place (the logo step)"""
+    out = set()
+    for t in teams_of(folder):
+        for k in corrections.MARKS:
+            if "text" in t.get(k, {}):
+                out.add(t[k]["text"])
+    return sorted(out)
