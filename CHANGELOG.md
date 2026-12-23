@@ -13,6 +13,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
 - `fantasy`: the crest is no longer always in the club's colours: many away, third and goalkeeper's kits have it in one
   colour (the maker's and sponsor's, or tone on tone), as real ones do.
+- `fantasy`: a real sponsor on cloth of another colour keeps the colours of its pictures, with a thin white or black
+  line round them where the cloth would swallow them, and the letters of a word change colour together (before, a
+  picture could become a white patch and a word could be half white and half black). A cut with scraps of cloth far
+  from the sponsor, which made it tiny, is no longer taken if there is a better one.
 - Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
   ("EFL BLACK"): one was written over the other.
 - Fixed: a kit whose `config.txt` has comments after the values (`Collar=2 ; 1 to 130`) was shown and made on the usual

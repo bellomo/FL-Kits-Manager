@@ -4,7 +4,7 @@ from fake_cloth import team
 from PIL import Image, ImageDraw
 
 from flkm.fantasy import FantasyError, marks
-from flkm.fantasy.colour import BLACK, WHITE, hexrgb
+from flkm.fantasy.colour import WHITE, hexrgb
 from flkm.fantasy.marks import Logos
 
 RED = hexrgb("#c01020")
@@ -121,70 +121,16 @@ def test_an_empty_version_is_the_last_choice(logos):
     assert marks.variant(d, logos, np.full((9, 9, 3), RED))["logo"] == "full"
 
 
-def readable(im, cloth):
-    a = np.asarray(im, np.float32)
-    here = np.array(cloth, float)
-
-    def weak(c):
-        return np.abs(c - here).sum(-1) < 130
-
-    return marks._readable(a, weak, here)
-
-
-def test_a_clear_shape_inside_a_swallowed_piece_is_kept():
-    im = Image.new("RGBA", (200, 200), (200, 20, 30, 255))
-    ImageDraw.Draw(im).ellipse((60, 60, 140, 140), fill=(20, 40, 200, 255))  # blue in the red: stays blue
-    a = readable(im, RED)
-    assert a[100, 100, 2] == 200 and a[10, 10, :3].min() > 230
-
-
-def test_a_clear_shape_that_would_melt_lets_the_cloth_through():
-    im = Image.new("RGBA", (200, 200), (200, 20, 30, 255))
-    ImageDraw.Draw(im).ellipse((60, 60, 140, 140), fill=(250, 250, 250, 255))
-    a = readable(im, RED)
-    assert a[100, 100, 3] < 10 and a[10, 10, 3] == 255
-
-
-def test_a_small_swallowed_part_takes_the_pieces_colour():
-    im = Image.new("RGBA", (200, 60), (20, 40, 200, 255))
-    for x in range(20, 190, 50):
-        ImageDraw.Draw(im).line((x, 5, x, 55), fill=(200, 20, 30, 255), width=3)  # thin red lines in the blue
-    a = readable(im, RED)
-    assert (a[..., :3] == (20, 40, 200)).all()
-
-
-def test_a_large_swallowed_part_becomes_white_or_black():
-    im = Image.new("RGBA", (200, 60), (20, 40, 200, 255))
-    ImageDraw.Draw(im).rectangle((10, 10, 60, 50), fill=(200, 20, 30, 255))
-    a = readable(im, RED)
-    assert a[30, 30, :3].min() > 230 and a[30, 150, 2] == 200
-
-
-def test_a_plate_whose_writing_would_go_stays_as_on_the_real_shirt():
-    im = Image.new("RGBA", (200, 80), (250, 250, 250, 255))
-    for x in range(10, 190, 24):
-        ImageDraw.Draw(im).rectangle((x, 20, x + 7, 60), fill=(200, 20, 30, 255))  # red writing on a white plate
-    a = readable(im, RED)
-    assert a[40, 14, 0] == 200 and a[40, 14, 1] == 20
-
-
-def test_a_faint_piece_is_left_alone():
-    im = letters((200, 20, 30, 255))
-    ImageDraw.Draw(im).rectangle((350, 50, 380, 60), fill=(200, 20, 30, 120))
-    a = readable(im, RED)
-    assert a[55, 365, 3] == 120
-    assert readable(letters((255, 255, 255, 255)), RED) is None
-
-
-def test_small_and_hollow_pieces_are_not_plates():
-    im = Image.new("RGBA", (300, 200))
-    d = ImageDraw.Draw(im)
-    d.rectangle((5, 5, 15, 15), fill=(200, 20, 30, 255))
-    d.line((40, 5, 40, 190, 290, 190), fill=(200, 20, 30, 255), width=8)
-    a = readable(im, RED)
-    assert a[10, 10, :3].min() > 230 and a[100, 40, :3].min() > 230
-
-
-def test_dark_writing_on_dark_cloth_is_white():
-    a = readable(letters(tuple(int(v) for v in BLACK) + (255,)), BLACK)
-    assert a[60, 30, :3].min() > 230
+def test_a_version_too_tall_for_its_place_is_a_wrong_cut(logos):
+    tall = Image.new("RGBA", (400, 320))  # with a scrap of cloth far from the letters
+    tall.paste(letters((255, 255, 255, 255)).resize((400, 40)), (0, 280))
+    tall.paste((255, 255, 255, 255), (0, 0, 400, 4))
+    add(logos, "home", tall)
+    add(logos, "away", letters((10, 20, 120, 255)).resize((400, 40)))
+    d = {"logo": "home", "variants": ["home", "away"], "box": [350, 36, 1274]}
+    on_blue = np.full((9, 9, 3), (10.0, 20, 110))  # the tall one would stand out most
+    assert marks.variant(d, logos, on_blue)["logo"] == "away"
+    assert marks.variant(d | {"variants": ["home"]}, logos, on_blue)["logo"] == "home"  # nothing better
+    low = d | {"variants": ["away", "low"], "box": [350, 300, 1374]}  # one of three sponsors: as wide as its place
+    add(logos, "low", letters((255, 255, 255, 255)).resize((400, 40)))
+    assert marks.variant(low, logos, on_blue)["logo"] == "low"

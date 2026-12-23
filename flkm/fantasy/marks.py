@@ -12,7 +12,8 @@ from PIL import Image
 from scipy import ndimage
 
 from flkm.fantasy import FantasyError
-from flkm.fantasy.colour import BLACK, LUM, WHITE, contrast, hexrgb, hexs, lum
+from flkm.fantasy.colour import LUM, contrast, hexrgb, hexs, lum
+from flkm.fantasy.readable import READS, readable, standout
 from flkm.photokit import texture
 
 FONT, BOLD_FONT = "bahnschrift.ttf", "segoeuib.ttf"  # bold: thin letters vanish at a distance
@@ -139,81 +140,28 @@ def clearest(region, colours, first=None, need=110) -> str | None:
     return first if first and stands_out(hexrgb(first)) >= max(need, 0.8 * stands_out(best)) else hexs(best)
 
 
+def _too_tall(size, box) -> bool:
+    """a cut with scraps of cloth far above or below the sponsor: made to fit its place, the sponsor would be tiny"""
+    return box[0] / box[1] > 3 * size[0] / size[1]
+
+
 def variant(d: dict, logos: Logos, cloth_here) -> dict:
-    """a real mark on this cloth: of its versions (home, away) the one whose colours stand out most; the letters the
-    cloth would swallow become black or white, each piece as a whole, the other colours stay"""
+    """a real mark on this cloth: of its versions (home, away) the one whose colours stand out most, and what the
+    cloth would still swallow made to read (readable.py)"""
     if not d.get("variants"):
         return d
-    here, best = np.median(cloth_here.reshape(-1, 3), axis=0), None
-
-    def weak(c):
-        return np.abs((c - here) @ LUM) + 0.2 * np.abs(c - here).sum(-1) < 150
-
+    here, found = np.median(cloth_here.reshape(-1, 3), axis=0), []
     for name in d["variants"]:
         a = np.asarray(logos.open(name, "color"), np.float32)
         c = a[a[..., 3] > 200][:, :3]
-        lost = float(weak(c).mean()) if len(c) else 1
-        if best is None or lost < best[0]:
-            best = (lost, name, a)
-    _, name, a = best
+        lost = float((standout(c, here) < READS).mean()) if len(c) else 1
+        bad = "box" in d and _too_tall((a.shape[1], a.shape[0]), d["box"])
+        found.append((bad, lost, name, a))
+    *_, name, a = min(found, key=lambda f: f[:2])
     d = dict(d, logo=name, mode="color")
     if (a[..., 3] > 200).mean() > 0.72:  # a printed box: as it is
         return d
-    changed = _readable(a, weak, here)
-    return d if changed is None else dict(d, image=Image.fromarray(changed.astype(np.uint8), "RGBA"))
-
-
-def _readable(was, weak, here):
-    """the mark with what the cloth swallows in black or white; None when nothing is swallowed"""
-    c, solid, a, w = was[..., :3], was[..., 3] > 200, was.copy(), weak(was[..., :3])
-    clear = c[solid & ~w]
-    light = lum(here) <= 128 or (
-        len(clear) > 0.2 * solid.sum()
-        and lum(np.median(clear, axis=0)) > 190
-        and not weak(np.array([250.0, 250.0, 250.0]))
+    changed = readable(a, here)
+    return (
+        d if changed is None else dict(d, image=Image.fromarray(changed.round().clip(0, 255).astype(np.uint8), "RGBA"))
     )
-    new = np.array(WHITE if light else BLACK, np.float32)
-    lab, _ = ndimage.label(was[..., 3] > 60)
-    pieces = list(enumerate(ndimage.find_objects(lab), 1))
-    touched = [_piece(a[s], lab[s] == i, solid[s], w[s], new) for i, s in pieces]
-    if not any(touched):
-        return None
-    for i, s in pieces:  # a word is not half black and half white
-        q = (lab[s] == i) & solid[s]
-        v = np.median(c[s][q], axis=0) if q.any() else new
-        if v.max() - v.min() < 60 and abs(lum(v) - lum(new)) > 120:
-            a[s][..., :3][lab[s] == i] = new
-    for i, s in pieces:  # a plate whose writing went with its colours: as it is on the real shirt
-        q = (lab[s] == i) & solid[s]
-        if q.sum() < 1200 or ndimage.binary_fill_holes(q).mean() < 0.5:
-            continue
-        before = float(_written(was[s], q)[q].mean())
-        now = _written(a[s], q) | (a[s][..., 3] < 128)
-        if before > 0.06 and float(now[q].mean()) < 0.45 * before:
-            a[s][lab[s] == i] = was[s][lab[s] == i]
-    return a
-
-
-def _written(a, q):
-    """where a plate differs from its main colour"""
-    return np.abs(a[..., :3] - np.median(a[..., :3][q], axis=0)).sum(-1) > 150
-
-
-def _piece(x, m, solid, w, new) -> bool:
-    """one piece of a mark (x: its pixels, changed in place; m: which are its own): was anything of it swallowed?"""
-    q = m & solid
-    lost = w & q
-    if not q.sum() or lost.sum() <= 0.04 * q.sum():
-        return False
-    if lost.sum() > 0.5 * q.sum():
-        keep = ndimage.binary_opening(~w & q, iterations=3)  # a clear shape inside it
-        keep = ndimage.binary_dilation(keep, iterations=3) & ~w & q
-        x[..., :3][m & ~keep] = new
-        if keep.any() and np.abs(np.median(x[..., :3][keep], axis=0) - new).sum() < 200:
-            # it would melt with the rest: the cloth shows through
-            x[..., 3] = x[..., 3] * (1 - np.clip(ndimage.gaussian_filter(keep.astype(np.float32), 0.8), 0, 1))
-    elif (lost & ndimage.binary_opening(lost, iterations=5)).any():
-        x[..., :3][lost] = new
-    else:
-        x[..., :3][lost] = np.median(x[..., :3][q & ~lost], axis=0)
-    return True
