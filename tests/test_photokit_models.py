@@ -28,6 +28,13 @@ def test_from_config():
     assert models.from_config("Collar = 2\n  ShortsModel=x\n") == models.KitModels(collar=2)
 
 
+def test_from_config_with_a_comment_after_the_value():
+    text = "Collar=2      ; 1 to 130\nTightKit=1 ; 0=Off, 1=On\nShortsModel=14;1 to 16\nWinterCollar=9 ; 1 to 130\n"
+    assert models.from_config(text) == models.KitModels(collar=2, shorts=14, tight=True)
+    assert models.from_config(text.replace("\n", "\r\n")) == models.KitModels(collar=2, shorts=14, tight=True)
+    assert models.from_config("; Collar=5\nCollar= ; 1 to 130\n") == models.KitModels()  # no value of its own
+
+
 def test_paths_the_kits_own_model_first():
     p = models.KitModels(collar=40, shorts=14, tight=True).paths()
     assert p[models.COLLAR] == [models.NOCLOTH + "collar_040.fmdl", models.NOCLOTH + "collar_001.fmdl"]

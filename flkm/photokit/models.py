@@ -23,7 +23,7 @@ SOCKS = "Asset/model/character/#Win/common_package_fpk/Assets/pes16/model/charac
 SHIRT, SLEEVE, LONG_SLEEVE, COLLAR = "shirt_out", "sleeve_short_001", "sleeve_long_001", "collar_001"
 SHORTS, SOCKS_PART = "pants_001", "socks_long"
 ROLES = (SHIRT, SLEEVE, LONG_SLEEVE, COLLAR, SHORTS, SOCKS_PART)
-_KEY = re.compile(r"^\s*(Collar|ShortsModel|TightKit)\s*=\s*(\d+)\s*$", re.MULTILINE)
+_KEY = re.compile(r"^\s*(Collar|ShortsModel|TightKit)[ \t]*=[ \t]*(\d+)[ \t]*(?:;.*)?\r?$", re.MULTILINE)
 
 
 class KitModels(NamedTuple):

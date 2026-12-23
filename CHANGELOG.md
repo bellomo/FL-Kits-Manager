@@ -13,6 +13,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
 - Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
   ("EFL BLACK"): one was written over the other.
+- Fixed: a kit whose `config.txt` has comments after the values (`Collar=2 ; 1 to 130`) was shown and made on the usual
+  models: now on its own collar, shorts and tight shirt.
 
 ## 0.4.0
 
