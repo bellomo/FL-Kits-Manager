@@ -29,6 +29,7 @@
    - [Deploy and what the app writes](#what-the-app-writes)
    - [Claude (optional)](#claude-optional)
 4. [Command line](#command-line)
+   - [Fantasy kits](#fantasy-kits)
 5. [Development](#development)
    - [Code layout](#code-layout)
    - [Build and release](#build-and-release)
@@ -48,6 +49,7 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
   (kits and logos matched to teams and competitions by id or by name).
 - **Generate** kits from photos: the photos you load go through an end-to-end script (no AI needed); with Claude Code,
   Claude can also check the kits made against their photos and correct them, for one kit or a whole team.
+- **Invent** kits for the teams that wear generic ones: [fantasy kits](#fantasy-kits), only from the command line.
 - **Logos**: see and replace the crests of the teams and the logos of the competitions (finding them on the web with
   Claude comes later).
 - **Deploy** the changes into the game in one step, with a backup and an undo.
@@ -520,7 +522,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
 | `flkm/fantasy/recipes.py`, `prints.py`, `motifs.py`, `cloth.py`, `fabric.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, the cloth's grain, the finished texture |
-| `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read |
+| `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py`, `crest.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read, the crest in one colour on some away, third and goalkeeper's kits |
 | `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |
 | `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: number fonts from real kits; the kitserver files (fine DXT5, `config.txt`, numbers that read) |
 | `flkm/fantasy/corrections.py`, `tables.py`, `data/` | Fantasy kits: the corrections made by hand and the other tables, the fabrics |
