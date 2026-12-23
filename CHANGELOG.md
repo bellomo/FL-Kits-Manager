@@ -11,6 +11,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and sponsors. See `docs/fantasy-kits.md`.
 - `fantasy`: the maker on the chest never gets a patch of plain cloth under it: it takes a colour that reads on the
   pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
+- `fantasy`: the crest is no longer always in the club's colours: many away, third and goalkeeper's kits have it in one
+  colour (the maker's and sponsor's, or tone on tone), as real ones do.
 - Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
   ("EFL BLACK"): one was written over the other.
 - Fixed: a kit whose `config.txt` has comments after the values (`Collar=2 ; 1 to 130`) was shown and made on the usual

@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from flkm.fantasy import cloth as C
+from flkm.fantasy import crest as crests
 from flkm.fantasy import fabric, marks
 from flkm.fantasy.colour import BLACK, WHITE, as_cloth, cdist, hexrgb, hexs, lum, lums, shade
 from flkm.fantasy.marks import Logos
@@ -21,6 +22,7 @@ from flkm.fantasy.run import Run, pick
 from flkm.photokit import texture
 
 CREST_Y, CREST_H, CREST_W = 1153, 95, 110  # as on the real kits: crest and maker on the same line
+CHEST, LEG = np.s_[1100:1206, 1086:1206], np.s_[1650:1730, 90:160]  # the cloth under the crest, on shirt and shorts
 SPONSOR_Y, SPONSOR_GAP = 1315, 45  # the sponsor's middle, and the least shirt between crest and sponsor
 COLLARS = {"p": {"crew": 5, "v": 3.5, "polo": 1.5}, "g": {"crew": 6, "v": 2.5}}  # how often each shape is drawn
 LINED = ("hoop_lines", "art_all", "art_body", "art_rise")  # recipes whose lines would cross the sponsor
@@ -55,8 +57,10 @@ def paint(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
     with Image.open(team["crest"]) as im:
         crest = im.convert("RGBA")
     crest = crest.crop(crest.getchannel("A").getbbox())
-    texture.paste_logo(canvas, crest, 1146, CREST_Y, **marks.fit(crest, CREST_W, CREST_H))
-    texture.paste_logo(canvas, crest, 125, 1690, h=64, rotate=-90)
+    ink = next((o["color"] for (_, _, y), o in placed if y == CREST_Y and "color" in o), None)  # the maker's
+    chest, legs, look = crests.dress(crest, slot, run.rng(team, number(slot), 5), k.img[CHEST], k.img[LEG], ink)
+    texture.paste_logo(canvas, chest, 1146, CREST_Y, **marks.fit(chest, CREST_W, CREST_H))
+    texture.paste_logo(canvas, legs, 125, 1690, h=64, rotate=-90)
     for args, options in placed:
         texture.paste_logo(canvas, *args, **options)
     folder.mkdir(parents=True, exist_ok=True)
@@ -68,6 +72,7 @@ def paint(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
         "texture": k.print_name,
         "theme": p["from"],
         "fabric": grain,
+        "crest": look,
         "base": hexs(k.base),
         "c1": hexs(k.c1),
     }

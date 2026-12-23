@@ -56,6 +56,9 @@ in the corrections. The fantasy kits already installed are not counted.
 - Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. A mark that would not read
   gets another colour, a field of plain cloth (the sponsor) or an outline. The maker never gets a field: it takes the
   colour that reads on the cloth as it is, the sponsor's if it can. The number on the shorts stays clear of the maker.
+- The crest keeps the club's colours at home; on about half of the away, third and goalkeeper's kits it is the same crest
+  in one ink (`crest.py`): the marks' colour, or tone on tone. Never on cloth of light and dark, as on real kits.
+  `kit.json` says which: `"crest": "own"`, `"mark"` or `"tone"`.
 - One shirt of each invented team carries the motif of its town.
 
 ## The same kits again: seed and memory

@@ -34,6 +34,32 @@ def test_the_same_seed_gives_the_same_picture_and_another_seed_another(tmp_path,
     assert info["collar"] in cloth.COLLARS and info["element"] and info["base"][0] == "#"
 
 
+def test_a_recoloured_crest_takes_the_makers_colour_and_kit_json_says_so(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    asked = []
+
+    def dress(crest, slot, r, chest, shorts, ink):
+        asked.append((slot, chest.shape, shorts.shape, ink))
+        green = Image.new("RGBA", crest.size, (0, 255, 0, 255))
+        return green, green, "mark"
+
+    monkeypatch.setattr(paint.crests, "dress", dress)
+    paint.paint(Run(), team(tmp_path), "p2", out, Logos(tmp_path / "logos"))
+    a = picture(out, "p2")
+    assert a[paint.CREST_Y, 1146].tolist() == a[1690, 125].tolist() == [0, 255, 0]
+    assert asked[0][0] == "p2" and asked[0][3][0] == "#"
+    assert json.loads((out / "7" / "kit.json").read_text(encoding="utf-8"))["p2"]["crest"] == "mark"
+
+
+def test_a_recoloured_crest_of_another_shape_stays_within_its_place(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    wide = Image.new("RGBA", (300, 100), (0, 255, 0, 255))
+    monkeypatch.setattr(paint.crests, "dress", lambda *_: (wide, wide, "mark"))
+    paint.paint(Run(), team(tmp_path), "p2", out, Logos(tmp_path / "logos"))
+    row = picture(out, "p2")[paint.CREST_Y, 1000:1300]
+    assert (row == (0, 255, 0)).all(-1).sum() == paint.CREST_W
+
+
 def test_a_maker_with_no_style_of_its_own_puts_no_tape_on_the_shoulders(tmp_path, out, monkeypatch):
     wear(monkeypatch, whole=True)
     taped = []
