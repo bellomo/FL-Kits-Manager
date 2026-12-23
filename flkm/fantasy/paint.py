@@ -234,7 +234,9 @@ class _Placer:
     def __init__(self, k, team, p, logos):
         self.k, self.recipe, self.logos = k, p["recipe"], logos
         club = [as_cloth(hexrgb(c)) for c in team["colours"].values()]
+        self.worn = [WHITE, k.c1, k.acc, BLACK, k.base]
         self.prefer = [k.c1, k.acc, WHITE, BLACK, k.base, *club]
+        self.sponsor = None  # its colour, once it is placed
         self.busy = self.recipe in ("checks", "art_all", "art_body") and _differs(k.base, k.c1, 200)
 
     def __call__(self, d, cx, cy, w, h, rotate=0, size=200, panel=False):
@@ -249,10 +251,12 @@ class _Placer:
             options["color"], outline = self._ink(ys, xs, panel, cy)
             if outline:
                 options["outline"] = {"color": outline, "width": 3 if ww > 200 else 2}
+            if panel and not rotate:
+                self.sponsor = options["color"]
         return (logo, cx, cy), options
 
     def _ink(self, ys, xs, panel, cy):
-        """(colour, outline or None) in that box; a plain field, or a print that fades out, where nothing reads"""
+        """(colour, outline or None) in that box; a plain field for a sponsor where nothing reads"""
         k, img = self.k, self.k.img
         here = img[ys, xs]
         colour, outline = marks.ink(here, self.prefer, share=0.93)
@@ -268,14 +272,12 @@ class _Placer:
             around = self._around(ys, xs, 26)
             img[around] = self._field(around)
             colour, outline = marks.ink(img[ys, xs], self.prefer)
-        two = np.ptp(np.percentile(lums(img[ys, xs]), (8, 92))) > 100  # light and dark both under it
-        if (outline or two) and not panel and cy == CREST_Y:  # the maker on a two-colour print: it fades out under it
-            around = self._around(ys, xs, 22)
-            n, m = img[around].shape[:2]
-            ey, ex = (np.minimum(np.arange(1, z + 1), np.arange(z, 0, -1)) for z in (n, m))
-            a = np.clip(np.minimum(ey[:, None], ex[None]) / 14, 0, 1)[..., None]
-            img[around] = img[around] * (1 - a) + self._field(around) * a
-            colour, outline = marks.ink(img[ys, xs], self.prefer)
+        two = np.ptp(np.percentile(lums(here), (8, 92))) > 100  # light and dark both under it
+        if (outline or two) and not panel and cy == CREST_Y:  # the maker there: the cloth stays as it is
+            colour, outline = marks.clearest(here, self.worn, self.sponsor), None
+            if colour is None:  # it reads on the shirt's main colour there, and wears a thin edge of it
+                cloth = self._field(self._around(ys, xs, 22))
+                colour, outline = marks.ink(cloth, self.prefer)[0], hexs(cloth)
         return colour, outline
 
     def _needs_field(self, here, framed) -> bool:

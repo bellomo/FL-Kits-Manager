@@ -54,7 +54,8 @@ in the corrections. The fantasy kits already installed are not counted.
   does not wear, bright, never brown or dull. The goalkeeper clashes with none of the three and has long sleeves.
 - Collar shape, recipe, print and number font come back seldom in a league.
 - Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. A mark that would not read
-  gets another colour, a field of plain cloth or an outline; the number on the shorts stays clear of the maker.
+  gets another colour, a field of plain cloth (the sponsor) or an outline. The maker never gets a field: it takes the
+  colour that reads on the cloth as it is, the sponsor's if it can. The number on the shorts stays clear of the maker.
 - One shirt of each invented team carries the motif of its town.
 
 ## The same kits again: seed and memory

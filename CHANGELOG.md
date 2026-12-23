@@ -9,6 +9,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   `prepare`, `logo`, `paint`, `sheet`, `build`, `install`, `check`, `undo`. The same `--seed` gives the same pictures;
   `--replay` checks it. The corrections made by hand are part of the method (`data/corrections.json`), and the user can
   add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and sponsors. See `docs/fantasy-kits.md`.
+- `fantasy`: the maker on the chest never gets a patch of plain cloth under it: it takes a colour that reads on the
+  pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
 - Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
   ("EFL BLACK"): one was written over the other.
 

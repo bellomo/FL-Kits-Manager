@@ -119,6 +119,26 @@ def ink(region, prefer, need=80, share=0.97) -> tuple[str, str | None]:
     return hexs(best), None if reads(best) >= share else contrast(best)
 
 
+def clearest(region, colours, first=None, need=110) -> str | None:
+    """the colour for a small mark on cloth of several colours: the one that stands out most from nearly all of them,
+    `first` (the sponsor's) when it does nearly as well; None when none stands out"""
+    px = region.reshape(-1, 3)
+
+    def stands_out(c):
+        light = np.abs(px @ LUM - lum(c))
+        if np.percentile(light, 3) < 65:  # yellow on white: another colour, but as light
+            return 0.0
+        apart = light + 0.2 * np.abs(px - c).sum(1)
+        dull = 40 * (lum(c) < 200)  # small letters: dark ones and mid tones read worse than light ones
+        grey = 60 * (70 <= lum(c) < 200 and np.ptp(c) < 45)
+        return float(np.percentile(apart, 3)) - dull - grey
+
+    best = max(colours, key=stands_out)
+    if stands_out(best) < need:
+        return None
+    return first if first and stands_out(hexrgb(first)) >= max(need, 0.8 * stands_out(best)) else hexs(best)
+
+
 def variant(d: dict, logos: Logos, cloth_here) -> dict:
     """a real mark on this cloth: of its versions (home, away) the one whose colours stand out most; the letters the
     cloth would swallow become black or white, each piece as a whole, the other colours stay"""

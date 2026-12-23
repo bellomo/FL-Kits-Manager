@@ -5,7 +5,8 @@ import pytest
 from fake_cloth import team, wear
 from PIL import Image
 
-from flkm.fantasy import cloth, paint
+from flkm.fantasy import cloth, marks, paint
+from flkm.fantasy.colour import hexs
 from flkm.fantasy.marks import Logos
 from flkm.fantasy.recipes import Shirt
 from flkm.fantasy.run import Run
@@ -173,9 +174,78 @@ def test_on_wide_stripes_the_sponsor_gets_a_plain_field(tmp_path, monkeypatch):
     assert np.ptp(k.img[int(got[0][0][2]), 900:1150], axis=0).sum() == 0
 
 
-def test_the_maker_on_two_colours_gets_a_soft_field(tmp_path, monkeypatch):
-    k, _ = placed(tmp_path, monkeypatch, bands(16), cover=0.2)
-    assert np.ptp(k.img[paint.CREST_Y, 880:925], axis=0).sum() < 60
+def test_the_maker_on_two_colours_changes_colour_not_the_cloth(tmp_path, monkeypatch):
+    def striped(img):  # light blue and navy: only white reads on both
+        img[:] = (98, 194, 249)
+        img[:, np.arange(2048) % 60 < 30] = (9, 36, 103)
+
+    k, got = placed(tmp_path, monkeypatch, striped, cover=0.5)
+    untouched = np.zeros_like(k.img)
+    striped(untouched)
+    box = np.s_[paint.CREST_Y - 60 : paint.CREST_Y + 60, 800:1000]
+    assert np.array_equal(k.img[box], untouched[box])
+    maker = next(o for (_, x, y), o in got if (x, y) == (902, paint.CREST_Y))
+    assert min(maker["color"][1::2]) >= "e" and "outline" not in maker
+
+
+def test_the_maker_where_no_colour_reads_gets_a_thin_outline_and_no_field(tmp_path, monkeypatch):
+    k, got = placed(tmp_path, monkeypatch, all_greys, cover=0.2)
+    untouched = np.zeros_like(k.img)
+    all_greys(untouched)
+    box = np.s_[paint.CREST_Y - 60 : paint.CREST_Y + 60, 800:1000]
+    assert np.array_equal(k.img[box], untouched[box])
+    maker = next(o for (_, x, y), o in got if (x, y) == (902, paint.CREST_Y))
+    assert maker["outline"]["width"] == 2
+    assert maker["outline"]["color"] in (hexs(k.base), hexs(k.c1)) and maker["color"] != maker["outline"]["color"]
+
+
+def test_the_maker_on_light_and_dark_is_not_black_where_black_hardly_reads(tmp_path, monkeypatch):
+    def checks(img):
+        img[:] = (250, 250, 250)
+        img[:, np.arange(2048) % 60 < 30] = (20, 130, 60)
+
+    _, got = placed(tmp_path, monkeypatch, checks, cover=0.5)
+    maker = next(o for (_, x, y), o in got if (x, y) == (902, paint.CREST_Y))
+    assert "outline" in maker
+
+
+def all_greys(img):
+    img[:] = np.array([5, 65, 128, 190, 250])[np.arange(2048) // 6 % 5][None, :, None]
+
+
+def test_a_small_dark_mark_needs_more_contrast_than_a_light_one():
+    black, white = (np.array(c, np.float32) for c in ((17, 17, 17), (255, 255, 255)))
+    for green, colour in (((20, 130, 60), black), ((90, 160, 90), white)):  # both about 125 apart
+        got = marks.clearest(np.zeros((4, 4, 3), np.float32) + green, [colour])
+        assert (got is None) == (colour is black)
+
+
+def test_a_mark_does_not_lose_a_letter_on_a_narrow_stripe_of_its_own_colour():
+    cloth = np.zeros((20, 100, 3), np.float32) + (0, 0, 120)
+    cloth[:, :5] = 255
+    assert marks.clearest(cloth, [(255, 255, 255)]) is None
+
+
+def test_a_dull_grey_or_a_colour_near_the_cloths_is_not_chosen():
+    cloth = np.zeros((20, 100, 3), np.float32)
+    cloth[:, 50:] = 255
+    assert marks.clearest(cloth, [(130, 130, 130)]) is None
+    cloth[:, :50] = (231, 22, 16)
+    assert marks.clearest(cloth, [(98, 194, 249)]) is None  # light blue on red and white
+
+
+def test_yellow_on_white_and_white_on_yellow_do_not_read():
+    cloth, yellow = np.zeros((10, 10, 3), np.float32) + 255, (246, 214, 24)
+    assert marks.clearest(cloth, [yellow]) is None
+    assert marks.clearest(cloth - 255 + yellow, [(255, 255, 255)]) is None
+
+
+def test_the_maker_takes_the_sponsors_colour_when_it_reads_as_well():
+    cloth = np.zeros((10, 10, 3), np.float32) + (20, 30, 90)
+    colours = [np.array(c, np.float32) for c in ((255, 255, 255), (250, 240, 120))]
+    assert marks.clearest(cloth, colours) == "#ffffff"
+    assert marks.clearest(cloth, colours, first="#faf078") == "#faf078"
+    assert marks.clearest(cloth, colours, first="#101a50") == "#ffffff"
 
 
 def test_an_outline_where_the_cloth_is_two_tone_and_no_field_helps(tmp_path, monkeypatch):
