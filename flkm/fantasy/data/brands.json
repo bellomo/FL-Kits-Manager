@@ -18,7 +18,7 @@
   "south_asia": "IN PK BD LK NP BT MV",
   "southeast_asia": "TH VN MY SG ID PH MM KH LA BN TL",
   "east_asia": "CN JP KR KP TW HK MO",
-  "oceania": "AU NZ FJ PG SB VU NC TO WS AS",
+  "oceania": "AU NZ FJ PG SB VU NC TO WS AS PF",
   "north_america": "US CA",
   "central_america": "MX GT HN SV NI CR PA BZ",
   "caribbean": "JM TT BB HT DO CU PR BS GD LC VC AG KN DM SR GY AI AW CW",
@@ -111,7 +111,7 @@
   "Korea DPR": "KP",
   "St Vincent & Grenadines": "VC",
   "Guinea-Bissau": "GW",
-  "Equatorial Guinea": "GQ"
+  "Equatorial Guinea": "GQ", "Tahiti": "PF"
  },
  "categories": [
   ["excluded", "power station= power plant= thermal power hydroelectric dam= infrastructure manager postal service postal operator incubator accelerator startup tobacco cigarette cigar arms weapon munition ammunition firearm defence defense military pornograph adult cannabis political party hate airport aerodrome stock exchange sporting activities sports club football club association football basketball club sports team embassy foreign affairs red cross emergency and relief non-governmental charity university school college museum ministry government agency public administration religio church mosque central bank public broadcaster trade union association"],
@@ -221,7 +221,7 @@
  "languages": {
   "es": "ES CO CL PY BO MX PE EC VE AR UY GQ DO CU PR SV NI GT HN CR PA AD",
   "pt": "PT BR AO MZ CV GW ST TL",
-  "fr": "FR BJ CG TG ML BI MR MA TN DZ CF TD NE CI CM GN SN GA CD HT NC LU MG KM DJ",
+  "fr": "FR BJ CG TG ML BI MR MA TN DZ CF TD NE CI CM GN SN GA CD HT NC LU MG KM DJ PF",
   "sh": "RS HR BA ME",
   "de": "DE AT CH",
   "it": "IT SM",
@@ -261,16 +261,16 @@
   "towers": {"weight": 0.9, "types": "Q11303"}
  },
  "club_names": [
-  ["\\brudar|miner[oa]?s?\\b|\\bminas?\\b|goldfield|gold\\b|diamant|diamond|copper|cobre|mining|schwager", "hammers"],
+  ["\\brudar|miner[oa]?s?\\b|(?<!al[- ])\\bminas?\\b|goldfield|gold\\b|diamant|diamond|copper|cobre|mining|schwager", "hammers"],
   ["[žz]elezni[cč]ar|lokomotiv|ferrovi|ferrocarril|railway|\\brail|talleres", "rails"],
   ["petrol|oil\\b|naft|aceiter", "derricks"],
-  ["\\bport\\b|puerto|porto|marit|harbou?r|\\bnavy|marin[ea]", "anchors"],
+  ["\\bport\\b|\\bal[- ]mina|puerto|porto|marit|harbou?rs?\\b|\\bnavy|marin[ea]", "anchors"],
   ["pescador|fisher|p[eê]che", "fishes"],
   ["\\bcaf[eé]|coffee|cafetero|cacao|cocoa", "beans"],
   ["metal|[čc]elik|steel|industri|obrer|proleter|radni[čc]ki", "gears"],
   ["[šs]umar|forest|bosque", "pines"],
   ["volc[aá]n", "volcano"],
-  ["\\bsolar|\\bsun|\\bsol\\b", "sun"],
+  ["\\bsolar|\\bsun(s|shine|downs?|rise)?\\b|\\bsol\\b", "sun"],
   ["playa|beach|plage", "sun"],
   ["\\bcastle|castillo|castelo|fortaleza|fuerte|fort\\b", "castle"],
   ["river|\\brio\\b|\\br[ií]o\\b", "river"],

@@ -71,6 +71,19 @@ def test_a_crest_on_a_plate_loses_the_plate_but_not_the_same_colour_inside_it():
     assert np.asarray(crest.printed(square, WHITE, dark=False))[100, 100, 3] == 255
 
 
+def test_only_a_white_plate_is_paper():
+    """white round the badge goes; a coloured square is the crest itself, and a cut badge stays as it is"""
+    for ground, left in (((255, 255, 255), 0), (RED, 255)):
+        plate = Image.new("RGBA", (300, 300))
+        plate.paste((*ground, 255), (20, 20, 280, 280))
+        inner = badge(BLUE, (255, 255, 255))
+        plate.paste(inner, (50, 50), inner)
+        im = crest.off_paper(plate)
+        assert np.asarray(im)[2, 2, 3] == left and im.getpixel((im.width // 2, im.height // 2))[3] == 255
+    cut = badge(BLUE, (255, 255, 255))
+    assert crest.off_paper(cut).tobytes() == cut.crop(cut.getchannel("A").getbbox()).tobytes()
+
+
 def test_two_shades_of_one_colour_are_one():
     assert alphas(crest.printed(badge(RED, (180, 30, 40)), WHITE, dark=False)) == [255, 255]
 
@@ -132,3 +145,23 @@ def test_marks_that_have_no_colour_or_do_not_read_there_leave_white_or_black():
         chest, legs, kind = dress("p2", (0.3, 0.1), cloth(BLUE), ink, shorts=(240, 240, 240))
         assert kind == "mark" and min(ink_of(chest)) > 230
         assert max(ink_of(legs)) < 30 or ink
+
+
+def test_a_crest_the_cloth_swallows_wears_a_line():
+    """a red crest on a red home shirt could not be seen"""
+    red, white = cloth(RED), cloth((245, 245, 245))
+    im, small, look = crest.dress(badge(RED), "p1", Dice(0.9), red, white, None)
+    rim = np.asarray(im)[im.height // 2, 1]
+    assert look == "own" and tuple(rim) == (255, 255, 255, 255) and small.size == (200, 200)
+    assert np.asarray(im)[im.height // 2, im.width // 2, :3].tolist() == list(RED)
+    seen, _, _ = crest.dress(badge(BLUE, RED), "p1", Dice(0.9), red, white, None)
+    assert seen.size == (200, 200)  # its rim is seen: as it is
+
+
+def test_a_crest_whose_rim_is_lost_wears_a_line_too():
+    """a red lion with some white in it on a red shirt: only the white was seen"""
+    red, white = cloth(RED), cloth((245, 245, 245))
+    lost, _, _ = crest.dress(badge(RED, (255, 255, 255), (255, 255, 255)), "p1", Dice(0.9), red, white, None)
+    assert lost.size == (212, 212)
+    framed, _, _ = crest.dress(badge((255, 255, 255), RED, RED, RED, RED, RED), "p1", Dice(0.9), red, white, None)
+    assert framed.size == (200, 200)

@@ -8,7 +8,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   and the missing shirts of teams with real ones made to match them. Every step of the method: `scan`, `fonts`,
   `prepare`, `logo`, `paint`, `sheet`, `build`, `install`, `check`, `undo`. The same `--seed` gives the same pictures;
   `--replay` checks it. The corrections made by hand are part of the method (`data/corrections.json`), and the user can
-  add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and sponsors. See `docs/fantasy-kits.md`.
+  add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and
+  sponsors. See `docs/fantasy-kits.md`.
 - `fantasy`: the maker on the chest never gets a patch of plain cloth under it: it takes a colour that reads on the
   pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
 - `fantasy`: the crest is no longer always in the club's colours: many away, third and goalkeeper's kits have it in one
@@ -17,6 +18,20 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   line round them where the cloth would swallow them, and the letters of a word change colour together (before, a
   picture could become a white patch and a word could be half white and half black). A cut with scraps of cloth far
   from the sponsor, which made it tiny, is no longer taken if there is a better one.
+- `fantasy`: the town's motif no longer looks the same in every league: each of the 48 motifs has two to six more
+  drawings, taken by the place (hills, a volcanic cone, sea stacks or snowy peaks), and 63 motifs belong to one land
+  only (the koru, the yurt, the baobab). A league hardly ever has the same drawing twice. Kits made before keep theirs.
+- `fantasy motif`: another motif on shirts already made, and nothing else changed; the ones that would not come out
+  right are left as they are, with the reason.
+- `fantasy prepare --beside <data folder>`: the kits made there, in the game already, count as used in their leagues.
+- `fantasy`: every sponsor reads. Letters the cloth hides, or of a mid tone on cloth both light and dark, wear a thin
+  line; a logo in its own colours that the cloth swallows wears one too, or becomes its shape in a colour that reads.
+  A wordmark of one colour is printed in the kit's own. A crest of the shirt's colour (red on red) wears a line too.
+  `paint` prints the marks still hard to read, and `kit.json` keeps how much of each is lost.
+- `fantasy`: sponsors' names as a shirt shows them (towns with their accents, initials as whole words, no name said
+  twice), and a white plate round the game's crest is taken off.
+- `fantasy`: a trade in the club's name is a whole word: Harborough is no harbour, Sundsvall no sun; Al-Mina'a is one.
+- `corrections.json`: `no_logo`, the logos that are blurred, cut or photographs: the name in letters instead.
 - Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
   ("EFL BLACK"): one was written over the other.
 - Fixed: a kit whose `config.txt` has comments after the values (`Collar=2 ; 1 to 130`) was shown and made on the usual

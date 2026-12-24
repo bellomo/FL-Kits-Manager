@@ -11,7 +11,7 @@ from PIL import Image
 from test_fantasy_logofiles import word
 
 from flkm import cli, fantasy_cli, mannequin
-from flkm.fantasy import FantasyError, cloth, install, paint, painting, workshop
+from flkm.fantasy import FantasyError, cloth, install, paint, painting, remotif, workshop
 from flkm.game import kitmap
 
 
@@ -156,6 +156,22 @@ def test_banks_may_be_asked_for(run, monkeypatch):
     assert asked == [{"banks": False}, {"banks": True}]
 
 
+def test_the_kits_of_another_data_folder_are_beside(run, tmp_path):
+    run("scan")
+    team = {"id": 5, "name": "X", "league": "L", "country": "Serbia", "motif": {"kind": "sea"}}
+    workshop.write(tmp_path / "other" / "paesi" / "Serbia" / "teams.json", [team])
+    code, said = run("prepare", "--offline", "--beside", str(tmp_path / "other"))
+    assert code == 0 and "1 teams beside them" in said
+
+
+def test_marks_hard_to_read_are_said(run, monkeypatch):
+    run("scan")
+    run("prepare", "--offline")
+    monkeypatch.setattr("flkm.fantasy.paint.hard_to_read", lambda info: ["sponsor"])
+    said = run("paint")[1]
+    assert any(s.startswith("hard to read: ") and s.endswith(" p1: sponsor") for s in said)
+
+
 def test_what_prepare_leaves_out_is_said(run):
     run.data.mkdir()
     (run.data / "scan.json").write_text(json.dumps({"103": {"p1": "S"}, "102": {"p3": "S"}}))
@@ -265,3 +281,26 @@ def test_an_error_is_one_line(run, monkeypatch):
 
     monkeypatch.setattr(fantasy_cli.Command, "scan", broken)
     assert run("scan") == (1, ["error: a reason"])
+
+
+def test_another_motif_on_the_shirts_already_painted(run, monkeypatch):
+    painted(run.data, motif={"kind": "castle", "why": "x"})
+    painted(run.data, team_id=102, motif={"kind": "castle", "why": "x"})
+    painted(run.data, team_id=103)  # no motif: not asked for
+    jobs = []
+
+    def one(job):
+        jobs.append(job)
+        row = {"id": job[2]["id"], "name": job[2]["name"], "motif": job[3]}
+        return row | ({"left": "why not"} if job[2]["id"] == 102 else {})
+
+    monkeypatch.setattr(remotif, "one", one)
+    code, said = run("motif", "--offline")
+    assert code == 0 and said[-2:] == ["102 Team 102: why not", "1 shirts with another motif, of 2 teams"]
+    folder = run.data / "fantasy" / "Serbia"
+    assert [r["id"] for r in json.loads((folder / "motifs" / "motifs.json").read_text(encoding="utf-8"))] == [101, 102]
+    assert jobs[0][:2] == (folder / "out", folder / "motifs") and Path(jobs[0][5]).name == "gen"
+    other = run.data / "elsewhere"
+    said = run("motif", "--offline", "--team", "101", "--out", str(other))[1]
+    assert said[-1] == "1 shirts with another motif, of 1 teams"
+    assert (other / "fantasy" / "Serbia" / "motifs.json").is_file() and jobs[-1][3] == jobs[0][3]

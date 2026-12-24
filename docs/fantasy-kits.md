@@ -20,6 +20,7 @@ Two kinds of teams:
 | `prepare` | the kits now, crests, Wikidata, Commons, the real shirts | `<kind>\<country>\teams.json`, `crests\`, `logos\` |
 | `logo` (by hand) | a picture or a Commons title | one more logo in `logos\` |
 | `paint` | `teams.json` | `out\<id>\p1.png p2.png p3.png g1.png`, `kit.json`, `memory.json` |
+| `motif` | the pictures, the game | `motifs\<id>\<slot>.png`, `motifs\motifs.json`: the shirts with another motif |
 | `sheet` | the pictures | `sheets\`: to look at them before they go in the game |
 | `build` | the pictures, the team's folder now | `install\<country>\<league>\<team>`: whole kitserver folders |
 | `install` | those folders | the game: `content\kits\FantasyKits` and two marked blocks of `map.txt` |
@@ -43,6 +44,8 @@ in the corrections. The fantasy kits already installed are not counted.
   Banks only with `--banks` (central banks never): the kits made before that option have none, and without it the same
   choices come out again.
 - **Motif** (`cities.py`): what the town is known for (castle, bridge, mine, port, river...), from Wikidata.
+- **Kits made elsewhere** (`--beside <data folder>`): a league that has fantasy kits already, made in another data folder,
+  does not get their sponsors, makers and motifs again.
 - **Coherent teams** (`shirtmarks.py`, `smallmarks.py`, `coherent.py`): sponsor, back sponsor and maker are cut out of
   the real shirt. No sponsor if the real shirt has none.
 
@@ -54,15 +57,28 @@ in the corrections. The fantasy kits already installed are not counted.
   does not wear, bright, never brown or dull. The goalkeeper clashes with none of the three and has long sleeves.
 - Collar shape, recipe, print and number font come back seldom in a league.
 - Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. A mark that would not read
-  gets another colour, a field of plain cloth (the sponsor) or an outline. The maker never gets a field: it takes the
-  colour that reads on the cloth as it is, the sponsor's if it can. The number on the shorts stays clear of the maker.
+  gets another colour, a field of plain cloth (the sponsor) or an outline. Letters the cloth hides wear a thin line, and
+  so do letters of a mid tone (red, green) on cloth both light and dark. A logo in its own colours that the cloth
+  swallows wears a line, or becomes its shape in a colour that reads; one all of one colour is always printed in the
+  kit's own. `kit.json` says how much of each mark is lost (`lost`); `paint` prints the ones still hard to read. The
+  maker never gets a field: it takes the colour that reads on the cloth as it is, the sponsor's if it can. The number
+  on the shorts stays clear of the maker.
 - A real sponsor on another cloth (`readable.py`): its pictures keep their colours, with a thin white or black line round
   them where the cloth would swallow them; the letters it would swallow become white or black, or take the colour of the rest
   of their word.
 - The crest keeps the club's colours at home; on about half of the away, third and goalkeeper's kits it is the same crest
   in one ink (`crest.py`): the marks' colour, or tone on tone. Never on cloth of light and dark, as on real kits.
-  `kit.json` says which: `"crest": "own"`, `"mark"` or `"tone"`.
-- One shirt of each invented team carries the motif of its town.
+  `kit.json` says which: `"crest": "own"`, `"mark"` or `"tone"`. A crest the cloth would swallow wears a thin line.
+- One shirt of each invented team carries the motif of its town. Each motif has three to seven drawings
+  (`drawings.py`): the one that suits the place is taken (a grassy cone for One Tree Hill, not a snowy peak), and one
+  the league does not have yet. Some motifs belong to one land only: the koru, the yurt, the baobab.
+- To change the motif alone, edit `motif` in `teams.json` (`kind`, and `drawing` for one of its drawings) and paint with
+  `--team`: the team is painted from its memory and its other shirts stay the same pictures.
+- Kits with no `memory.json` (the ones made before it existed): `motif` chooses the motifs anew and changes the drawing
+  only (`remotif.py`). The shirt is painted twice, with the motif it has and with the new one, and takes the second
+  picture only where the two differ. Collar, shorts, socks, crest, maker, sponsor and their colours stay. A shirt is
+  left as it is, with the reason, if it does not come out as it is, if the marks would read worse, or if the game has
+  another picture. The kits themselves are not touched: the pictures go in a folder of their own.
 
 ## The same kits again: seed and memory
 
@@ -93,6 +109,7 @@ The docstring of `flkm/fantasy/corrections.py` explains each key.
 | `names` | a company's official name → the name a shirt shows |
 | `swap` | what was picked but is no sponsor (offices, arms makers) → a real company of that country |
 | `logos` | a company → its true logo on Wikimedia Commons |
+| `no_logo` | a logo that is blurred, cut, or a photograph → why: the name is written in letters instead |
 | `levels` | the level of a league its name does not tell |
 | `teams` | anything of one team's `teams.json` |
 | `real_shirts`, `generic_shirts` | what `scan` gets wrong |

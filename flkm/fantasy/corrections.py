@@ -4,6 +4,8 @@ names           company as Wikidata names it -> the name a shirt shows
 swap            country -> {what was picked but is no sponsor (offices, arms makers, things): the real company put in
                 its place, or some, one for each team in turn}
 logos           company -> its true logo, chosen by eye: "file" on Commons, "mode" when the automatic one is wrong
+no_logo         logo that came from Commons and is not to be used (blurred, not whole, a photograph) -> why: the name is
+                written in letters
 levels          country -> {league: 0 first division, 1 second, 2 third, 3 fourth and lower}
 teams           fantasy team -> what is written over the automatic choice (any key of teams.json)
 real_shirts     team -> its shirts that look generic to scan.py and are real

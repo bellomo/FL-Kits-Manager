@@ -57,7 +57,17 @@ def test_choices_for_one_team():
 def test_the_apps_own_table_is_whole():
     """every key the docstring explains, and no other; every logo name a file could have"""
     table = tables._app("corrections") if hasattr(tables, "_app") else tables.table("corrections")
-    assert set(table) == {"names", "swap", "logos", "levels", "teams", "real_shirts", "generic_shirts", "coherent"}
+    assert set(table) == {
+        "names",
+        "swap",
+        "logos",
+        "levels",
+        "teams",
+        "real_shirts",
+        "generic_shirts",
+        "coherent",
+        "no_logo",
+    }
     keys = {k for t in table["coherent"].values() for k in t}
     explained = corrections.__doc__.split("coherent        ")[1]
     assert all(k in explained for k in keys)

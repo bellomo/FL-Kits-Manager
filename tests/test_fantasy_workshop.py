@@ -129,6 +129,22 @@ def test_an_invented_team_prepared(work):
     assert set(workshop.in_letters(folder)) == {t["sponsor"]["text"], t["back_sponsor"]["text"]}
 
 
+def test_the_kits_beside_count_as_used(work, tmp_path):
+    beside = tmp_path / "beside"
+    mine = {"id": 101, "name": "Me", "league": "L", "motif": {"kind": "sea"}}  # prepared now: it does not count
+    info = {"sponsor": {"name": "MTS", "q": "Q7", "kind": "telecom"}, "back_sponsor": {"name": "Shop", "q": None}}
+    maker = {"text": "NIKE"}
+    other = mine | {"id": 5, "motif": {"kind": "peaks", "drawing": "hills"}, "maker": maker, "brand_info": info}
+    old = mine | {"id": 6, "motif": {"kind": "sea"}, "maker": {}}  # as they were before the drawings
+    like_real = {"id": 7, "name": "R", "league": "L", "plans": {}}
+    workshop.write(beside / "paesi" / "Serbia" / "teams.json", [mine, other, old, like_real])
+    assert work.beside(beside, {101}) == 2
+    assert work.motifs["Serbia", "L"] == {"peaks": 1, "peaks/hills": 1, "sea": 1}
+    used = work.chooser.by_league["Serbia", "L"]
+    assert used == {"Nike": 1, "Q7": 1, "kind:telecom": 1, "Shop": 1}
+    assert work.chooser.by_country["Serbia"] == {"Q7": 1, "Shop": 1}
+
+
 def test_a_team_made_like_its_real_shirt(work):
     folder = work.country("coherent", "Serbia", work.teams(GENERIC)["coherent", "Serbia"])
     (t,) = workshop.teams_of(folder)

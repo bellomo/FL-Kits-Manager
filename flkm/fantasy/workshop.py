@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 from flkm import catalog
+from flkm.fantasy import crest as crests
 from flkm.fantasy import FantasyError, brands, cities, cloth, coherent, corrections, install, logofiles, shirtmarks
 from flkm.fantasy import run as runs
 from flkm.fantasy.colour import hexs, lum
@@ -136,6 +137,23 @@ class Prepare:
         self.map = install.base_map(install.map_file(game))
         self.chooser = brands.Chooser(web, data / "logos", say, banks)
         self.skipped: list[str] = []
+        self.motifs: dict[tuple[str, str], dict] = {}  # (country, league) -> what cities.motif keeps
+
+    def beside(self, data: Path, now) -> int:
+        """the invented kits of another data folder, in the game already: their makers, sponsors and motifs count as
+        used in their leagues; now: the teams prepared here, left out. How many teams it counts"""
+        seen = set(now)
+        for folder in folders(data):
+            for t in teams_of(folder):
+                if "motif" not in t or t["id"] in seen:
+                    continue
+                seen.add(t["id"])
+                kind, name = t["motif"]["kind"], t["motif"].get("drawing")
+                used = self.motifs.setdefault((t["country"], t["league"]), {})
+                for k in [kind] + ([f"{kind}/{name}"] if name else []):
+                    used[k] = used.get(k, 0) + 1
+                self.chooser.seen(t)
+        return len(seen) - len(set(now))
 
     def teams(self, generic: dict, only=None) -> dict[tuple[str, str], list[dict]]:
         """(kind, country) -> its teams, by league and id"""
@@ -163,7 +181,7 @@ class Prepare:
         if not found:
             self.skipped.append(f"{team['id']} {team['name']}: no crest in the game")
             return None
-        crest = logos.picture(found).convert("RGBA")
+        crest = crests.off_paper(logos.picture(found).convert("RGBA"))
         file = folder / "crests" / f"{team['id']}.png"
         file.parent.mkdir(parents=True, exist_ok=True)
         crest.save(file)
@@ -178,7 +196,6 @@ class Prepare:
         return folder
 
     def _invented(self, teams) -> list[dict]:
-        used: dict = {}
         chosen = self.chooser.choose([t for t, _ in teams])
         out = []
         for t, crest in teams:
@@ -187,13 +204,16 @@ class Prepare:
             if not colours:
                 self.skipped.append(f"{t['id']} {t['name']}: no kit to read its colours from")
                 continue
-            town = cities.motif(self.web, t["name"], self.web.iso_of(t["country"]), used.setdefault(t["league"], {}))
+            town = cities.motif(self.web, t["name"], self.web.iso_of(t["country"]), self._motifs(t))
             out.append(t | {"colours": club_colours(colours, crest), "motif": town} | chosen[t["id"]])
         for line in corrections.fix_names(out):
             self.say(line)
         corrections.true_logos(out, self._true_logo)
         corrections.by_team(out)
         return out
+
+    def _motifs(self, team: dict) -> dict:
+        return self.motifs.setdefault((team["country"], team["league"]), {})
 
     def _true_logo(self, name: str, title: str) -> tuple[str, str] | None:
         made = self.chooser._prepared(name, title)

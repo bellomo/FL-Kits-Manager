@@ -50,9 +50,10 @@ def apply(img: np.ndarray, layout: str) -> np.ndarray:
     return np.where(on, img * (1 + d) + d * 90 * (1 - img / 255), img)  # shows on dark cloth too
 
 
-def taping(style: str, img: np.ndarray, colour) -> None:
-    """the maker's own tape: stripes3 (three stripes down the arms), tape, chevrons, diamonds, side; else nothing"""
-    ridge = C.Z - C.ZMID
+def taping(style: str, img: np.ndarray, colour, ridge=None) -> None:
+    """the maker's own tape: stripes3 (three stripes down the arms), tape, chevrons, diamonds, side; else nothing;
+    ridge: the arms' ridge, when it is not the cloth's own (remotif.py)"""
+    ridge = C.Z - (C.ZMID if ridge is None else ridge)
     arm = C.SHIRT & C.SHOULDER
     if style == "stripes3":
         for k in (-1, 0, 1):

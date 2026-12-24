@@ -10,13 +10,16 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from flkm.fantasy import cloth as C
 from flkm.fantasy import crest as crests
 from flkm.fantasy import fabric, marks
+from flkm.fantasy.brands import clean_name
 from flkm.fantasy.colour import BLACK, WHITE, as_cloth, cdist, hexrgb, hexs, lum, lums, shade
 from flkm.fantasy.marks import Logos
 from flkm.fantasy.plan import SHIRTS, number, plan
+from flkm.fantasy.readable import standout
 from flkm.fantasy.recipes import RECIPES, Shirt
 from flkm.fantasy.run import Run, pick
 from flkm.photokit import texture
@@ -25,6 +28,10 @@ CREST_Y, CREST_H, CREST_W = 1153, 95, 110  # as on the real kits: crest and make
 CHEST, LEG = np.s_[1100:1206, 1086:1206], np.s_[1650:1730, 90:160]  # the cloth under the crest, on shirt and shorts
 SPONSOR_Y, SPONSOR_GAP = 1315, 45  # the sponsor's middle, and the least shirt between crest and sponsor
 COLLARS = {"p": {"crew": 5, "v": 3.5, "polo": 1.5}, "g": {"crew": 6, "v": 2.5}}  # how often each shape is drawn
+HIDES = 110  # a mark on cloth this near its colour is lost
+PALE = 0.55  # of a logo in its own colours: more wears a line
+LOST = {"mono": 0.12, "color": 0.8}  # the most of a mark that may be: more is hard to read
+SHUT = 60  # a colour of a logo that stands out less than this from the cloth is not seen
 LINED = ("hoop_lines", "art_all", "art_body", "art_rise")  # recipes whose lines would cross the sponsor
 
 
@@ -36,6 +43,27 @@ def paint(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
     """paints and saves the kit; what kit.json says of it"""
     folder = Path(out) / str(team["id"])
     memory = run.memory(team["id"])
+    picture, info = compose(run, team, slot, logos)
+    folder.mkdir(parents=True, exist_ok=True)
+    picture.save(folder / f"{slot}.png")
+    _add(folder / "kit.json", slot, info, indent=1)
+    _add(folder / "memory.json", slot, memory)
+    return info
+
+
+def _once(choices: dict | None, key: str, make):
+    """what `make` gives, or what it gave the first time if `choices` keeps it"""
+    if choices is None:
+        return make()
+    if key not in choices:
+        choices[key] = make()
+    return choices[key]
+
+
+def compose(run: Run, team: dict, slot: str, logos: Logos, choices: dict | None = None) -> tuple[Image.Image, dict]:
+    """(the picture, what kit.json says of it). choices: a dict that gets what was chosen by looking at the cloth (the
+    colours of the marks and the tape, the plain fields, the crest); given again, the same is done on another cloth.
+    Its "hidden" says, mark by mark, how much of the cloth there is too near its colour"""
     p = plan(run, team, slot)
     r = run.rng(team, number(slot), 4)
     k = Shirt(run, team, slot, r, p["base"], p["c1"], p["acc"], p["opts"])
@@ -47,25 +75,26 @@ def paint(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
     style = team.get("maker", {}).get("style")
     if style:
         under = k.img[C.SHIRT & C.SHOULDER].mean(0)
-        fabric.taping(style, k.img, max((k.c1, k.acc, k.base), key=lambda c: cdist(c, under)))
+        colour = _once(choices, "tape", lambda: max((k.c1, k.acc, k.base), key=lambda c: cdist(c, under)))
+        fabric.taping(style, k.img, colour, team["maker"].get("ridge"))
     _shorts(k, p, r)
     _socks(k, p, r)
     _collar_strip(k, model, line)
     grain = pick(r, fabric.LAYOUTS)
-    placed = _marks(k, team, p, logos)
+    lost: dict = {}
+    placed = _marks(k, team, p, logos, choices, lost)
     canvas = Image.fromarray(fabric.apply(k.img, grain).clip(0, 255).round().astype(np.uint8)).convert("RGBA")
     with Image.open(team["crest"]) as im:
         crest = im.convert("RGBA")
     crest = crest.crop(crest.getchannel("A").getbbox())
     ink = next((o["color"] for (_, _, y), o in placed if y == CREST_Y and "color" in o), None)  # the maker's
-    chest, legs, look = crests.dress(crest, slot, run.rng(team, number(slot), 5), k.img[CHEST], k.img[LEG], ink)
+    dice = run.rng(team, number(slot), 5)
+    chest, legs, look = _once(choices, "crest", lambda: crests.dress(crest, slot, dice, k.img[CHEST], k.img[LEG], ink))
     texture.paste_logo(canvas, chest, 1146, CREST_Y, **marks.fit(chest, CREST_W, CREST_H))
     texture.paste_logo(canvas, legs, 125, 1690, h=64, rotate=-90)
     for args, options in placed:
         texture.paste_logo(canvas, *args, **options)
-    folder.mkdir(parents=True, exist_ok=True)
-    canvas.convert("RGB").save(folder / f"{slot}.png")
-    info = {
+    return canvas.convert("RGB"), {
         "collar": int(model),
         "shape": shape,
         "element": p["recipe"],
@@ -75,10 +104,13 @@ def paint(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
         "crest": look,
         "base": hexs(k.base),
         "c1": hexs(k.c1),
+        "lost": lost,
     }
-    _add(folder / "kit.json", slot, info, indent=1)
-    _add(folder / "memory.json", slot, memory)
-    return info
+
+
+def hard_to_read(info: dict) -> list[str]:
+    """the marks of a kit the cloth would hide, from what kit.json says of it"""
+    return [name for name, (mode, share) in info.get("lost", {}).items() if share > LOST[mode]]
 
 
 def _add(file: Path, slot: str, value: dict, indent=None) -> None:
@@ -185,15 +217,18 @@ def _socks(k, p, r):
 # ---------------------------------------------------------------- the marks
 
 
-def _marks(k, team, p, logos) -> list:
+def _marks(k, team, p, logos, choices=None, lost=None) -> list:
     """[(arguments, options) of texture.paste_logo] for sponsors and maker; the cloth under them is cleared where no
-    colour would read on it. The sponsor first: its field may change the cloth."""
-    place, out = _Placer(k, team, p, logos), []
+    colour would read on it. The sponsor first: its field may change the cloth. lost: a dict that gets, for each mark,
+    its mode and how much of it the cloth hides"""
+    place, out = _Placer(k, team, p, logos, choices), []
     names = team.get("brand_info", {})
+
+    def version(n, where):
+        return marks.variant(dict(team[n], name=clean_name(names.get(n, {}).get("name", ""))), logos, k.img[where])
+
     sponsor, back = (
-        marks.variant(dict(team[n], name=names.get(n, {}).get("name", "")), logos, k.img[where])
-        if team.get(n)
-        else None
+        _once(choices, n, lambda n=n, where=where: version(n, where)) if team.get(n) else None
         for n, where in (("sponsor", np.s_[1230:1400, 850:1200]), ("back_sponsor", np.s_[170:260, 850:1200]))
     )
     if sponsor:
@@ -210,7 +245,46 @@ def _marks(k, team, p, logos) -> list:
         out.append(place(maker, 1950, 1645, 34, 60, rotate=90))  # on the shorts, under the number
         for x in (265, 1783):
             out.append(place(maker, x, 935, *marks.room(logo, 3600, 80, 56)))
+    if lost is not None:
+        names = [n for n, there in (("sponsor", sponsor), ("back_sponsor", back)) if there]
+        names += ["maker", "maker_shorts", "maker_left", "maker_right"] if maker else []
+        lost |= dict(zip(names, place.lost))
     return out
+
+
+def _most(off, cover) -> int:
+    """how much of the cloth, in hundredths, may be near a mark's colour: more where it is only thin lines"""
+    if cover >= 0.1:
+        return 6
+    return 22 if ndimage.binary_opening(off < 75, iterations=6).mean() < 0.04 else 6
+
+
+def _between(colour, cloth) -> bool:
+    """a mid tone (red, green) on a cloth both light and dark: far from both, and still hard to read"""
+    dark, light = np.percentile(lums(cloth), (10, 90))
+    return light - dark > 130 and dark + 30 < lum(colour) < light - 30
+
+
+def _shut(logo, cloth, rotate) -> float:
+    """how much of a logo in its own colours is of the colour of the cloth under it"""
+    size = cloth.shape[1::-1]
+    a = np.asarray(logo.rotate(rotate, expand=True).resize(size, Image.BILINEAR), np.float32)
+    on = a[..., 3] > 128
+    return float((standout(a[on][:, :3], cloth[on]) < SHUT).mean()) if on.any() else 1.0
+
+
+def _written(logo) -> bool:
+    """a logo with something in another colour on it: the name on a badge, which its shape alone would lose"""
+    a = np.asarray(logo.convert("RGBA"), np.float32)
+    px = a[a[..., 3] > 200][:, :3]
+    return bool(len(px)) and float((np.abs(px - np.median(px, axis=0)).sum(-1) > 200).mean()) > 0.08
+
+
+def _one_colour(logo) -> bool:
+    """a logo all of one colour: a wordmark, which real shirts print in the kit's own"""
+    a = np.asarray(logo.convert("RGBA"), np.float32)
+    px = a[a[..., 3] > 200][:, :3]
+    return bool(len(px)) and float(np.percentile(np.abs(px - np.median(px, axis=0)).sum(-1), 97)) < 60
 
 
 def _too_thin(sponsor, logos) -> bool:
@@ -236,12 +310,14 @@ def _sponsor_box(k, sponsor, logos) -> tuple:
 class _Placer:
     """finds the colour of each mark on the cloth where it goes"""
 
-    def __init__(self, k, team, p, logos):
+    def __init__(self, k, team, p, logos, choices=None):
+        self.choices, self.n = choices, 0
         self.k, self.recipe, self.logos = k, p["recipe"], logos
         club = [as_cloth(hexrgb(c)) for c in team["colours"].values()]
         self.worn = [WHITE, k.c1, k.acc, BLACK, k.base]
         self.prefer = [k.c1, k.acc, WHITE, BLACK, k.base, *club]
         self.sponsor = None  # its colour, once it is placed
+        self.lost: list[tuple[str, float]] = []
         self.busy = self.recipe in ("checks", "art_all", "art_body") and _differs(k.base, k.c1, 200)
 
     def __call__(self, d, cx, cy, w, h, rotate=0, size=200, panel=False):
@@ -251,14 +327,42 @@ class _Placer:
         lw, lh = (logo.height, logo.width) if turned else logo.size
         ww, hh = (fit["w"], fit["w"] * lh / lw) if "w" in fit else (fit["h"] * lw / lh, fit["h"])
         options = {**fit, "rotate": rotate}
-        if d.get("mode", "mono") != "color":
-            ys, xs = (slice(int(c - s / 2), int(c + s / 2) + 1) for c, s in ((cy, hh), (cx, ww)))
-            options["color"], outline = self._ink(ys, xs, panel, cy)
+        ys, xs = (slice(int(c - s / 2), int(c + s / 2) + 1) for c, s in ((cy, hh), (cx, ww)))
+        if d.get("mode", "mono") == "color":
+            lost = _shut(logo, self.k.img[ys, xs], rotate)
+            alone = not d.get("box") and _one_colour(logo)
+            if alone or lost > LOST["color"]:  # its shape in a colour that reads, unless it is a full box
+                shape = Image.new("RGBA", logo.size, "white")
+                shape.putalpha(logo.getchannel("A"))
+                if np.asarray(shape.getchannel("A")).mean() < (0.6 if _written(logo) else 0.85) * 255:
+                    return self(d | {"image": shape, "mode": "mono"}, cx, cy, w, h, rotate, size, panel)
+            if lost > PALE:  # little of it stands out: a line round it
+                options["outline"] = {"color": marks.contrast(self.k.img[ys, xs].mean((0, 1))), "width": 3}
+            self.lost.append(("color", 0.0 if "outline" in options else round(lost, 3)))
+        else:
+            options["color"], outline = self._chosen(ys, xs, panel, cy)
             if outline:
                 options["outline"] = {"color": outline, "width": 3 if ww > 200 else 2}
             if panel and not rotate:
                 self.sponsor = options["color"]
+            cloth = self.k.img[ys, xs]
+            share = float((np.abs(cloth - hexrgb(options["color"])).sum(-1) < HIDES).mean())
+            hidden = share > LOST["mono"] or (panel and _between(hexrgb(options["color"]), cloth))
+            if hidden and "outline" not in options:  # a line round it, where the cloth hides it
+                options["outline"] = {"color": marks.contrast(hexrgb(options["color"])), "width": 3 if ww > 200 else 2}
+            self.lost.append(("mono", 0.0 if "outline" in options else round(share, 3)))
         return (logo, cx, cy), options
+
+    def _chosen(self, ys, xs, panel, cy):
+        """(colour, outline or None); the choice made on another cloth, when there is one, with its plain field"""
+        self.n, self.field = self.n + 1, None
+        ink, field = _once(self.choices, f"ink {self.n}", lambda: (self._ink(ys, xs, panel, cy), self.field))
+        if field:
+            self.k.img[field[0]] = field[1]
+        if self.choices is not None:
+            off = np.abs(self.k.img[ys, xs] - hexrgb(ink[0])).sum(-1)
+            self.choices.setdefault("hidden", []).append(float((off < HIDES).mean()))
+        return ink
 
     def _ink(self, ys, xs, panel, cy):
         """(colour, outline or None) in that box; a plain field for a sponsor where nothing reads"""
@@ -269,13 +373,14 @@ class _Placer:
         busy = self.busy and panel
         if not busy and outline:
             # thin lines crossing it do not matter; else the colour that stands out most, if enough
-            low = [float(np.percentile(np.abs(lums(here) - lum(c)), 22 if k.cover < 0.1 else 6)) for c in self.prefer]
-            if max(low) >= (100 if panel and k.cover >= 0.4 else 62):
+            low = [float(np.percentile(off := np.abs(lums(here) - lum(c)), _most(off, k.cover))) for c in self.prefer]
+            if max(low) >= (100 if panel and k.cover >= 0.4 else 75):
                 colour, outline, framed = hexs(self.prefer[int(np.argmax(low))]), None, False
         framed |= busy
         if panel and self._needs_field(here, framed):
             around = self._around(ys, xs, 26)
-            img[around] = self._field(around)
+            self.field = around, self._field(around)
+            img[around] = self.field[1]
             colour, outline = marks.ink(img[ys, xs], self.prefer)
         two = np.ptp(np.percentile(lums(here), (8, 92))) > 100  # light and dark both under it
         if (outline or two) and not panel and cy == CREST_Y:  # the maker there: the cloth stays as it is

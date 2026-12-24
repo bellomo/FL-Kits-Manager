@@ -8,6 +8,8 @@ The steps, in order (each can be run again; what a step makes is in the data fol
   prepare   colours, crest, town's motif, maker and sponsors of each team; the marks of the real shirts, for the teams
             that have some; the corrections made by hand (asks Wikidata and Wikimedia Commons, slowly; --offline: only
             what was asked before)                                                    -> <kind>\<country>\teams.json
+            --beside <data folder>: the kits made there, in the game already, count too: a league does not get the
+            same sponsors and motifs again
   logo      adds a logo found by hand: --name <name> --file <picture> or --commons "File:....svg"; --on-white takes the
             white between its letters away too, --box x0,y0,x1,y1 (hundredths) keeps only a part
   paint     the textures                                                                   -> out\<id>\<slot>.png
@@ -16,6 +18,9 @@ The steps, in order (each can be run again; what a step makes is in the data fol
             (with --seed or --alone: anew, each by itself);
             --out <folder>: elsewhere, in the same folders; --replay: paints every kit again from its memory and says
             whether the pictures are the same (into --out, which it needs)
+  motif     another motif on the shirts already painted, chosen anew, and nothing else changed (remotif.py); one that
+            would not come out right, or is not the one in the game, is left and said -> motifs\<id>\<slot>.png,
+            motifs\motifs.json (or --out); the kits stay as they are; --offline as for prepare
   sheet     control sheets: the kits worn; with --close, the chests beside the real one     -> sheets\
   build     the teams' kitserver folders (reads the game)                                  -> install\
   install   into the game, content\kits\FantasyKits and two marked blocks of map.txt, which is backed up; --dry: says
@@ -28,18 +33,33 @@ paint or build found something wrong (said on the last lines).
 """
 
 import argparse
+import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from PIL import Image
 
 from flkm import mannequin, settings
-from flkm.fantasy import FantasyError, cloth, fontstore, install, kitfiles, logofiles, painting, scan, sheets, workshop
+from flkm.fantasy import (
+    FantasyError,
+    cities,
+    cloth,
+    fontstore,
+    install,
+    kitfiles,
+    logofiles,
+    paint,
+    painting,
+    remotif,
+    scan,
+    sheets,
+    workshop,
+)
 from flkm.fantasy.web import Web, fetch
 from flkm.game import kitmap
 from flkm.game.files import GameFiles
 
-STEPS = ("scan", "fonts", "prepare", "logo", "paint", "sheet", "build", "install", "check", "undo")
+STEPS = ("scan", "fonts", "prepare", "logo", "paint", "motif", "sheet", "build", "install", "check", "undo")
 JOBS = 8
 
 
@@ -62,8 +82,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--country", type=_names, help="only these countries, with commas (default: all)")
     p.add_argument("--team", type=_numbers, help="only these teams, by id")
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
-    p.add_argument("--offline", action="store_true", help="prepare, logo: nothing is asked on the web")
+    p.add_argument("--offline", action="store_true", help="prepare, logo, motif: nothing is asked on the web")
     p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
+    p.add_argument("--beside", help="prepare: another data folder, whose kits are in the game already")
     p.add_argument("--name", help="logo: its name")
     p.add_argument("--file", help="logo: the picture")
     p.add_argument("--commons", help="logo: its title on Wikimedia Commons")
@@ -73,7 +94,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=0, help="paint: other kits for the same teams (default 0)")
     p.add_argument("--alone", action="store_true", help="paint: each team by itself")
     p.add_argument("--replay", action="store_true", help="paint: every kit again from its memory, and compare")
-    p.add_argument("--out", help="paint: elsewhere than in the country's folder")
+    p.add_argument("--out", help="paint, motif: elsewhere than in the country's folder")
     p.add_argument("--close", action="store_true", help="sheet: the chests, beside the real one")
     p.add_argument("--dry", action="store_true", help="install: only say what it would do")
     args = p.parse_args(argv)
@@ -183,6 +204,9 @@ class Command:
         if self.args.team:
             raise FantasyError("prepare works on whole countries: a league's teams share out the sponsors")
         work = workshop.Prepare(self.data, self.game, self._web(), self.say, banks=self.args.banks)
+        if self.args.beside:
+            n = work.beside(Path(self.args.beside), {int(t) for t in generic})
+            self.say(f"{n} teams beside them")
         teams = 0
         for (kind, country), rows in work.teams(generic, self.args.country).items():
             folder = work.country(kind, country, rows)
@@ -223,7 +247,15 @@ class Command:
                 for jobs in rounds:  # the keepers after all the shirts: they must differ from them
                     self.told(r for done in pool.map(painting.paint_group, jobs) for r in done)
                 n = len({team["id"] for jobs in rounds for *_, group in jobs for team, _ in group})
+        self._hard_to_read()
         return f"{n} teams painted" if not a.replay else f"{n} teams painted again, {self.wrong} not the same"
+
+    def _hard_to_read(self) -> None:
+        for d, team, _ in self.places():
+            file = self._out(d) / str(team["id"]) / "kit.json"
+            for slot, info in (json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}).items():
+                if marks := paint.hard_to_read(info):
+                    self.say(f"hard to read: {team['id']} {team['name']} {slot}: {', '.join(marks)}")
 
     def _some(self, pool) -> int:
         """teams by themselves: each needs only its own memory"""
@@ -238,6 +270,27 @@ class Command:
                 jobs.append((self.data, made, self._out(d), team, slots))
         work = painting.replay if self.args.replay else painting.paint_group if other else painting.paint_again
         return self.told(r for done in pool.map(work, jobs) for r in done)
+
+    def motif(self) -> str:
+        asked, web, rows, jobs = self.args.team, self._web(), [], []
+        now = kitmap.load(install.map_file(self.game))
+        logos = workshop.logos_of(self.data)
+        with self.painters() as pool:
+            for d in self.folders():
+                teams, used = [t for t in workshop.teams_of(d) if "motif" in t and "plans" not in t], {}
+                iso = web.iso_of(d.name)
+                out = self._out(d) if self.args.out else d / "motifs"
+                for t in teams:  # all the league's: which drawings it has already
+                    new = cities.motif(web, t["name"], iso, used.setdefault(t["league"], {}))
+                    if not asked or t["id"] in asked:
+                        jobs.append((d / "out", out, t, new, logos, now.path_of(t["id"]) or ""))
+            for job, row in zip(jobs, pool.map(remotif.one, jobs)):
+                rows.append((job[1], row))
+                if "left" in row:
+                    self.say(f"{row['id']} {row['name']}: {row['left']}")
+        for out in {out for out, _ in rows}:
+            workshop.write(out / "motifs.json", [row for o, row in rows if o == out])
+        return f"{sum('left' not in row for _, row in rows)} shirts with another motif, of {len(rows)} teams"
 
     def sheet(self) -> str:
         close, base = self.args.close, None

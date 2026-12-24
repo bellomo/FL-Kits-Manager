@@ -33,7 +33,9 @@ NOT_A_BRAND = re.compile(  # offices, schools, projects, arms makers...
     re.I,
 )
 NOT_A_KIND = re.compile(
-    r"football (team|club)|soccer|sports? (club|team)|basketball|political party|trade union|central bank", re.I
+    r"football (team|club)|soccer|sports? (club|team)|basketball|political party|trade union|central bank|"
+    r"fictional|universe\b|(car|automobile) model|intergovernmental|non-?profit|consumer organi|charit|\bmine\b",
+    re.I,
 )
 BUSINESS = re.compile(
     r"compan|business|enterprise|brand|corporation|cooperative|manufactur|brewer|bank|conglomerate|retail|mobile|"
@@ -74,13 +76,15 @@ def big(c: dict) -> bool:
 
 def clean_name(n: str) -> str:
     """without the company's legal form"""
-    n = re.sub(r"\s*\(.*?\)", "", n or "")
+    n = re.sub(r"\s*\(.*?\)|\s+(GmbH|SE|AG)\s*&\s*Co\.?\s*KG(aA)?$", "", n or "")
     n = re.split(r",| - |\s(?:d\.?o\.?o\.?|a\.d\.|Ltd\.?|DOO)(?=\s|$)", n)[0].strip() or n
     legal = (
         r"\b(d\.?o\.?o\.?|a\.?d\.?|s\.?a\.?|s\.?a\.?r\.?l\.?|ltd\.?|limited|plc|inc\.?|llc|gmbh|ag|s\.?p\.?a\.?|"
-        r"company|corporation|corp\.?|group|holding|holdings|j\.?s\.?c\.?|s\.?a\.?s\.?)$"
+        r"se|company|corporation|corp\.?|group|holding|holdings|j\.?s\.?c\.?|s\.?a\.?s\.?)$"
     )
-    return re.sub(legal, "", n.strip(), flags=re.I).strip(" ,.-") or n
+    for _ in range(2):  # "Lapp Holding SE"
+        n = re.sub(legal, "", n.strip(), flags=re.I).strip(" ,.-") or n
+    return n
 
 
 def shirt_text(web: Web, name: str) -> str:
@@ -103,7 +107,8 @@ def shirt_text(web: Web, name: str) -> str:
             short = " ".join(words[:k])
             if len(words) > k and len(short) <= 18 and (k > 1 or len(short) >= 5):
                 return short
-    return "".join(w[0].upper() for w in words)[:6]
+    initials = "".join(w[0].upper() for w in words)[:6]
+    return initials if len(words) != 2 else n  # two letters say nothing
 
 
 def level(country: str, league: str) -> int:
@@ -130,12 +135,26 @@ class Chooser:
         self.by_country: dict = {}
         self.refused: set[str] = set()
 
+    def seen(self, team: dict) -> None:
+        """a team that has its maker and sponsors already: they count as given"""
+        used = self.by_league.setdefault((team["country"], team["league"]), {})
+        every = self.by_country.setdefault(team["country"], {})
+        makers = {("NIKE" if n == "Nike" else n): n for n in table("brands")["makers"]}
+        if name := makers.get(team.get("maker", {}).get("text")):
+            used[name] = used.get(name, 0) + 1
+        for slot in ("sponsor", "back_sponsor"):
+            c = team["brand_info"].get(slot, {})
+            if name := c.get("q") or c.get("name"):
+                every[name] = every.get(name, 0) + 1
+                for key in [name] + (["kind:" + c["kind"]] if c.get("kind") else []):
+                    used[key] = used.get(key, 0) + 1
+
     # ---------------------------------------------------------------- logos
 
     def logo(self, company: dict) -> str | None:
         """the company's logo from Commons, prepared; None without one that can be used"""
         name = "wd_" + slug(company["name"])
-        if not company.get("logo") or name in self.refused:
+        if not company.get("logo") or name in self.refused or name in table("corrections")["no_logo"]:
             return None
         return self._prepared(name, company["logo"])
 
@@ -191,7 +210,7 @@ class Chooser:
             return out
         if len(out) < 20 and region:
             for other in tables["regions"][region].split():
-                if other != iso:
+                if other != iso and "IL" not in (iso, other):  # they do no business with each other
                     for c in filter(big, web.optional(web.companies, other)[:60]):
                         add(c, 1, "region")
         if len(out) < 20 or sum(1 for o in out if o[0]["logo"]) < 8:
@@ -209,7 +228,7 @@ class Chooser:
         few = own < 12  # a small country: also in its top league
         if not few and not (tier == 3 or tier >= 1 and own < 3 * teams):
             return []
-        name = " ".join(w.capitalize() for w in town["name"].split()) if town else country if few else ""
+        name = " ".join(w[:1].upper() + w[1:] for w in town["label"].split()) if town else country if few else ""
         if not 3 <= len(name) <= 14:
             return []
         weight = (sum(x[1] for x in pool) or 1) * (0.15 if own >= 3 * teams else 0.5) / 10

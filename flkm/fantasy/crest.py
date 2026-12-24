@@ -16,6 +16,8 @@ MARK = 0.65  # of those, how many take the marks' colour; the rest is tone on to
 CALM = 45  # cloth whose lightness varies more keeps the crest as it is
 READS, TONE = 80, 90  # how far in lightness the ink is from the cloth: the marks' colour at least, a tone exactly
 PALE = 215  # tone on tone on cloth lighter than this would be a washed-out grey: the marks' colour instead
+NEAR, SWALLOWED = 110, 0.75  # a crest with more than this of it so near the cloth's colour cannot be seen
+HALF = 0.5  # nor one with more than this of it, and of its rim
 APART, SMALL = 90, 0.03  # colours of a crest nearer than this are one; a colour on less of it than this is left out
 
 
@@ -24,9 +26,25 @@ def dress(crest: Image.Image, slot: str, r, chest, shorts, ink: str | None):
     go; ink: the colour of the kit's marks, None when they have their own colours"""
     chance = CHANCE.get(slot, CHANCE.get(slot[0], OTHERS))
     if r.random() >= chance or np.ptp(np.percentile(lums(chest), (3, 97))) > CALM:
-        return crest, crest, "own"
+        return *(seen(crest, c) for c in (chest, shorts)), "own"
     kind = "mark" if r.random() < MARK or np.median(lums(chest)) > PALE else "tone"
     return *(_on(crest, np.median(c.reshape(-1, 3), axis=0), kind, ink) for c in (chest, shorts)), kind
+
+
+def seen(crest: Image.Image, cloth) -> Image.Image:
+    """the crest as it is, or with a white or black line round it on cloth of its own colour (red on red)"""
+    a, ground = np.asarray(crest.convert("RGBA")), np.median(cloth.reshape(-1, 3), axis=0)
+    solid = a[..., 3] > 128
+    line = max(2, round(0.03 * max(crest.size)))
+    near = np.abs(a[..., :3] - ground).sum(-1) < NEAR
+    rim = solid & ~ndimage.binary_erosion(solid, iterations=line)
+    if near[solid].mean() < SWALLOWED and (near[solid].mean() < HALF or near[rim].mean() < HALF):
+        return crest
+    alpha = Image.fromarray(np.pad(a[..., 3], line))
+    out = Image.new("RGBA", alpha.size, contrast(ground))
+    out.putalpha(alpha.filter(ImageFilter.MaxFilter(2 * line + 1)))
+    out.alpha_composite(crest.convert("RGBA"), (line, line))
+    return out
 
 
 def _on(crest, cloth, kind, ink):
@@ -67,6 +85,14 @@ def printed(crest: Image.Image, ink, dark: bool) -> Image.Image:
     out[..., :3] = ink
     out[..., 3] = a[..., 3] * much
     return Image.fromarray(out.clip(0, 255).round().astype(np.uint8), "RGBA")
+
+
+def off_paper(crest: Image.Image) -> Image.Image:
+    """the game's crest cut to its picture, without the white square some stand on"""
+    crest = crest.crop(crest.getchannel("A").getbbox())
+    px = np.asarray(crest).astype(int)
+    rim = np.concatenate([px[0], px[-1], px[:, 0], px[:, -1]])
+    return without_plate(crest) if np.median(rim, axis=0)[:3].min() > 225 else crest
 
 
 def without_plate(crest: Image.Image) -> Image.Image:

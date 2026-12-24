@@ -37,6 +37,14 @@
   enforces it.
 - A test goes in the file of the module whose function it calls. Shared fixtures go in `tests/conftest.py`.
 
+## Fantasy kits: the generator is the source
+
+- `flkm/fantasy` is the only generator. The older scripts outside this repository are obsolete: don't change them, don't
+  add to them, don't copy from them without a test here.
+- Every correction to a fantasy kit also goes into the generator, never only into the installed files: a rule in the
+  code when it holds for many kits, an entry of `data/corrections.json` when it is one team, one name or one logo. A
+  kit painted again must come out already corrected.
+
 ## Lint and format
 
 - Ruff with the rules of `pyproject.toml` (pyflakes, E4, E7, E9, lines of at most 120 characters) and ruff's format

@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 from fake_cloth import team, wear
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from flkm.fantasy import cloth, marks, paint
 from flkm.fantasy.colour import hexs
@@ -182,7 +182,9 @@ def bands(wide):
 
 
 def test_marks_on_plain_cloth_read_without_a_field(tmp_path, monkeypatch):
-    k, got = placed(tmp_path, monkeypatch, plain, back_sponsor={"logo": "block", "mode": "color"})
+    im = Image.new("RGBA", (300, 100), (250, 210, 20, 255))
+    im.paste((20, 60, 200, 255), (0, 0, 150, 100))
+    k, got = placed(tmp_path, monkeypatch, plain, back_sponsor={"logo": "x", "image": im, "mode": "color"})
     assert len(got) == 6  # sponsor, back, maker on the chest, the shorts and both sleeves
     (logo, x, y), options = got[0]
     assert x == 1024 and y >= paint.SPONSOR_Y and "outline" not in options and options["color"] == "#f0f0ee"
@@ -288,11 +290,104 @@ def test_an_outline_where_the_cloth_is_two_tone_and_no_field_helps(tmp_path, mon
 def test_thin_lines_across_a_mark_do_not_change_its_colour(tmp_path, monkeypatch):
     def lined(img):
         img[:] = BASES[0]
-        img[:, np.arange(2048) % 40 < 5] = BASES[1]
+        img[:, np.arange(2048) % 40 < 4] = BASES[1]
 
     k, got = placed(tmp_path, monkeypatch, lined, cover=0.05)
     assert got[0][1]["color"] in ("#f0f0ee", "#f4f4f3", "#ffffff") and "outline" not in got[0][1]
     assert np.ptp(k.img[int(got[0][0][2]), 900:1150], axis=0).sum() > 0  # no field under it
+
+
+def test_a_wide_band_across_a_mark_is_no_thin_line(tmp_path, monkeypatch):
+    """yellow on blue, but a white band crosses it: the yellow letters went lost there"""
+
+    def banded(img):
+        img[:] = (10, 60, 120)
+        img[:, 960:1040] = 250
+
+    k, got = placed(tmp_path, monkeypatch, banded, cover=0.05)
+    assert "outline" in got[0][1]
+
+
+def test_a_logo_of_the_cloths_colour_takes_another(tmp_path, monkeypatch):
+    def black(img):
+        img[:] = 0
+
+    ring = Image.new("RGBA", (300, 100))
+    ring.paste((0, 0, 0, 255), (0, 0, 300, 20))
+    ring.paste((0, 0, 0, 255), (0, 80, 300, 100))
+    whole = Image.new("RGBA", (300, 100), (0, 0, 0, 255))
+    got = []
+    for im in (ring, whole):
+        d = {"logo": "x", "image": im, "mode": "color"}
+        monkeypatch.setattr(marks, "variant", lambda *a, d=d: d)
+        got.append(placed(tmp_path, monkeypatch, black, sponsor=d)[1][0][1])
+    assert min(got[0]["color"][1::2]) >= "c"  # its shape, in a light colour
+    assert "color" not in got[1] and got[1]["outline"]["color"] == "#ffffff"  # a full box: a line round it
+
+
+def test_a_badge_with_little_that_stands_out_wears_a_line(tmp_path, monkeypatch):
+    """a blue badge with a light band, on a blue shirt"""
+
+    def blue(img):
+        img[:] = (40, 80, 200)
+
+    im = Image.new("RGBA", (300, 100), (40, 80, 200, 255))
+    im.paste((240, 240, 240, 255), (0, 40, 300, 75))
+    d = {"logo": "x", "image": im, "mode": "color"}
+    monkeypatch.setattr(marks, "variant", lambda *a: d)
+    got = placed(tmp_path, monkeypatch, blue, sponsor=d)[1][0][1]
+    assert "outline" in got and "color" not in got
+
+
+def test_letters_the_cloth_hides_wear_an_outline(tmp_path, monkeypatch):
+    """thin black lines, too many: black letters on green got lost among them"""
+
+    def lined(img):
+        img[:] = (150, 215, 50)
+        img[:, np.arange(2048) % 24 < 5] = 10
+
+    k, got = placed(tmp_path, monkeypatch, lined, cover=0.05)
+    assert "outline" in got[0][1]
+
+
+def test_a_mid_tone_mark_on_black_and_white_wears_an_outline(tmp_path, monkeypatch):
+    """red letters on a cloth of black and white dashes: far from both, and still hard to read"""
+
+    def dashes(img):
+        img[:] = 245
+        img[:, np.arange(2048) % 24 < 12] = 10
+
+    def red(self, *_):
+        return "#d0202a", None
+
+    monkeypatch.setattr(paint._Placer, "_ink", red)
+    k, got = placed(tmp_path, monkeypatch, dashes, cover=0.5)
+    assert got[0][1]["color"] == "#d0202a" and "outline" in got[0][1]
+    k, got = placed(tmp_path, monkeypatch, lambda img: img.__setitem__(slice(None), 245), cover=0.5)
+    assert "outline" not in got[0][1]
+
+
+def lost_on(tmp_path, monkeypatch, cloth_of, **marks):
+    wear(monkeypatch, whole=True)
+    t = team(tmp_path, **marks)
+    k, p = shirt(t)
+    cloth_of(k.img)
+    lost = {}
+    paint._marks(k, t, p, Logos(tmp_path / "logos"), None, lost)
+    return lost
+
+
+def test_kit_json_says_what_the_cloth_hides(tmp_path, monkeypatch):
+    whole = {"sponsor": {"text": "Test"}, "back_sponsor": {"logo": "block", "mode": "color"}}
+    lost = lost_on(tmp_path, monkeypatch, plain, **whole)
+    assert list(lost) == ["sponsor", "back_sponsor", "maker", "maker_shorts", "maker_left", "maker_right"]
+    assert lost["sponsor"] == ("mono", 0.0) and paint.hard_to_read({"lost": lost}) == []
+    assert paint.hard_to_read({"lost": lost | {"maker": ["mono", 0.3]}}) == ["maker"]
+    assert paint.hard_to_read({}) == []  # painted before
+
+
+def test_a_logo_with_nothing_to_see_is_lost():
+    assert paint._shut(Image.new("RGBA", (20, 10)), np.zeros((10, 20, 3)), 0) == 1
 
 
 def test_a_real_sponsor_keeps_its_size_and_place(tmp_path, monkeypatch):
@@ -319,3 +414,50 @@ def test_a_team_without_marks(tmp_path, monkeypatch):
         del t[key]
     k, p = shirt(t)
     assert paint._marks(k, t, p, Logos(tmp_path / "logos")) == []
+
+
+def test_a_name_in_place_of_a_logo_has_no_legal_form(tmp_path, monkeypatch):
+    """a wordmark too thin for the cloth: "Signa Holding GmbH" was written whole"""
+    monkeypatch.setattr(paint, "_too_thin", lambda *_: True)
+    read = []
+    real = paint.marks.mark
+    monkeypatch.setattr(paint.marks, "mark", lambda d, *a, **k: read.append(d.get("text")) or real(d, *a, **k))
+    info = {"sponsor": {"name": "Signa GmbH & Co. KG"}}
+    placed(tmp_path, monkeypatch, plain, sponsor={"logo": "word"}, cover=0.1, brand_info=info)
+    assert "Signa" in read and "Signa GmbH & Co. KG" not in read
+
+
+def test_a_logo_of_one_colour_takes_the_kits_own(tmp_path, monkeypatch):
+    """a dark brown wordmark on a red shirt: real shirts print it in white"""
+
+    def logo(second):
+        im = np.zeros((100, 400, 4), np.uint8)
+        im[20:80, ::2] = (70, 10, 15, 255)
+        im[20:80, :80:2] = (*second, 255)
+        return Image.fromarray(im)
+
+    def options(**d):
+        wear(monkeypatch, whole=True)
+        k, p = shirt(team(tmp_path))
+        plain(k.img)
+        d = {"logo": "x", "mode": "color"} | d
+        return paint._Placer(k, team(tmp_path), p, Logos(tmp_path / "logos"))(d, 1024, 1300, 300, 80)[1]
+
+    assert options(image=logo((74, 12, 15)))["color"] == "#f0f0ee"
+    assert "color" not in options(image=logo((250, 210, 20)))  # two colours: a picture
+    assert "color" not in options(image=logo((74, 12, 15)), box=[300, 80, 1300])  # a team's real sponsor
+
+
+def test_a_round_badge_with_writing_in_it_is_never_a_blank_disc(tmp_path, monkeypatch):
+    """a purple disc with a white name on a purple shirt became a plain pale disc"""
+
+    def purple(img):
+        img[:] = (100, 40, 200)
+
+    im = Image.new("RGBA", (200, 200))
+    ImageDraw.Draw(im).ellipse((0, 0, 199, 199), fill=(90, 50, 190, 255))
+    im.paste((255, 255, 255, 255), (40, 80, 160, 115))
+    d = {"logo": "x", "image": im, "mode": "color"}
+    monkeypatch.setattr(marks, "variant", lambda *a: d)
+    got = placed(tmp_path, monkeypatch, purple, sponsor=d)[1][0][1]
+    assert "outline" in got and "color" not in got

@@ -91,6 +91,17 @@ def choose(tmp_path, web, ts):
     return Chooser(web, tmp_path / "logos", lambda s: None).choose(ts)
 
 
+def test_what_is_no_company():
+    """seen on shirts: a car model, a shop of a novel, a consumers' association"""
+    labels = (
+        "automotive industry|car model",
+        "shop in the Harry Potter universe",
+        "brewing industry|consumer organization",
+    )
+    assert not any(brands._brand({"name": "X", "labels": n}) for n in (*labels, "business|nonprofit organization"))
+    assert brands._brand({"name": "X", "labels": "automotive industry|business"})
+
+
 def test_every_team_has_a_maker_and_two_sponsors_of_its_own(tmp_path):
     got = choose(tmp_path, Market({"RS": SERBIA}, BELGRADE), teams())
     fronts = [g["brand_info"]["sponsor"]["name"] for g in got.values()]
@@ -154,6 +165,22 @@ def test_shops_of_the_town_for_the_low_leagues(tmp_path):
     assert not any(g["brand_info"]["sponsor"]["from"] == "shop" for g in got.values())
 
 
+def test_no_company_of_israel_on_its_neighbours_shirts_nor_the_other_way(tmp_path):
+    near = {"IL": [company("Dairy One", 40, "food")], "LB": [company("Dairy Two", 40, "food")]}
+    names = {
+        iso: {c["name"] for c, _, where, _ in Chooser(Market(near), tmp_path).pool(iso, None, 0) if where == "region"}
+        for iso in ("SY", "IL")
+    }
+    assert names == {"SY": {"Dairy Two"}, "IL": set()}
+
+
+def test_a_shop_writes_its_town_with_the_accents(tmp_path):
+    ts = teams(26, league="Zone League West", name="SpVgg Čačak")
+    got = choose(tmp_path, Market({"RS": SERBIA[:5]}, [("cacak", 30000, 44.1, 22.1)]), ts)
+    shops = [g for g in got.values() if g["brand_info"]["sponsor"]["from"] == "shop"]
+    assert shops and all("Čačak" in g["sponsor"]["text"] for g in shops)
+
+
 def test_nothing_foreign_in_north_korea_and_no_beer_where_it_is_forbidden(tmp_path):
     north = {"KP": [company("Air Koryo", 20, "airline")]}
     got = choose(tmp_path, Market(north), teams(1, "North"))[1]
@@ -201,6 +228,16 @@ def test_logos_that_cannot_be_used_are_refused_once(tmp_path):
     assert len(said) == 1
 
 
+def test_a_logo_refused_by_eye_is_not_used(tmp_path, monkeypatch):
+    from flkm.fantasy import tables
+
+    table = tables.table("corrections") | {"no_logo": {"wd_good": "blurred"}}
+    monkeypatch.setattr(brands, "table", lambda name: table if name == "corrections" else tables.table(name))
+    ch = Chooser(Market(), tmp_path / "logos")
+    assert ch.logo(company("Good", logo="good.svg")) is None
+    assert ch.logo(company("Better", logo="better.svg")) == "wd_better"
+
+
 def test_a_maker_whose_logo_does_not_come(tmp_path):
     import numpy as np
 
@@ -228,8 +265,9 @@ def test_a_maker_whose_logo_does_not_come(tmp_path):
         ("Telenor of Mali (old)", "Telenor"),
         ("Hemofarm Pharmaceutical Industry Vrsac", "Hemofarm"),
         ("Zeta Alfa Pharmaceutical Industry", "Zeta Alfa"),
-        ("Abc Pharmaceuticalindustries", "AP"),
+        ("Abc Pharmaceuticalindustries", "Abc Pharmaceuticalindustries"),
         ("Société Nationale des Eaux du Mali Occidental", "SNEMO"),
+        ("La Compagnie des Lampes", "La Compagnie des Lampes"),
     ],
 )
 def test_names_as_a_shirt_shows_them(name, wanted):
