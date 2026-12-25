@@ -36,7 +36,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   asked for again; those refused by eye since then go. It says which teams to paint again.
 - `fantasy prepare`: a map at the top of a company's page is not its logo.
 - `fantasy build`: the folder of an invented team has its painted kits only; a fourth shirt or a competition's own, left
-  there from before, is no longer among them.
+  there from before, is no longer among them, nor are notes, pictures and textures its `config.txt` does not name. A kit
+  whose names and numbers were one file has two: its numbers came out as letters.
 - `fantasy`: every sponsor reads. Letters the cloth hides, or of a mid tone on cloth both light and dark, wear a thin
   line; a logo in its own colours that the cloth swallows wears one too, or becomes its shape in a colour that reads.
   A wordmark of one colour is printed in the kit's own. A crest of the shirt's colour (red on red) wears a line too.

@@ -145,6 +145,32 @@ def test_the_numbers_a_generic_kit_has_not_got(made, store, tmp_path):
     assert kitfiles.wrong(made, target, ["p1", "p3", "g1"]) == []
 
 
+def test_a_name_font_of_its_own_where_the_old_kit_named_its_numbers(made, store, tmp_path):
+    """one file for both would hold the letters only, and the numbers would be letters"""
+    source = team(tmp_path / "source", 5, p1=small(plain(NAVY)), g1=small(plain(NAVY)))
+    config = source / "p1" / "config.txt"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace("NameFontFile=u5p1_name", "NameFontFile=U5P1_back"), encoding="utf-8")
+    target = tmp_path / "target"
+    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    p1 = values(target, "p1")
+    sizes = [ftex.load(target / "p1" / f"{p1[k]}.ftex").height for k in ("BackNumbersFile", "NameFontFile")]
+    assert sizes == [256, 512]
+    assert kitfiles.wrong(made, target, ["p1"]) == []
+
+
+def test_nothing_of_the_old_kits_is_left(made, store, tmp_path):
+    """notes, pictures and textures no config.txt names: they were of the generic kit, or of a real one before it"""
+    source = team(tmp_path / "source", 5, p1=small(plain(NAVY)), g1=small(plain(NAVY)))
+    for name in ("modstudio-copy.txt", "back.png", "p1/home_real.png", "p1/old_srm.ftex", "p1/config.txt.bak"):
+        (source / name).write_bytes(b"x")
+    target = tmp_path / "target"
+    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    assert sorted(p.name for p in target.iterdir()) == ["g1", "gk_order.ini", "order.ini", "p1", "p3"]
+    names = ["config.txt", "u5p1.ftex", "u5p1_back.ftex", "u5p1_leg.ftex", "u5p1_name.ftex"]
+    assert sorted(p.name for p in (target / "p1").iterdir()) == names
+
+
 def test_no_kit_of_the_old_ones_is_left(made, store, tmp_path):
     """a fourth shirt, a second goalkeeper's, a competition's own: real ones, among the invented"""
     old = {s: small(plain(NAVY)) for s in ("p1", "p3", "p4", "g1", "g2")}

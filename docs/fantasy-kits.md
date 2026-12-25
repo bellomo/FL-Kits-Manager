@@ -92,7 +92,8 @@ stay. It says the teams that changed: `paint --team` paints them again.
 ### What `build` makes
 
 A folder for each team. An invented team's has the painted kits and no other: a fourth shirt, a second goalkeeper's or a
-competition's own, if its folder had them, are left out, and so are numbers on the chest.
+competition's own, if its folder had them, are left out, and so are numbers on the chest and any file no `config.txt`
+names (notes, pictures, textures of other kits).
 
 ## The same kits again: seed and memory
 

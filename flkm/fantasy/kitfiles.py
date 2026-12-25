@@ -159,9 +159,12 @@ def fonts(folder: Path, tex, shapes: dict | None = None) -> None:
     where the kit has none"""
     text = (folder / "config.txt").read_text(encoding="utf-8-sig")
     chosen = {part: choose(tex, part) for part in ("back", "shorts")}
+    digits = {m.group(2).lower() for k, _ in numbers.FONTS if k != "NameFontFile" and (m := kitfolder._value(text, k))}
     for key, part in numbers.FONTS:
         m = kitfolder._value(text, key)
         stem = m.group(2) if m else ""
+        if key == "NameFontFile" and stem.lower() in digits:
+            stem = ""  # one file cannot hold both: the letters would be in the numbers' place
         if shapes and not stem:
             stem = kitfolder._value(text, "KitFile").group(2) + kitfolder.FILE_ENDS[key]
             text = kitfolder.with_colours(text, {key: stem})
@@ -203,7 +206,6 @@ def all_new(made: Path, source: Path, target: Path, team_id: int, font: tuple, s
     name in the same place; no other kit of the source stays (a fourth, a competition's own)"""
     have = {k.slot: k for k in kits.folder_kits(team_id, source, "")}
     kitfolder.team_folder(target, team_id, have, {s: made / f"{s}.png" for s in slots_of(made)})
-    (target / "kitmaker.txt").unlink(missing_ok=True)  # Mod Studio's note on its own drawn kits
     _only(target, slots_of(made))
     now = {k.slot: k for k in kits.folder_kits(team_id, target, "")}
     for s in slots_of(made):
@@ -217,12 +219,22 @@ def all_new(made: Path, source: Path, target: Path, team_id: int, font: tuple, s
             with Image.open(store / f"{key}_{n}.png") as im:
                 shapes[n] = im.convert("L")
         fonts(target / s, _pixels(png), shapes)
+        _named(target / s)
+
+
+def _named(folder: Path) -> None:
+    """a kit's folder with the files its config.txt names and no other"""
+    text = (folder / "config.txt").read_text(encoding="utf-8")
+    values = (kitfolder._value(text, k) for k in kitfolder.FILE_KEYS)
+    keep = {"config.txt"} | {f"{m.group(2)}.ftex".lower() for m in values if m}
+    for f in [f for f in folder.iterdir() if f.name.lower() not in keep]:
+        f.unlink()
 
 
 def _only(target: Path, slots) -> None:
-    """the team's folder with those kits and no other, in its lists too"""
-    for d in [p for p in target.iterdir() if p.is_dir() and p.name not in slots]:
-        shutil.rmtree(d)
+    """the team's folder with those kits and nothing else, in its lists too"""
+    for p in [p for p in target.iterdir() if p.name not in slots]:
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
     for kind in "pg":
         mine = "".join(f"{s}\n" for s in slots if s[0] == kind)
         _list_of(target, kind).write_text(mine, encoding="utf-8", newline="\n")
