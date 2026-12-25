@@ -2,18 +2,8 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
-## 0.5.0
+## 0.6.0
 
-- `fantasy` command, only in the terminal (not in the window): **invented kits** for the teams that wear generic ones,
-  and the missing shirts of teams with real ones made to match them. Every step of the method: `scan`, `fonts`,
-  `prepare`, `logo`, `paint`, `sheet`, `build`, `install`, `check`, `undo`. The same `--seed` gives the same pictures;
-  `--replay` checks it. The corrections made by hand are part of the method (`data/corrections.json`), and the user can
-  add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and
-  sponsors. See `docs/fantasy-kits.md`.
-- `fantasy`: the maker on the chest never gets a patch of plain cloth under it: it takes a colour that reads on the
-  pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
-- `fantasy`: the crest is no longer always in the club's colours: many away, third and goalkeeper's kits have it in one
-  colour (the maker's and sponsor's, or tone on tone), as real ones do.
 - `fantasy`: a real sponsor on cloth of another colour keeps the colours of its pictures, with a thin white or black
   line round them where the cloth would swallow them, and the letters of a word change colour together (before, a
   picture could become a white patch and a word could be half white and half black). A cut with scraps of cloth far
@@ -46,6 +36,19 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   twice), and a white plate round the game's crest is taken off.
 - `fantasy`: a trade in the club's name is a whole word: Harborough is no harbour, Sundsvall no sun; Al-Mina'a is one.
 - `corrections.json`: `no_logo`, the logos that are blurred, cut or photographs: the name in letters instead.
+
+## 0.5.0
+
+- `fantasy` command, only in the terminal (not in the window): **invented kits** for the teams that wear generic ones,
+  and the missing shirts of teams with real ones made to match them. Every step of the method: `scan`, `fonts`,
+  `prepare`, `logo`, `paint`, `sheet`, `build`, `install`, `check`, `undo`. The same `--seed` gives the same pictures;
+  `--replay` checks it. The corrections made by hand are part of the method (`data/corrections.json`), and the user can
+  add their own. `prepare --banks` lets banks be sponsors too. For the user's own game: the kits carry real makers and
+  sponsors. See `docs/fantasy-kits.md`.
+- `fantasy`: the maker on the chest never gets a patch of plain cloth under it: it takes a colour that reads on the
+  pattern (the sponsor's if it can), else a thin outline in the shirt's colour.
+- `fantasy`: the crest is no longer always in the club's colours: many away, third and goalkeeper's kits have it in one
+  colour (the maker's and sponsor's, or tone on tone), as real ones do.
 - Fixed: a kit made from the nearest one lost a font when its number and name files had names without a `_`
   ("EFL BLACK"): one was written over the other.
 - Fixed: a kit whose `config.txt` has comments after the values (`Collar=2 ; 1 to 130`) was shown and made on the usual
