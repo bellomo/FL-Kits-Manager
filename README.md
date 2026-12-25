@@ -29,6 +29,8 @@
    - [Deploy and what the app writes](#what-the-app-writes)
    - [Claude (optional)](#claude-optional)
 4. [Command line](#command-line)
+   - [Football Manager packs](#fm-packs)
+   - [Which kits every team has](#status)
    - [Fantasy kits](#fantasy-kits)
 5. [Development](#development)
    - [Code layout](#code-layout)
@@ -49,6 +51,8 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
   (kits and logos matched to teams and competitions by id or by name).
 - **Generate** kits from photos: the photos you load go through an end-to-end script (no AI needed); with Claude Code,
   Claude can also check the kits made against their photos and correct them, for one kit or a whole team.
+- **Convert** whole Football Manager 3D packs, and **list** which kits every team of the game has: from the command line
+  ([packs](#fm-packs), [list](#status)).
 - **Invent** kits for the teams that wear generic ones: [fantasy kits](#fantasy-kits), only from the command line.
 - **Logos**: see and replace the crests of the teams and the logos of the competitions (finding them on the web with
   Claude comes later).
@@ -447,6 +451,40 @@ An example with Football Manager 3D kits, with the team's folder ready to instal
 .\.venv\Scripts\python -m flkm kits --game "D:\Program Files\SP Football Life 2027" --team 186 --photos D:\fm3d\186 --out D:\kits\186 --method fm27-3d --team-folder --preview
 ```
 
+<a id="fm-packs"></a>
+
+### 🌍 Football Manager packs
+
+The `fm` command works on whole packs, where `kits` makes one team. The game is only read and nothing is installed.
+
+```powershell
+.\.venv\Scripts\python -m flkm fm ids --clubs D:\fm\clubs.tsv --out D:\fm\ids.tsv               # which FM club each team is
+.\.venv\Scripts\python -m flkm fm scan --pack D:\fm\pack --ids D:\fm\ids.tsv --out D:\fm\list.tsv  # what the pack has
+.\.venv\Scripts\python -m flkm fm build --list D:\fm\list.tsv --out D:\fm\FM3D                     # its teams, converted
+```
+
+| Step | What it does |
+|---|---|
+| `ids` | pairs the game's teams with FM clubs by name, league by league, and says the pairs to look at. `--clubs`: one or more tables of FM clubs (tab-separated: `country`, `comp`, `league`, `fm_id`, `name`), which you provide; `--review`: your decisions (`fl_id`, `fm_id`, `decision`: `ok` or `no`); `--manual`: pairs made by hand, a table like the one written |
+| `scan` | finds a pack's 3D kits (its `config.xml` files, or images named `<FM id>_home_3d.png`) and the teams they are for; writes a list (`fl_id`, `slot`, `image`) to look at and correct, or to write by hand for a pack without ids. Only the sure pairs, unless `--check` |
+| `build` | converts every team of the list: a copy of the kit folder the game uses now with the new kits put in, as `kits --team-folder` does. `--layout fm27-3d` (default) or `fm24-3d`, `--team 1,2` only some, `--jobs N` processes. Writes `<out>\<country>\<league>\<team>`, `<out>\map.txt` (the lines to add at the end of the game's `map.txt` once `<out>` is in `content\kits`) and `<out>\notes.txt`; teams built there before stay. A team with the game's own kits is left as it is; one with no kits at all is made with `--model <team id>`: the folder of that team is the model, with this team's kits only |
+| `measure` | measures a template of 2D kit images the app does not know, from a folder of many of them (`--pack`): outline, folds and landmarks (`.npz` and the folds as `.png`), to add it to `fm_templates.py` |
+
+`--game <folder>` as for the other commands (default: the game the window uses). The exit code is 0, or 1 on an error or
+when a team of the list was not made.
+
+<a id="status"></a>
+
+### 📋 Which kits every team has
+
+```powershell
+.\.venv\Scripts\python -m flkm status --out D:\kits.md
+```
+
+Writes a Markdown list of every team of the game, by league, with where its kits come from (`map.txt`): Football
+Manager 3D, this app, photos, fan kits, real kits of a pack, drawn by Mod Studio, fantasy, the game's own, or no kits at all (the game shows none of the team's). A team whose
+real shirts were kept and only the generic ones made anew counts where the real ones come from. The game is only read.
+
 <a id="fantasy-kits"></a>
 
 ### 🎨 Fantasy kits
@@ -517,8 +555,12 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 
 | Path | Content |
 |---|---|
-| `flkm/cli.py` | Command line of the exe (`--game <folder>`, `--smoke-test`, `kits ...`, `fantasy ...`) |
+| `flkm/cli.py` | Command line of the exe (`--game <folder>`, `--smoke-test`, `kits ...`, `fm ...`, `status ...`, `fantasy ...`) |
 | `flkm/kits_cli.py` | The `kits` command: a team's kits from photos into a folder, without the window |
+| `flkm/fm_cli.py` | The `fm` command: whole Football Manager packs, step by step |
+| `flkm/fm_ids.py` | `fm ids`: which Football Manager club each team of the game is, by name and league, with the user's decisions |
+| `flkm/fm_packs.py` | `fm scan` and `fm build`: the 3D kits of a pack, the teams they are for, all of them converted into kitserver folders |
+| `flkm/status.py` | The `status` command: which kits every team has and from where, by league |
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
@@ -574,6 +616,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/back.py` | FM mapping without a back photo: the back from the low part of the front (stripes, hoops, pattern; a low sponsor left out) |
 | `flkm/photokit/fm.py` | FM mapping: the shirt's front from a Football Manager kit image by a fixed map; which images are of the template (their folds in `fm_folds.png`) |
 | `flkm/photokit/fm_templates.py` | FM mapping: images of other FM templates (the wide one, folds in `fm_wide_folds.png`) known by their shape and laid on FC'12 by a warp through matching landmarks |
+| `flkm/photokit/fm_measure.py` | `fm measure`: the outline, folds and landmarks of a new FM image template, from many of its images |
 | `flkm/photokit/fm3d.py` | `kits --method fm27-3d/fm24-3d`: Football Manager 3D kits converted to the game's texture by a fixed pixel map per FM version (`fm3d_fm27.npz`, `fm3d_fm24.npz`) |
 | `flkm/photokit/kitfolder.py` | A new texture as a whole kitserver kit (every method): fonts that read, the kit's colours in `config.txt`, a kit the team has not got made from the nearest one; `kits --team-folder` |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |

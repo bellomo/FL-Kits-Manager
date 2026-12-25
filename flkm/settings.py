@@ -61,3 +61,11 @@ def save(s: Settings) -> None:
 
 def is_game_dir(path: Path) -> bool:
     return (Path(path) / "SiderAddons" / "sider.ini").is_file()
+
+
+def game_folder(asked: str | None) -> Path:
+    """the game folder a command works on: the one asked, else the window's; raises FileNotFoundError without one"""
+    folder = asked or load().game_dir
+    if not folder or not is_game_dir(Path(folder)):
+        raise FileNotFoundError(f"no game in {folder}" if folder else "say where the game is with --game")
+    return Path(folder)

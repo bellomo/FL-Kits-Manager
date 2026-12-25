@@ -23,6 +23,7 @@ coherent        team with real shirts -> how to read its marks (shirtmarks.py, c
   text            its name in letters (with rect)                   y        the height of its middle
   keep            the cut is right, whatever its score              none     no sponsor: the real shirt has none
   noback          what was cut on the back is no mark
+  kits            the design of a shirt the team lacks: {"p3": {"recipe"...}} as in plan.py
   logo            the maker's logo, by name; "-": what was cut there is no maker"""
 
 from flkm.fantasy.tables import table

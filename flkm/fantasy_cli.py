@@ -65,13 +65,13 @@ STEPS = ("scan", "fonts", "prepare", "logo", "paint", "motif", "sheet", "build",
 JOBS = 8
 
 
-def _names(value: str) -> list[str]:
+def names(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
-def _numbers(value: str) -> list[int]:
+def numbers(value: str) -> list[int]:
     try:
-        return [int(v) for v in _names(value)]
+        return [int(v) for v in names(value)]
     except ValueError as e:
         raise argparse.ArgumentTypeError(f"whole numbers, with commas between them; not: {value}") from e
 
@@ -81,18 +81,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("step", choices=STEPS)
     p.add_argument("--game", help="folder of SP Football Life 2027 (default: the one the window uses)")
     p.add_argument("--data", help="folder of the work (default: fantasy, in the app's data folder)")
-    p.add_argument("--country", type=_names, help="only these countries, with commas (default: all)")
-    p.add_argument("--team", type=_numbers, help="only these teams, by id")
+    p.add_argument("--country", type=names, help="only these countries, with commas (default: all)")
+    p.add_argument("--team", type=numbers, help="only these teams, by id")
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     p.add_argument("--offline", action="store_true", help="prepare, logo, motif: nothing is asked on the web")
     p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
     p.add_argument("--again", action="store_true", help="prepare: only the logos, of the teams prepared already")
-    p.add_argument("--beside", type=_names, default=[], help="prepare: other data folders, of kits in the game already")
+    p.add_argument("--beside", type=names, default=[], help="prepare: other data folders, of kits in the game already")
     p.add_argument("--name", help="logo: its name")
     p.add_argument("--file", help="logo: the picture")
     p.add_argument("--commons", help="logo: its title on Wikimedia Commons")
     p.add_argument("--on-white", action="store_true", help="logo: the white between its letters goes too")
-    p.add_argument("--box", type=_numbers, help="logo: only this part, in hundredths: x0,y0,x1,y1")
+    p.add_argument("--box", type=numbers, help="logo: only this part, in hundredths: x0,y0,x1,y1")
     p.add_argument("--only", choices=("all", "shirts", "keepers"), default="all", help="paint: only these kits")
     p.add_argument("--seed", type=int, default=0, help="paint: other kits for the same teams (default 0)")
     p.add_argument("--alone", action="store_true", help="paint: each team by itself")
@@ -135,10 +135,7 @@ class Command:
 
     @property
     def game(self) -> Path:
-        folder = self.args.game or settings.load().game_dir
-        if not folder or not settings.is_game_dir(Path(folder)):
-            raise FantasyError(f"no game in {folder}" if folder else "say where the game is with --game")
-        return Path(folder)
+        return settings.game_folder(self.args.game)
 
     def _measured(self) -> None:
         """the shirt's geometry, measured once from the game's models and then kept"""
@@ -340,13 +337,17 @@ class Command:
         return f"{n} teams built"
 
     def install(self) -> str:
-        teams = []
+        file = install.map_file(self.game)
+        teams, base = [], install.base_map(file)
         for d, t, rel in self.places():
             built = d / "install" / rel
             if not all((built / s / "config.txt").is_file() for s in t["todo"]):
                 raise FantasyError(f"{t['id']} {t['name']} is not built: run the build step first")
-            teams.append((t["id"], built, rel, f"{t['name']} - fantasy: {', '.join(t['todo'])}"))
-        backup = install.install(install.map_file(self.game), teams, self.args.dry)
+            note = f"{t['name']} - fantasy: {', '.join(t['todo'])}"
+            if "plans" in t:  # real shirts kept: where they come from, for the status command
+                note += f' | was: "{base.entries[t["id"]].folder}"'
+            teams.append((t["id"], built, rel, note))
+        backup = install.install(file, teams, self.args.dry)
         if self.args.dry:
             return f"{len(teams)} teams would be installed; nothing written"
         if backup:

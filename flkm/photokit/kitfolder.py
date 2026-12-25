@@ -8,7 +8,8 @@
 
 A slot the team has not got (a third kit, a second goalkeeper kit) is made from the nearest one it has (NEAREST), its
 files named u<id><slot>... and config.txt naming them; the team's kit list (order.ini, gk_order.ini) gets it in its
-own list, before the lists of competitions. A team with the game's own kits has no folder: the texture goes alone.
+own list, before the lists of competitions. A team with the game's own kits has no folder: the texture goes alone. For
+a team without any kit in the game, team_folder can make a whole folder from the kit of another team (model).
 """
 
 import re
@@ -170,9 +171,10 @@ def _fonts(files: dict[str, bytes], slot: str, tex, notes: list) -> None:
             notes.append(f"{slot}: {name} keeps its colour ({e})")
 
 
-def kit_files(png, slot: str, team_id: int, team_kits: dict) -> KitFiles | None:
+def kit_files(png, slot: str, team_id: int, team_kits: dict, model=None) -> KitFiles | None:
     """the whole kit of slot with the texture png (a PNG, or the FTEX of a version); team_kits: slot -> the team's
-    Kit. None when there is no kitserver kit to make it from (the game's own kits): the texture goes alone."""
+    Kit; model: the kit folder of another team, for a slot with nothing of the team's own to be made from. None when
+    there is no kitserver kit to make it from (the game's own kits): the texture goes alone."""
     folder = _kit_folder(team_kits.get(slot))
     if folder is not None:
         files = {p.name: p.read_bytes() for p in sorted(folder.iterdir()) if p.is_file()}
@@ -181,6 +183,7 @@ def kit_files(png, slot: str, team_id: int, team_kits: dict) -> KitFiles | None:
         return None  # the game's own kit
     else:
         source, folder = _nearest(slot, team_kits)
+        source, folder = (source, folder) if folder or not model else ("the model", Path(model))
         if folder is None:
             return None
         made = KitFiles(*_new_slot(folder, slot, team_id), new=True, source=source)
@@ -192,21 +195,27 @@ def kit_files(png, slot: str, team_id: int, team_kits: dict) -> KitFiles | None:
     return made
 
 
-def team_folder(target, team_id: int, team_kits: dict, textures: dict) -> list[str]:
+def team_folder(target, team_id: int, team_kits: dict, textures: dict, model=None) -> list[str]:
     """target = a copy of the team's kitserver folder (the folder of its kits; target is emptied first) with the kits
-    of textures (slot -> PNG) put in (kit_files), the new slots in its kit lists. Returns the notes; raises
-    PhotoKitError for a team with the game's own kits."""
+    of textures (slot -> PNG) put in (kit_files), the new slots in its kit lists. model: for a team with no folder, the
+    kit folder of another team, whose config.txt and fonts its kits are made from; the folder then has only the kits of
+    textures. Returns the notes; raises PhotoKitError for a team with no folder and no model."""
     folders = [f for f in (_kit_folder(k) for k in team_kits.values()) if f is not None]
-    if not folders:
+    if not folders and model is None:
         raise PhotoKitError("the team's kits are the game's own: no kitserver folder to copy")
     target = Path(target)
     if target.exists():
         shutil.rmtree(target)
-    shutil.copytree(folders[0].parent, target)
+    if folders:
+        shutil.copytree(folders[0].parent, target)
+    else:
+        target.mkdir(parents=True)
+        for name in ("order.ini", "gk_order.ini"):
+            (target / name).write_bytes(b"")
     notes = []
     for slot, png in textures.items():
         have = {k.slot: k for k in kits.folder_kits(team_id, target, "")}
-        made = kit_files(png, slot, team_id, have)
+        made = kit_files(png, slot, team_id, have, model)
         slot_dir = target / slot
         for old in slot_dir.glob("*") if slot_dir.is_dir() else []:
             old.unlink()

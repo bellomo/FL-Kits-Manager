@@ -1,7 +1,8 @@
 """Command line of the exe: opens the main window (on the game folder of `--game`, else the remembered one);
 `--smoke-test` quits at once (CI checks the bundle starts); `--check-model` exits with 0 when the U2-Net model of kits
-from photos opens, 1 without it (the build checks the exe); `kits ...` makes a team's kits from photos into a folder,
-without the window (kits_cli.py)."""
+from photos opens, 1 without it (the build checks the exe). Commands without the window: `kits ...` makes a team's kits
+from photos into a folder (kits_cli.py), `fm ...` converts whole Football Manager packs (fm_cli.py), `fantasy ...`
+invents kits (fantasy_cli.py), `status ...` lists the kits every team has (status.py)."""
 
 import argparse
 import sys
@@ -31,6 +32,14 @@ def main(argv: list[str] | None = None, app: QApplication | None = None) -> int:
         from flkm import fantasy_cli
 
         return fantasy_cli.main(argv[1:])
+    if argv[:1] == ["fm"]:  # the fm command: no window (fm_cli.py)
+        from flkm import fm_cli
+
+        return fm_cli.main(argv[1:])
+    if argv[:1] == ["status"]:  # the status command: no window (status.py)
+        from flkm import status
+
+        return status.main(argv[1:])
     if argv == ["--check-model"]:  # the build checks the exe opens its U2-Net model (no window)
         from flkm.photokit import cutout
 

@@ -28,6 +28,7 @@ class Entry:
     folder: str  # relative to the kits folder, Windows separators
     league: str | None = None  # from Mod Studio's comment
     drawn: bool = False  # the kits were drawn by Mod Studio's kit maker (not real ones)
+    comment: str = field(default="", compare=False)  # what the line says after #
 
 
 @dataclass
@@ -53,7 +54,7 @@ def parse(text: str, kits_folder: Path | None = None) -> KitMap:
         if team_id in m.entries:
             m.duplicates.append(team_id)
             league = league or m.entries[team_id].league  # e.g. the app's line after Mod Studio's
-        m.entries[team_id] = Entry(team_id, folder, league, bool(_DRAWN.match(comment.strip())))
+        m.entries[team_id] = Entry(team_id, folder, league, bool(_DRAWN.match(comment.strip())), comment.strip())
     return m
 
 

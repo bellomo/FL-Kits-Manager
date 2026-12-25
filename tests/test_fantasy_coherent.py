@@ -126,3 +126,8 @@ def test_main_colours(monkeypatch):
 def test_a_shirt_the_team_has_not_got_counts_as_its_first(make):
     t = make(todo=["g1"], p1=shirt())
     assert t["plans"]["p3"] is t["plans"]["p1"] is t["plans"]["p2"]
+
+
+def test_the_design_of_a_missing_shirt_chosen_by_hand(make):
+    assert make({"kits": {"p3": {"recipe": "tone_all"}}}, p1=shirt())["kits"] == {"p3": {"recipe": "tone_all"}}
+    assert "kits" not in make(p1=shirt())

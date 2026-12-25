@@ -155,5 +155,7 @@ def team_of(team: dict, folder, todo, hand: dict, logos: Logos, marks_folder: Pa
             t["brand_info"]["sponsor"] = {"name": hand.get("text", ""), "from": "corrections"}
     if hand.get("y") and t.get("sponsor"):
         t["sponsor"]["box"][2] = hand["y"]
+    if hand.get("kits"):
+        t["kits"] = hand["kits"]
     maker = _maker(real, hand, team["id"], logos, marks_folder)
     return t | ({"maker": maker} if maker else {})

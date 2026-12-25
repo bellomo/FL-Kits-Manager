@@ -2,6 +2,19 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.7.0
+
+- `fm` command, only in the terminal: **whole Football Manager packs**. `fm ids` pairs the game's teams with FM clubs
+  by name and league, `fm scan` lists the 3D kits a pack has for them, `fm build` converts them all into kitserver
+  folders with their `map.txt` lines (outside the game), `fm measure` measures a template of 2D kit images the app
+  does not know yet.
+- `fm build --model <team id>`: also the teams with no kits at all in the game, on the model of another team's folder.
+- `status` command: which kits every team of the game has and where they come from, by league, in a Markdown file; the
+  teams with no kits at all are said apart.
+- `fantasy`: the design of a shirt that a team with real ones lacks can be chosen by hand (`kits` in `coherent` of the
+  corrections); corrections for the 34 teams that had no kits in the game. `install` says in the note of `map.txt` which
+  folder the real shirts come from.
+
 ## 0.6.0
 
 - `fantasy`: a real sponsor on cloth of another colour keeps the colours of its pictures, with a thin white or black

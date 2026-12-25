@@ -198,6 +198,18 @@ def test_team_folder_a_new_goalkeeper_kit_without_a_list(tmp_path):
     assert (target / "g2" / "config.txt").is_file() and not (target / "gk_order.ini").exists()
 
 
+def test_team_folder_of_a_team_without_kits_from_another_team_s_kit(team, tmp_path):
+    target = tmp_path / "team"
+    textures = {"p1": png(tmp_path, WHITE, "home.png"), "g1": png(tmp_path, RED, "keeper.png")}
+    kitfolder.team_folder(target, 900, {}, textures, model=team / "p1")
+    assert sorted(p.name for p in target.iterdir()) == ["g1", "gk_order.ini", "order.ini", "p1"]  # no other kit of it
+    assert (target / "order.ini").read_text(encoding="utf-8") == "p1\n"
+    assert (target / "gk_order.ini").read_text(encoding="utf-8") == "g1\n"
+    made = {k.slot: k for k in kits.folder_kits(900, target, "")}
+    assert made["p1"].file.name == "u900p1.ftex" and made["g1"].texture().width == 256
+    assert not [p for p in target.rglob("*") if "186" in p.name]
+
+
 def test_team_folder_of_a_team_with_the_games_own_kits(tmp_path):
     with pytest.raises(kitfolder.PhotoKitError, match="the team's kits are the game's own: no kitserver folder"):
         kitfolder.team_folder(tmp_path / "team", 186, {"p1": kits.Kit(186, "p1", "game")}, {})

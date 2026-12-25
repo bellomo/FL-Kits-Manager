@@ -96,3 +96,14 @@ def test_the_kit_methods_are_the_ones_of_kits_from_photos():
     from flkm.photokit import team
 
     assert settings.KIT_METHODS == tuple(m for m in team.METHODS if m not in team.METHODS_3D)
+
+
+def test_the_game_a_command_works_on(game, tmp_path):
+    """the folder asked, else the one the window uses"""
+    with pytest.raises(FileNotFoundError, match="say where the game is with --game"):
+        settings.game_folder(None)
+    with pytest.raises(FileNotFoundError, match="no game in"):
+        settings.game_folder(str(tmp_path / "none"))
+    (game / "SiderAddons" / "sider.ini").write_text("", encoding="utf-8")
+    settings.save(settings.Settings(game_dir=str(game)))
+    assert settings.game_folder(None) == game == settings.game_folder(str(game))

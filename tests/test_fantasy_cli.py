@@ -10,7 +10,7 @@ from fake_fantasy import logos, make, painted
 from PIL import Image
 from test_fantasy_logofiles import word
 
-from flkm import cli, fantasy_cli, mannequin
+from flkm import cli, fantasy_cli, mannequin, status
 from flkm.fantasy import FantasyError, cloth, install, paint, painting, remotif, workshop
 from flkm.game import kitmap
 
@@ -58,6 +58,9 @@ def test_every_step_from_the_scan_to_the_game_and_back(run):
     assert run("install") == (0, ["2 teams installed in FantasyKits"])  # again: the map is as it must be
     assert run("check") == (0, ["2 teams, 0 wrong"])
     assert kitmap.load(run.map).entries[101].folder == "FantasyKits\\Serbia\\First League\\Rudar Test"
+    now = kitmap.load(run.map).entries  # the line says where the real shirts kept come from
+    assert status.source(now[101]) == ("fantasy", ()) and "was:" not in now[101].comment
+    assert 'was: "real"' in now[102].comment and status.source(now[102]) == ("pack", ("p3", "g1"))
     assert run("scan")[1] == ["2 teams with generic shirts, 5 shirts"]  # the kits under the fantasy ones
     assert run("undo", "--team", "101")[1][-1] == "the teams are back to the kits they had"
     assert kitmap.load(run.map).entries[101].folder == "gen"
