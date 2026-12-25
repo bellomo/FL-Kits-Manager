@@ -147,6 +147,17 @@ def test_steps_out_of_order_are_said(run):
     assert "fonts step" in run("build")[1][0]
 
 
+def test_logos_are_asked_for_again(run, monkeypatch):
+    """the teams stay as they were prepared, but for the logos; which to paint again is said"""
+    run("scan")
+    run("prepare", "--offline")
+    assert run("prepare", "--offline", "--again") == (0, ["0 teams with other logos"])
+    monkeypatch.setattr("flkm.fantasy.brands.Chooser.again", lambda self, teams: [t["id"] for t in teams])
+    code, said = run("prepare", "--offline", "--again")
+    assert code == 0 and said[-1] == "2 teams with other logos"
+    assert sum(len(s.split("--team ")[1].split(",")) for s in said[:-1]) == 2
+
+
 def test_banks_may_be_asked_for(run, monkeypatch):
     run.data.mkdir()
     (run.data / "scan.json").write_text("{}")
@@ -162,6 +173,15 @@ def test_the_kits_of_another_data_folder_are_beside(run, tmp_path):
     workshop.write(tmp_path / "other" / "paesi" / "Serbia" / "teams.json", [team])
     code, said = run("prepare", "--offline", "--beside", str(tmp_path / "other"))
     assert code == 0 and "1 teams beside them" in said
+
+
+def test_more_folders_may_be_beside(run, tmp_path):
+    run("scan")
+    rows = [{"id": n, "name": "X", "league": "L", "country": "Serbia", "motif": {"kind": "sea"}} for n in (5, 6)]
+    workshop.write(tmp_path / "other5" / "paesi" / "Serbia" / "teams.json", rows[:1])
+    workshop.write(tmp_path / "other6" / "paesi" / "Serbia" / "teams.json", rows)  # team 5's kits before: not counted
+    said = run("prepare", "--offline", "--beside", f"{tmp_path / 'other5'},{tmp_path / 'other6'}")[1]
+    assert said.count("1 teams beside them") == 2
 
 
 def test_marks_hard_to_read_are_said(run, monkeypatch):

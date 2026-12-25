@@ -137,12 +137,14 @@ class Prepare:
         self.map = install.base_map(install.map_file(game))
         self.chooser = brands.Chooser(web, data / "logos", say, banks)
         self.skipped: list[str] = []
+        self.counted: set[int] = set()  # the teams of beside
         self.motifs: dict[tuple[str, str], dict] = {}  # (country, league) -> what cities.motif keeps
 
     def beside(self, data: Path, now) -> int:
         """the invented kits of another data folder, in the game already: their makers, sponsors and motifs count as
         used in their leagues; now: the teams prepared here, left out. How many teams it counts"""
-        seen = set(now)
+        seen = set(now) | self.counted
+        before = len(seen)
         for folder in folders(data):
             for t in teams_of(folder):
                 if "motif" not in t or t["id"] in seen:
@@ -153,7 +155,8 @@ class Prepare:
                 for k in [kind] + ([f"{kind}/{name}"] if name else []):
                     used[k] = used.get(k, 0) + 1
                 self.chooser.seen(t)
-        return len(seen) - len(set(now))
+        self.counted |= seen
+        return len(seen) - before
 
     def teams(self, generic: dict, only=None) -> dict[tuple[str, str], list[dict]]:
         """(kind, country) -> its teams, by league and id"""
@@ -211,6 +214,18 @@ class Prepare:
         corrections.true_logos(out, self._true_logo)
         corrections.by_team(out)
         return out
+
+    def again(self, folder: Path) -> list[int]:
+        """the logos of a country already prepared, asked for again (Chooser.again): its teams.json written anew where
+        they change; the ids of those teams"""
+        file = folder / "teams.json"
+        made = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else []
+        mine = [t for t in made if "brand_info" in t]
+        changed = self.chooser.again(mine)
+        if changed:
+            corrections.by_team(mine)
+            write(file, made)
+        return changed
 
     def _motifs(self, team: dict) -> dict:
         return self.motifs.setdefault((team["country"], team["league"]), {})

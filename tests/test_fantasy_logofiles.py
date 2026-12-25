@@ -63,6 +63,33 @@ def test_too_small_or_too_long(tmp_path, size):
     assert not logofiles.usable(tmp_path, "x")
 
 
+def test_a_ground_not_quite_white_leaves_no_box(tmp_path):
+    """the grey of a scan and the specks of a JPEG would be a pale rectangle on the shirt"""
+    im = word((240, 243, 241, 255))
+    im.putpixel((300, 10), (236, 239, 238, 255))
+    logofiles.prepare(im, tmp_path, "x")
+    mono = opened(tmp_path, "mono")
+    assert mono.shape == (121, 501, 4) and mono[60, 70, 3] == 0 and mono[5, 5, 3] == 255
+
+
+def test_a_pale_colour_that_is_no_ground_stays(tmp_path):
+    im = Image.new("RGBA", (600, 200), (225, 225, 225, 255))
+    logofiles.prepare(im, tmp_path, "x")
+    assert opened(tmp_path, "mono")[0, 0, 3] > 100
+    clear = Image.new("RGBA", (600, 200), (0, 0, 0, 0))
+    ImageDraw.Draw(clear).rectangle((10, 10, 590, 190), fill=(240, 240, 240, 255))
+    logofiles.prepare(clear, tmp_path, "x")
+    assert opened(tmp_path, "mono")[5, 5, 3] == 63
+
+
+def test_a_logo_whose_name_is_lost_in_one_colour(tmp_path, monkeypatch):
+    table = {"in_colour": {"x": "a disc, its name in another colour"}}
+    monkeypatch.setattr(logofiles, "table", {"corrections": table}.get)
+    logofiles.prepare(word(), tmp_path, "x")
+    logofiles.prepare(word(), tmp_path, "y")
+    assert (logofiles.mode(tmp_path, "x"), logofiles.mode(tmp_path, "y")) == ("color", "mono")
+
+
 def test_a_solid_badge_keeps_its_colours(tmp_path):
     im = word()
     ImageDraw.Draw(im).ellipse((10, 5, 590, 195), fill=(200, 30, 30, 255))

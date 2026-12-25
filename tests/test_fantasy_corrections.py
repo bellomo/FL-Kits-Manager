@@ -67,6 +67,7 @@ def test_the_apps_own_table_is_whole():
         "generic_shirts",
         "coherent",
         "no_logo",
+        "in_colour",
     }
     keys = {k for t in table["coherent"].values() for k in t}
     explained = corrections.__doc__.split("coherent        ")[1]

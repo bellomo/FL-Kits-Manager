@@ -43,9 +43,12 @@ in the corrections. The fantasy kits already installed are not counted.
   leagues. In a league and a country the same company is picked less again. No alcohol or betting where it is forbidden.
   Banks only with `--banks` (central banks never): the kits made before that option have none, and without it the same
   choices come out again.
+- **Logos** (`Web.find_logos`): Wikidata's; without one, the logo at the top of the company's Wikipedia page, then a file
+  of its whole name on Commons. The name is written in letters only when none of them has it. The company chosen is the
+  same.
 - **Motif** (`cities.py`): what the town is known for (castle, bridge, mine, port, river...), from Wikidata.
 - **Kits made elsewhere** (`--beside <data folder>`): a league that has fantasy kits already, made in another data folder,
-  does not get their sponsors, makers and motifs again.
+  does not get their sponsors, makers and motifs again. More folders go with commas between them, the newest first.
 - **Coherent teams** (`shirtmarks.py`, `smallmarks.py`, `coherent.py`): sponsor, back sponsor and maker are cut out of
   the real shirt. No sponsor if the real shirt has none.
 
@@ -80,6 +83,17 @@ in the corrections. The fantasy kits already installed are not counted.
   left as it is, with the reason, if it does not come out as it is, if the marks would read worse, or if the game has
   another picture. The kits themselves are not touched: the pictures go in a folder of their own.
 
+### Logos that did not come
+
+Wikimedia refuses downloads when asked too much, and those sponsors stay in letters. `prepare --again` asks for the
+logos once more, for the teams prepared already, and takes away those now in `no_logo`: companies, makers and motifs
+stay. It says the teams that changed: `paint --team` paints them again.
+
+### What `build` makes
+
+A folder for each team. An invented team's has the painted kits and no other: a fourth shirt, a second goalkeeper's or a
+competition's own, if its folder had them, are left out, and so are numbers on the chest.
+
 ## The same kits again: seed and memory
 
 Every random choice comes from dice made of `--seed`, the team's id and the kit's number. **The same data, teams and
@@ -109,6 +123,7 @@ The docstring of `flkm/fantasy/corrections.py` explains each key.
 | `names` | a company's official name → the name a shirt shows |
 | `swap` | what was picked but is no sponsor (offices, arms makers) → a real company of that country |
 | `logos` | a company → its true logo on Wikimedia Commons |
+| `in_colour` | a logo that in one colour is only a disc or a box, its name lost → why: it keeps its colours |
 | `no_logo` | a logo that is blurred, cut, or a photograph → why: the name is written in letters instead |
 | `levels` | the level of a league its name does not tell |
 | `teams` | anything of one team's `teams.json` |
@@ -121,7 +136,7 @@ Your own go in `corrections.json` in the data folder, with the same keys: they a
 
 - **Looking at the sheets** (`sheet`, `sheet --close`). Which sponsor is cut badly is seen by eye; the correction then
   goes in `corrections.json`.
-- **A logo Wikidata does not have.** `prepare` lists the sponsors written in letters; a logo found elsewhere is added
+- **A logo that is not on Wikidata, Commons or Wikipedia.** `prepare` lists the sponsors written in letters; a logo found elsewhere is added
   with `logo` and named in `teams` or `coherent` (`same`). The logos themselves are not in this repository: a correction
   that names a logo that is not in `logos\` is skipped, and the mark cut from the shirt stays.
 - **The tables** `data/palettes.json` and `data/fonts.json` were made once, from a study of the kits of one game; no

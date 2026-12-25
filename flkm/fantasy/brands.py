@@ -158,6 +158,42 @@ class Chooser:
             return None
         return self._prepared(name, company["logo"])
 
+    def _letters(self, name: str, where: str, kind: str) -> dict:
+        text = name if where == "shop" else shirt_text(self.web, name)
+        return {"text": text, "font": table("brands")["category_font"].get(kind, "bahnschrift.ttf")}
+
+    def again(self, teams: list[dict]) -> list[int]:
+        """in place: the logos of teams already made, asked for again. One the site refused, busy, takes the place of
+        the letters; one refused by eye since then gives way to them, one that needs its colours
+        has them. The companies stay. The changed teams' ids"""
+        slots = ("sponsor", "back_sponsor")
+        before = {t["id"]: [t.get(k) for k in slots] for t in teams}
+        known, no = self.web.company_logos(), table("corrections")["no_logo"]
+        for t in teams:
+            for slot in slots:
+                info = t["brand_info"].get(slot)
+                if slot not in t or not info:
+                    continue
+                if t[slot].get("logo") in no:
+                    t[slot] = self._letters(info["name"], info["from"], info["kind"])
+                if t[slot].get("logo") in table("corrections")["in_colour"]:
+                    t[slot] = t[slot] | {"mode": "color"}
+                if "text" in t[slot] and (logo := self.logo(info | {"logo": known.get(info["q"])})):
+                    t[slot] = {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
+        self._look_for_logos({t["id"]: t for t in teams})
+        return [t["id"] for t in teams if [t.get(k) for k in slots] != before[t["id"]]]
+
+    def _look_for_logos(self, made: dict[int, dict]) -> None:
+        """in place: the logos Wikidata does not have, for the sponsors still in letters (web.find_logos)"""
+        slots = [(t, k, t["brand_info"][k]) for t in made.values() for k in ("sponsor", "back_sponsor") if k in t]
+        bare = [(t, k, i["name"]) for t, k, i in slots if "text" in t[k] and re.fullmatch(r"Q\d+", i["q"] or "")]
+        no = table("corrections")["no_logo"]
+        found = self.web.find_logos({n: t["brand_info"][k]["q"] for t, k, n in bare})
+        for t, k, n in bare:
+            name = "wp_" + slug(n)
+            if found.get(n) and name not in self.refused and name not in no and self._prepared(name, found[n]):
+                t[k] = {"logo": name, "mode": logofiles.mode(self.logos, name)}
+
     def _prepared(self, name: str, title: str) -> str | None:
         try:
             if not (self.logos / "mono" / f"{name}.png").is_file():
@@ -304,11 +340,10 @@ class Chooser:
                 if logo:
                     made[slot] = {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
                 else:
-                    text = c["name"] if where == "shop" else shirt_text(self.web, c["name"])
-                    font = table("brands")["category_font"].get(kind, "bahnschrift.ttf")
-                    made[slot] = {"text": text, "font": font}
+                    made[slot] = self._letters(c["name"], where, kind)
                 info[slot] = {"name": c["name"], "q": c["q"], "from": where, "kind": kind}
             out[t["id"]] = made | {"brand_info": info}
+        self._look_for_logos(out)
         return out
 
 

@@ -482,6 +482,7 @@ $game = "D:\Program Files\SP Football Life 2027"
 | `--only shirts`, `--only keepers` | `paint`: only these kits |
 | `--out <folder>` | `paint`: elsewhere than in the country's folder |
 | `--offline` | `prepare`, `logo`: asks nothing on the web, uses only what was asked before |
+| `--again` | `prepare`: only the logos of the teams prepared already: those the site refused are asked for again, those refused by eye go; says which teams to paint again |
 | `--banks` | `prepare`: banks may be sponsors too, never central banks (without it only a few financial companies are) |
 | `--name`, `--file` or `--commons`, `--on-white`, `--box` | `logo`: adds a logo found by hand |
 | `--close` | `sheet`: the chests beside the real shirt they were made like |

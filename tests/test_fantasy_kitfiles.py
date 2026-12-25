@@ -1,4 +1,5 @@
 import json
+import struct
 
 import numpy as np
 import pytest
@@ -92,9 +93,20 @@ def test_a_font_in_another_colour_shape_and_with_an_edge():
     shape.paste(255, (100, 20, 300, 100))
     im = ftex.to_image(ftex.parse(kitfiles.recoloured(font(), np.array(RED, float), np.zeros(3), shape)))
     a = np.asarray(im.convert("RGBA"), int)
-    assert np.abs(a[30, 100, :3] - RED).max() < 12 and a[30, 48, :3].max() < 60 and a[30, 48, 3] > 60
+    assert np.abs(a[60, 200, :3] - RED).max() < 12 and a[60, 98, :3].max() < 60 and a[60, 98, 3] > 60
     plain_ = ftex.to_image(ftex.parse(kitfiles.recoloured(font(), np.array(RED, float), None)))
     assert plain_.size == (512, 64)
+
+
+@pytest.mark.parametrize("size", [(512, 8192), (4255, 737), (1536, 384), (1024, 128)])
+def test_a_font_of_the_store_has_its_own_measures(size):
+    """the kit's own font may be upright, or of sides that cannot be written again: nothing of it is kept"""
+    old = b"FTEX" + struct.pack("<fHHHH", 2.03, 4, *size, 1)  # and not whole: its picture is not even read
+    shape = Image.new("L", (2048, 256))
+    shape.paste(255, (100, 20, 300, 200))
+    im = ftex.to_image(ftex.parse(kitfiles.recoloured(old.ljust(0x40, b"\0"), np.array(RED, float), None, shape)))
+    a = np.asarray(im.convert("RGBA"), int)
+    assert im.size == (2048, 256) and a[100, 200, 3] > 250 and a[100, 600, 3] == 0
 
 
 # ---------------------------------------------------------------- a team's folder
@@ -116,6 +128,39 @@ def test_new_kits_in_place_of_all_the_generic_ones(made, store, tmp_path):
     assert g1["LongSleevesType"] == "62" and p1["ShortsNumberX"] == "16"
     assert colours(target / "p1" / "u5p1_back.ftex").min() > 200  # white numbers on red
     assert kitfiles.wrong(made, target, ["p1", "p3", "g1"]) == []
+
+
+def test_the_numbers_a_generic_kit_has_not_got(made, store, tmp_path):
+    """no font for the shorts, or named and not there: the new kit has them all, in files of its own"""
+    source = team(tmp_path / "source", 5, p1=small(plain(NAVY)), g1=small(plain(NAVY)))
+    config = source / "p1" / "config.txt"
+    config.write_text(config.read_text().replace("LegNumbersFile=u5p1_leg", "LegNumbersFile="))
+    (source / "p1" / "u5p1_leg.ftex").unlink()
+    (source / "g1" / "u5g1_name.ftex").unlink()
+    target = tmp_path / "target"
+    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    assert values(target, "p1")["LegNumbersFile"] == "u5p1_leg"
+    assert colours(target / "p1" / "u5p1_leg.ftex").min() > 200
+    assert ftex.load(target / "g1" / "u5g1_name.ftex").width == 2048
+    assert kitfiles.wrong(made, target, ["p1", "p3", "g1"]) == []
+
+
+def test_no_kit_of_the_old_ones_is_left(made, store, tmp_path):
+    """a fourth shirt, a second goalkeeper's, a competition's own: real ones, among the invented"""
+    old = {s: small(plain(NAVY)) for s in ("p1", "p3", "p4", "g1", "g2")}
+    source = team(tmp_path / "source", 5, **old)
+    kit(source, 5, "p1-uefa", small(plain(NAVY)))
+    (source / "order.ini").write_text("p1\np3\np4\n\n[UEFA]\np1-uefa\n\n[FA]\np3\np4\n")
+    text = (source / "p1" / "config.txt").read_text()
+    odd = "ShortsNumberSide=1\nName=1\nChestNumbersFile=u5p1_leg\n"
+    (source / "p1" / "config.txt").write_text(text + odd)
+    target = tmp_path / "target"
+    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    assert sorted(p.name for p in target.iterdir() if p.is_dir()) == ["g1", "p1", "p3"]
+    assert (target / "order.ini").read_text().split() == ["p1", "p3"]
+    assert (target / "gk_order.ini").read_text().split() == ["g1"]
+    p1 = values(target, "p1")
+    assert (p1["ShortsNumberSide"], p1["Name"], p1["ChestNumbersFile"]) == ("0", "0", "")
 
 
 def test_new_kits_beside_the_real_one(made, tmp_path):

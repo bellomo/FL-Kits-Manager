@@ -90,3 +90,11 @@ def test_load_reads_a_file(tmp_path):
     p = tmp_path / "u0186p1.ftex"
     p.write_bytes(build_ftex(4, 4, 4, [dxt5_block(RED565)]))
     assert ftex.load(p).width == 4
+
+
+def test_a_texture_that_is_not_whole_is_said_so():
+    """some mods have fonts of odd sides with fewer blocks than they need"""
+    whole = build_ftex(4, 16, 16, [dxt5_block(0) * 16])
+    assert ftex.to_image(ftex.parse(whole)).size == (16, 16)
+    with pytest.raises(ftex.FtexError, match="not whole"):
+        ftex.to_image(ftex.parse(build_ftex(4, 16, 16, [dxt5_block(0) * 15])))

@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import urllib.error
@@ -79,6 +80,20 @@ def test_it_waits_as_the_site_asks():
     page = opener(refused(429, **{"Retry-After": "7"}), refused(429), refused(503), OSError("cut"), b"ok")
     assert web.fetch("http://x", opener=page, sleep=slept.append) == b"ok"
     assert slept == [7, 40, 9, 12, 1.5]
+    slept.clear()
+    assert web.fetch("http://x", opener=opener(refused(403), b"ok"), sleep=slept.append) == b"ok"
+    assert slept == [20, 1.5]  # Commons may refuse like this too when it is asked too much
+
+
+def test_an_answer_cut_halfway_is_asked_again():
+    page = opener(http.client.IncompleteRead(b""), b"whole")
+    assert web.fetch("http://x", opener=page, sleep=lambda s: None) == b"whole"
+
+
+def test_a_logo_is_not_given_up_at_the_first_refusals(tmp_path):
+    tries = []
+    w = Web(tmp_path, lambda url, params=None, tries_=None, **more: tries.append(more["tries"]) or b"png")
+    assert w.picture("File:Good.svg") == b"png" and tries == [5]
 
 
 @pytest.mark.parametrize("errors", [[refused(404)], [refused(400)], [refused(500), refused(500)], [OSError("x")] * 6])
@@ -263,6 +278,82 @@ def test_a_picture_of_commons(tmp_path):
         w.picture("Small.svg")
 
 
+def page(name, title="Alfa", address="http://x/pic.png"):
+    return {"title": title, "pageimage": name, "thumbnail": {"source": address}}
+
+
+def pages(*found, **more):
+    return {"query": {"pages": dict(enumerate(found))} | more}
+
+
+def links(*wikis, title="Alfa"):
+    return {"sitelinks": {f"{w}wiki": {"title": title} for w in wikis}}
+
+
+NOWHERE = {"commons.wikimedia.org": {"query": {}}}
+
+
+@pytest.mark.parametrize("name", ["Alfa_world_map.svg", "Map_world_alfa.svg", "Alfa-Karte.svg", "Mapa_Alfa.svg"])
+def test_a_map_of_the_companys_places_is_not_its_logo(tmp_path, name):
+    found = NOWHERE | {"wbgetentities": {"entities": {"Q1": links("en")}}, "en.wikipedia.org": pages(page(name))}
+    assert ask(tmp_path, **found)[0].find_logos({"Alfa": "Q1"}) == {"Alfa": None}
+
+
+def test_logos_looked_for_in_the_companies_wikipedia_pages(tmp_path):
+    many = {
+        "Q1": links("ceb", "en", "commons", "sr", "zh_yue"),
+        "Q2": links("en", "fr", title="beta"),
+        "Q3": links("en"),
+        "Q4": {},
+    }
+    known = {"normalized": [{"from": "beta", "to": "Beta"}], "redirects": [{"from": "Beta", "to": "Beta Group"}]}
+    found = NOWHERE | {
+        "wbgetentities": {"entities": many},
+        "en.wikipedia.org": pages(page("Alfa_building.jpg"), page("Beta.svg", "Beta Group", "http://x/beta"), **known),
+        "sr.wikipedia.org": pages(page("Alfa_logotip.png"), {"title": "No picture"}),
+    }
+    w, site = ask(tmp_path, **found)
+    asked = {"Alfa": "Q1", "Beta": "Q2", "Alfa Two": "Q3", "Gone": "Q4"}
+    want = {"Alfa": "http://x/pic.png", "Beta": "http://x/beta", "Alfa Two": None, "Gone": None}
+    assert w.find_logos(asked) == want  # a drawing or a logo at the top of the page; a photograph is none
+    assert [a[:10] for a in site.asked if ".wikipedia." in a] == ["https://en", "https://sr"]
+    n = len(site.asked)
+    assert w.find_logos(asked) == want and len(site.asked) == n  # kept
+    assert w.find_logos({}) == {}
+
+
+def test_a_logo_looked_for_on_commons_by_its_whole_name(tmp_path):
+    names = ("Alfa Foods Cup logo.svg", "Logo Alfa-Foods 2019.png")
+    hits = {"query": {"search": [{"title": f"File:{n}"} for n in names]}}
+    w, _ = ask(tmp_path, **{"commons.wikimedia.org": hits, "wbgetentities": {"entities": {}}})
+    assert w.find_logos({"Alfa Foods d.o.o.": "Q7"}) == {"Alfa Foods d.o.o.": "File:Logo Alfa-Foods 2019.png"}
+
+
+def test_logos_that_cannot_be_looked_for_now_are_asked_another_time(tmp_path):
+    said = []
+    w, _ = ask(tmp_path, said)
+    assert w.find_logos({"Alfa": "Q1"}) == {} and "logos" in said[0]
+    w, _ = ask(tmp_path, said, wbgetentities={"error": "busy"}, **NOWHERE)
+    assert w.find_logos({"Alfa": "Q1"}) == {} and "busy" in said[1]
+    w, _ = ask(tmp_path, wbgetentities={"entities": {}}, **NOWHERE)
+    assert w.find_logos({"Alfa": "Q1"}) == {"Alfa": None}
+
+
+def test_a_picture_that_is_only_on_a_wikipedia(tmp_path):
+    address = "https://thumb.wikimedia.org/wikipedia/en/thumb/1/12/Alfa.svg/960px-Alfa.svg.png"
+    w, site = ask(tmp_path, **{address: b"PNG"})
+    assert w.picture(address + "?utm_source=en.wikipedia.org") == b"PNG"
+    assert site.asked == [f"{address} None"]
+
+
 def test_names_and_distances():
     assert web.norm("Čačak - Zrinjski 1920") == "cacak zrinjski 1920" and web.slug("!") == "x"
     assert web.km((45.0, 20.0), (45.0, 21.0)) == pytest.approx(78.6, abs=0.5)
+
+
+def test_the_logos_of_the_companies_already_asked_for(tmp_path):
+    w = Web(tmp_path, None)
+    assert w.company_logos() == {}
+    for iso, rows in {"RS": [{"q": "Q1", "logo": "a.svg"}, {"q": "Q2", "logo": None}], "ML": []}.items():
+        (tmp_path / f"companies_{iso}.json").write_text(json.dumps(rows), encoding="utf-8")
+    assert w.company_logos() == {"Q1": "a.svg"}

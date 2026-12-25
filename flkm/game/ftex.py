@@ -90,7 +90,10 @@ def to_image(tex: Ftex, mip: int = 0, opaque: bool = False) -> Image.Image:
         raise FtexError(f"texture format {tex.format} not supported")
     width, height = max(4, tex.width >> mip), max(4, tex.height >> mip)
     dds = _dds_header(tex.format, width, height) + mip_data(tex, mip)
-    image = Image.open(io.BytesIO(dds)).convert("RGBA")
+    try:
+        image = Image.open(io.BytesIO(dds)).convert("RGBA")
+    except OSError as e:
+        raise FtexError(f"The texture is not whole: {e}") from e
     if opaque:
         image.putalpha(255)
     return image

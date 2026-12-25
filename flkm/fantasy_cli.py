@@ -9,7 +9,9 @@ The steps, in order (each can be run again; what a step makes is in the data fol
             that have some; the corrections made by hand (asks Wikidata and Wikimedia Commons, slowly; --offline: only
             what was asked before)                                                    -> <kind>\<country>\teams.json
             --beside <data folder>: the kits made there, in the game already, count too: a league does not get the
-            same sponsors and motifs again
+            same sponsors and motifs again; more folders with commas, the newest first
+            --again: only the logos, of the teams prepared already: those the site refused, busy, are asked for again,
+            those refused by eye since then go; says which teams to paint again
   logo      adds a logo found by hand: --name <name> --file <picture> or --commons "File:....svg"; --on-white takes the
             white between its letters away too, --box x0,y0,x1,y1 (hundredths) keeps only a part
   paint     the textures                                                                   -> out\<id>\<slot>.png
@@ -84,7 +86,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     p.add_argument("--offline", action="store_true", help="prepare, logo, motif: nothing is asked on the web")
     p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
-    p.add_argument("--beside", help="prepare: another data folder, whose kits are in the game already")
+    p.add_argument("--again", action="store_true", help="prepare: only the logos, of the teams prepared already")
+    p.add_argument("--beside", type=_names, default=[], help="prepare: other data folders, of kits in the game already")
     p.add_argument("--name", help="logo: its name")
     p.add_argument("--file", help="logo: the picture")
     p.add_argument("--commons", help="logo: its title on Wikimedia Commons")
@@ -204,8 +207,11 @@ class Command:
         if self.args.team:
             raise FantasyError("prepare works on whole countries: a league's teams share out the sponsors")
         work = workshop.Prepare(self.data, self.game, self._web(), self.say, banks=self.args.banks)
-        if self.args.beside:
-            n = work.beside(Path(self.args.beside), {int(t) for t in generic})
+        if self.args.again:
+            return self._logos_again(work)
+        now = {int(t) for t in generic}
+        for folder in self.args.beside:
+            n = work.beside(Path(folder), now)
             self.say(f"{n} teams beside them")
         teams = 0
         for (kind, country), rows in work.teams(generic, self.args.country).items():
@@ -219,6 +225,14 @@ class Command:
         for line in work.skipped:
             self.say(f"left out: {line}")
         return f"{teams} teams prepared"
+
+    def _logos_again(self, work) -> str:
+        n = 0
+        for folder in self.folders():
+            if changed := work.again(folder):
+                n += len(changed)
+                self.say(f"{folder.name}, to paint again: --team {','.join(map(str, changed))}")
+        return f"{n} teams with other logos"
 
     def logo(self) -> str:
         a = self.args

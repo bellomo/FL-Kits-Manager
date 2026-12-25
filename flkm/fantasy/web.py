@@ -4,6 +4,7 @@ the questions name only the country or the company, never the user. A list that 
 made all the same."""
 
 import hashlib
+import http.client
 import json
 import math
 import re
@@ -21,6 +22,13 @@ AGENT = {"User-Agent": "fantasy-kits-brands/1.0 (personal, low volume)"}
 SPARQL = "https://query.wikidata.org/sparql"
 API = "https://www.wikidata.org/w/api.php"
 UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/"
+WIKIPEDIA = re.compile(r"https://\w+\.wikimedia\.org/wikipedia/")
+MAP = re.compile(r"(?<![a-z])(map|maps|mapa|karte|carte)(?![a-z])", re.I)  # of the places a company is in
+COMMONS = "https://commons.wikimedia.org/w/api.php"
+LEGAL = re.compile(
+    r"\s*\(.*?\)|\b(d\.?o\.?o|a\.?d|s\.?a|ltd|limited|plc|inc|llc|gmbh|ag|s\.?p\.?a|corp|co)\b\.?$", re.I
+)
+LOGO_WORDS = "logo logos logotype logotipo logotip wordmark new company".split()
 KOSOVO = "Q1246"  # it has no ISO code on Wikidata
 COMPANY_KINDS = ("Q4830453", "Q6881511", "Q891723", "Q783794", "Q167037", "Q131524")
 
@@ -30,7 +38,7 @@ class WebError(FantasyError):
 
 
 def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.urlopen, sleep=time.sleep) -> bytes:
-    """the answer's bytes; waits when the site asks to (429), gives up soon on a 400, a 404 or a query too long (500)"""
+    """the answer's bytes; waits when the site asks (429, 403); gives up soon on 400, 404 or a too long query (500)"""
     request = urllib.request.Request(url + ("?" + urllib.parse.urlencode(params) if params else ""), headers=AGENT)
     for i in range(tries):
         try:
@@ -42,8 +50,8 @@ def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.u
             error, wait = e, e.headers.get("Retry-After") or ""
             if e.code in (400, 404) or (e.code == 500 and i >= 1):
                 break
-            sleep(int(wait) if wait.isdigit() else (20 if e.code == 429 else 3) * (i + 1))
-        except OSError as e:
+            sleep(int(wait) if wait.isdigit() else (20 if e.code in (403, 429) else 3) * (i + 1))
+        except (OSError, http.client.HTTPException) as e:  # also an answer cut halfway
             error = e
             sleep(3 * (i + 1))
     raise WebError(f"{url}: {error}")
@@ -118,6 +126,11 @@ class Web:
         self.cache.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return data
+
+    def company_logos(self) -> dict[str, str]:
+        """Q number -> its logo, of the companies of every country asked for until now"""
+        lists = (json.loads(f.read_text(encoding="utf-8")) for f in sorted(self.cache.glob("companies_*.json")))
+        return {c["q"]: c["logo"] for some in lists for c in some if c["logo"]}
 
     def optional(self, ask, iso) -> list:
         """a list that is nice to have"""
@@ -343,16 +356,82 @@ class Web:
 
         return self.kept(f"name_{slug(name)}.json", make)
 
+    def find_logos(self, companies: dict[str, str]) -> dict[str, str | None]:
+        """name -> the logo of a company Wikidata gives none for (companies: name -> its Q number): the picture of its
+        page on Wikipedia, when that is a logo, else a file of its whole name on Commons; what picture() takes, or
+        None. Many are asked together: the sites want few questions. Without an answer now: not in it"""
+        files = {n: self.cache / f"logo_{slug(n)}.json" for n in companies}
+        out = {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
+        left = [n for n in companies if n not in out]
+        for i in range(0, len(left), 50):  # as many as a question may have
+            some = {n: companies[n] for n in left[i : i + 50]}
+            try:
+                found = self._on_wikipedia(some)
+                for n in some:
+                    out[n] = found.get(n) or self._on_commons(n)
+                    self.cache.mkdir(parents=True, exist_ok=True)
+                    files[n].write_text(json.dumps(out[n]), encoding="utf-8")
+            except WebError as e:
+                self.say(f"  logos not looked for: {e}")
+        return out
+
+    def _on_wikipedia(self, companies: dict[str, str]) -> dict[str, str]:
+        ask = {"action": "wbgetentities", "ids": "|".join(sorted(set(companies.values()))), "props": "sitelinks"}
+        answer = json.loads(self._get(API, ask | {"format": "json"}))
+        if "entities" not in answer:
+            raise WebError(str(answer)[:90])
+        items = answer["entities"]
+        wikis: dict[str, dict[str, str]] = {}  # language -> company -> its page
+        for name, q in companies.items():
+            links = items.get(q, {}).get("sitelinks", {})
+            mine = sorted((k for k in links if re.fullmatch(r"[a-z]{2}wiki", k)), key=lambda k: k != "enwiki")
+            for wiki in mine[:2]:  # the English one and another
+                wikis.setdefault(wiki[:-4], {})[name] = links[wiki]["title"]
+        out: dict[str, str] = {}
+        for language, titles in sorted(wikis.items(), key=lambda w: w[0] != "en"):
+            titles = {n: t for n, t in titles.items() if n not in out}
+            if titles:
+                pictures = self._page_pictures(language, sorted(set(titles.values())))
+                out |= {n: pictures[t] for n, t in titles.items() if t in pictures}
+        return out
+
+    def _page_pictures(self, language: str, titles: list[str]) -> dict[str, str]:
+        """title -> the picture at the top of the page, where it is a logo"""
+        ask = {"action": "query", "prop": "pageimages", "piprop": "name|thumbnail", "pithumbsize": 960, "redirects": 1}
+        ask |= {"pilimit": 50, "pilicense": "any", "titles": "|".join(titles), "format": "json"}
+        found = json.loads(self._get(f"https://{language}.wikipedia.org/w/api.php", ask)).get("query", {})
+        moved = {m["from"]: m["to"] for k in ("normalized", "redirects") for m in found.get(k, [])}
+        pictures = {
+            p["title"]: p["thumbnail"]["source"]
+            for p in found.get("pages", {}).values()
+            if re.search(r"logo|wordmark|\.svg$", p.get("pageimage", ""), re.I) and not MAP.search(p["pageimage"])
+        }
+        ends = {t: moved.get(moved.get(t, t), moved.get(t, t)) for t in titles}
+        return {t: pictures[end] for t, end in ends.items() if end in pictures}
+
+    def _on_commons(self, name: str) -> str | None:
+        words = [w for w in norm(LEGAL.sub("", name)).split() if w not in LOGO_WORDS]
+        ask = {"action": "query", "list": "search", "srnamespace": 6, "srlimit": 20, "format": "json"}
+        ask["srsearch"] = " ".join(f"intitle:{w}" for w in words) + " intitle:logo"
+        for hit in json.loads(self._get(COMMONS, ask)).get("query", {}).get("search", []):
+            title = norm(hit["title"].removeprefix("File:").rsplit(".", 1)[0])
+            if [w for w in title.split() if w not in LOGO_WORDS and not w.isdigit()] == words:
+                return hit["title"]
+        return None
+
     def picture(self, title: str) -> bytes:
-        """a picture of Commons by its title (or the end of its address), about 960 pixels wide; an SVG as a PNG"""
+        """a picture of Commons by its title (or the end of its address), about 960 pixels wide; an SVG as a PNG; one
+        of a Wikipedia by its address"""
+        if WIKIPEDIA.match(title):
+            return self._get(title.split("?")[0], tries=5)
         title = urllib.parse.unquote(title.rsplit("/", 1)[-1]).removeprefix("File:").replace(" ", "_")
         title = title[:1].upper() + title[1:]
         h, name = hashlib.md5(title.encode()).hexdigest(), urllib.parse.quote(title)
         svg = title.lower().endswith(".svg")
         try:  # without asking the API where it is; 960 is one of the sizes Commons keeps
             size = f"960px-{name}{'.png' if svg else ''}"
-            return self._get(f"{UPLOAD}thumb/{h[0]}/{h[:2]}/{name}/{size}", tries=2)
+            return self._get(f"{UPLOAD}thumb/{h[0]}/{h[:2]}/{name}/{size}", tries=5)
         except WebError:
             if svg:
                 raise
-            return self._get(f"{UPLOAD}{h[0]}/{h[:2]}/{name}", tries=2)  # smaller than 960: as it is
+            return self._get(f"{UPLOAD}{h[0]}/{h[:2]}/{name}", tries=5)  # smaller than 960: as it is

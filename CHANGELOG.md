@@ -23,7 +23,20 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   only (the koru, the yurt, the baobab). A league hardly ever has the same drawing twice. Kits made before keep theirs.
 - `fantasy motif`: another motif on shirts already made, and nothing else changed; the ones that would not come out
   right are left as they are, with the reason.
-- `fantasy prepare --beside <data folder>`: the kits made there, in the game already, count as used in their leagues.
+- `fantasy prepare --beside <data folder>`: the kits made there, in the game already, count as used in their leagues;
+  more folders go with commas between them.
+- `fantasy prepare`: a sponsor without a logo on Wikidata has it looked for on Commons and Wikipedia before its name is
+  written in letters; a logo the site refuses for a moment, when asked too much, is asked again.
+- `fantasy prepare`: a logo from a picture whose ground is not quite white no longer has a pale box round it, and the
+  ones that in one colour lost their name (a plain disc) keep their colours (`in_colour` in the corrections).
+- `fantasy build`: numbers and names keep the measures of the fonts they are taken from. Over a kit whose own font was
+  upright they came out squashed, and over one of odd sides the team was not made. A kit
+  that had no numbers or names of its own gets them too.
+- `fantasy prepare --again`: only the logos, of teams prepared already. Those the site refused, asked too much, are
+  asked for again; those refused by eye since then go. It says which teams to paint again.
+- `fantasy prepare`: a map at the top of a company's page is not its logo.
+- `fantasy build`: the folder of an invented team has its painted kits only; a fourth shirt or a competition's own, left
+  there from before, is no longer among them.
 - `fantasy`: every sponsor reads. Letters the cloth hides, or of a mid tone on cloth both light and dark, wear a thin
   line; a logo in its own colours that the cloth swallows wears one too, or becomes its shape in a colour that reads.
   A wordmark of one colour is printed in the kit's own. A crest of the shirt's colour (red on red) wears a line too.

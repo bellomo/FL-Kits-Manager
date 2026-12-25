@@ -16,12 +16,15 @@ from flkm.photokit import kitcolours, kitfolder, numbers
 WEIGHT = np.array([1.0, 0.0, 2 / 3, 1 / 3])  # of the first endpoint, for the DXT indexes 0..3
 # numbers and name in the same place on every kit: the fonts of fontstore.py are all cut to these measures
 LAYOUT = {
+    "Name": 0,  # 0 is on
+    "ChestNumbersFile": "",  # the sponsor is there
     "NameShape": 0,
     "NameY": 12,
     "NameStretch": 1,
     "BackNumberY": 19,
     "BackNumberSize": 25,
     "BackNumberSpacing": 8,
+    "ShortsNumberSide": 0,
     "ShortsNumberX": 16,
     "ShortsNumberY": 10,
     "ShortsNumberSize": 16,
@@ -137,14 +140,13 @@ def choose(tex, part: str):
 
 
 def recoloured(data: bytes, fill, edge, shape: Image.Image | None = None) -> bytes:
-    """a font file in that colour; shape: another font (an alpha strip) in place of its own"""
-    im = ftex.to_image(ftex.parse(data)).convert("RGBA")
-    alpha = im.getchannel("A") if shape is None else shape.convert("L")
-    alpha = alpha if alpha.size == im.size else alpha.resize(im.size, Image.LANCZOS)
+    """a font file in that colour; shape: another font (an alpha strip) in place of its own, with its own measures (the
+    old one may be upright, or of sides that cannot be written)"""
+    alpha = ftex.to_image(ftex.parse(data)).convert("RGBA").getchannel("A") if shape is None else shape.convert("L")
     a = np.asarray(alpha, float)[..., None] / 255
     rgb, cover = np.broadcast_to(fill, a.shape[:2] + (3,)), a
     if edge is not None:
-        r = max(3, round(im.height / 256 * 9)) | 1  # the ring's width: about 4 pixels of 256
+        r = max(3, round(alpha.height / 256 * 9)) | 1  # the ring's width: about 4 pixels of 256
         ring = np.asarray(alpha.filter(ImageFilter.MaxFilter(r)).filter(ImageFilter.GaussianBlur(0.7)), float)
         cover = np.maximum(ring[..., None] / 255, a)
         rgb = fill * a + edge * (1 - a)
@@ -153,17 +155,25 @@ def recoloured(data: bytes, fill, edge, shape: Image.Image | None = None) -> byt
 
 
 def fonts(folder: Path, tex, shapes: dict | None = None) -> None:
-    """the fonts of a kit's folder made to read on tex; shapes: {"num", "name"}: the font to use (fontstore.py)"""
+    """the fonts of a kit's folder made to read on tex; shapes: {"num", "name"}: the font to use (fontstore.py), also
+    where the kit has none"""
     text = (folder / "config.txt").read_text(encoding="utf-8-sig")
     chosen = {part: choose(tex, part) for part in ("back", "shorts")}
     for key, part in numbers.FONTS:
         m = kitfolder._value(text, key)
-        file = folder / f"{m.group(2)}.ftex" if m else None
-        if file and file.is_file():
+        stem = m.group(2) if m else ""
+        if shapes and not stem:
+            stem = kitfolder._value(text, "KitFile").group(2) + kitfolder.FILE_ENDS[key]
+            text = kitfolder.with_colours(text, {key: stem})
+            (folder / "config.txt").write_bytes(text.encode("utf-8"))
+        file = folder / f"{stem}.ftex" if stem else None
+        if file and (shapes or file.is_file()):
             fill, edge = chosen[part]
             name = key == "NameFontFile"
             shape = shapes and shapes["name" if name else "num"]
-            file.write_bytes(recoloured(file.read_bytes(), fill, None if name else edge, shape))
+            file.write_bytes(
+                recoloured(file.read_bytes() if file.is_file() else b"", fill, None if name else edge, shape)
+            )
 
 
 # ---------------------------------------------------------------- the kits of a team
@@ -190,10 +200,11 @@ def _pixels(png: Path):
 
 def all_new(made: Path, source: Path, target: Path, team_id: int, font: tuple, store: Path, info: dict) -> None:
     """target = the team's folder with fantasy kits in place of the generic ones: fonts of the store, each number and
-    name in the same place"""
+    name in the same place; no other kit of the source stays (a fourth, a competition's own)"""
     have = {k.slot: k for k in kits.folder_kits(team_id, source, "")}
     kitfolder.team_folder(target, team_id, have, {s: made / f"{s}.png" for s in slots_of(made)})
     (target / "kitmaker.txt").unlink(missing_ok=True)  # Mod Studio's note on its own drawn kits
+    _only(target, slots_of(made))
     now = {k.slot: k for k in kits.folder_kits(team_id, target, "")}
     for s in slots_of(made):
         key, png, config = font[s == "p3"], made / f"{s}.png", target / s / "config.txt"
@@ -206,6 +217,15 @@ def all_new(made: Path, source: Path, target: Path, team_id: int, font: tuple, s
             with Image.open(store / f"{key}_{n}.png") as im:
                 shapes[n] = im.convert("L")
         fonts(target / s, _pixels(png), shapes)
+
+
+def _only(target: Path, slots) -> None:
+    """the team's folder with those kits and no other, in its lists too"""
+    for d in [p for p in target.iterdir() if p.is_dir() and p.name not in slots]:
+        shutil.rmtree(d)
+    for kind in "pg":
+        mine = "".join(f"{s}\n" for s in slots if s[0] == kind)
+        _list_of(target, kind).write_text(mine, encoding="utf-8", newline="\n")
 
 
 def beside_real(made: Path, source: Path, target: Path, team_id: int, todo) -> None:

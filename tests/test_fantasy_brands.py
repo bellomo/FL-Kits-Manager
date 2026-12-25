@@ -48,6 +48,9 @@ class Market:
             raise WebError("no")
         return company(name, 40, "beer brewery" if "Heineken" in name else "business", logo=f"{name}.svg")
 
+    def find_logos(self, names):
+        return {}
+
     def picture(self, title):
         if "bad" in title:
             return b"not a picture"
@@ -226,6 +229,65 @@ def test_logos_that_cannot_be_used_are_refused_once(tmp_path):
     for bad in ("bad", "tiny"):
         assert ch.logo(company(bad, logo=f"{bad}.svg")) is None and ch.logo(company(bad, logo=f"{bad}.svg")) is None
     assert len(said) == 1
+
+
+def test_logos_wikidata_does_not_have_are_looked_for(tmp_path, monkeypatch):
+    """all together, once the companies are chosen: the choice is the same"""
+    asked = []
+
+    def find(self, names):
+        asked.append(names)
+        first, second, *_ = names
+        return {first: "good.svg", second: "bad.svg"} | dict.fromkeys(list(names)[2:])
+
+    firms = [c | {"q": f"Q{i}"} for i, c in enumerate(SERBIA)]
+    plain = choose(tmp_path, Market({"RS": firms}, BELGRADE), teams())
+    monkeypatch.setattr(Market, "find_logos", find)
+    got = choose(tmp_path, Market({"RS": firms}, BELGRADE), teams())
+    (names,) = asked
+    first, second, *_ = names
+    for i, t in got.items():
+        assert t["brand_info"] == plain[i]["brand_info"]
+        for k in ("sponsor", "back_sponsor"):
+            if t["brand_info"][k]["name"] == first:
+                assert t[k] == {"logo": "wp_" + brands.slug(first), "mode": "mono"}
+            else:
+                assert t[k] == plain[i][k]
+
+
+def test_logos_asked_for_again(tmp_path, monkeypatch):
+    """teams already made: a logo that did not come takes the place of the letters, one refused since goes, and the
+    companies stay"""
+    from flkm.fantasy import tables
+
+    def team(i, mark, company, where="near"):
+        info = {"name": company, "q": "Q1" if company == "Alfa" else "Q2", "from": where, "kind": "beer"}
+        return {"id": i, "country": "Serbia", "sponsor": mark, "brand_info": {"sponsor": info}}
+
+    table = tables.table("corrections") | {
+        "no_logo": {"wd_photo": "a photograph"},
+        "in_colour": {"wd_disc": "a disc"},
+    }
+    monkeypatch.setattr(brands, "table", lambda name: table if name == "corrections" else tables.table(name))
+    monkeypatch.setattr(Market, "company_logos", lambda self: {"Q1": "good.svg"}, raising=False)
+    letters = {"text": "Alfa", "font": "x.ttf"}
+    made = [
+        team(1, dict(letters), "Alfa"),
+        team(2, {"text": "Beta", "font": "x.ttf"}, "Beta"),
+        team(3, {"logo": "wd_photo", "mode": "mono"}, "Photo"),
+        team(4, {"logo": "wd_fine", "mode": "color"}, "Fine"),
+        {"id": 5, "country": "Serbia", "brand_info": {}},
+        team(6, {"logo": "wd_disc", "mode": "mono"}, "Disc"),
+        team(7, {"logo": "wd_disc", "mode": "color"}, "Disc"),
+    ]
+    names = [t["brand_info"].get("sponsor") for t in made]
+    ch = Chooser(Market(), tmp_path / "logos")
+    assert ch.again(made) == [1, 3, 6]
+    assert made[0]["sponsor"]["logo"] == "wd_alfa" and made[1]["sponsor"]["text"] == "Beta"
+    assert made[2]["sponsor"]["text"] == "Photo" and made[2]["sponsor"]["font"]
+    assert made[3]["sponsor"] == {"logo": "wd_fine", "mode": "color"}
+    assert made[5]["sponsor"] == made[6]["sponsor"] == {"logo": "wd_disc", "mode": "color"}
+    assert [t["brand_info"].get("sponsor") for t in made] == names
 
 
 def test_a_logo_refused_by_eye_is_not_used(tmp_path, monkeypatch):
