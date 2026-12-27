@@ -30,7 +30,8 @@ def slot_name(slot: str) -> str:
     return f"{'Goalkeeper' if slot[0] == 'g' else 'Kit'} {slot[1:]}"
 
 
-_KIT_FILE = re.compile(r"^\s*KitFile\s*=\s*(\S+)", re.MULTILINE)
+# the name may have spaces, and quotes round it, as the kitserver reads it (kits.lua); a ; begins a comment
+KIT_FILE = re.compile(r'^\s*KitFile[ \t]*=[ \t]*"?([^"\r\n;]*[^"\s;])', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ def folder_kits(team_id: int, folder: Path, label: str) -> list[Kit]:
     out = []
     for slot in slots:
         config = folder / slot / "config.txt"
-        name = _KIT_FILE.search(config.read_text(encoding="utf-8-sig", errors="replace")) if config.is_file() else None
+        name = KIT_FILE.search(config.read_text(encoding="utf-8-sig", errors="replace")) if config.is_file() else None
         texture = folder / slot / f"{name.group(1) if name else f'u{team_id}{slot}'}.ftex"
         if texture.is_file():
             out.append(Kit(team_id, slot, f"kitserver: {label}", file=texture))

@@ -147,3 +147,17 @@ def test_a_kitserver_folder_without_kits_leaves_the_game_its_own(tmp_path):
             return files.Found(path, "game.cpk", file=tmp_path / "x.ftex") if path.endswith("u0005p1.ftex") else None
 
     assert [(k.slot, k.source) for k in kits.team_kits(5, kit_map, Game())] == [("p1", "game.cpk")]
+
+
+def test_the_name_of_a_texture_may_have_spaces(tmp_path):
+    for slot, line in (
+        ("p1", "KitFile=Rosenborg BK_H"),
+        ("p2", "KitFile = Away kit ; the new one"),
+        ("p3", "KitFile="),
+    ):
+        (tmp_path / slot).mkdir()
+        (tmp_path / slot / "config.txt").write_text(f"{line}\nShirtColor1=#ff0000\n", encoding="utf-8")
+    for name in ("p1/Rosenborg BK_H", "p2/Away kit", "p3/u7p3"):
+        (tmp_path / f"{name}.ftex").write_bytes(ftex())
+    found = kits.folder_kits(7, tmp_path, "test")
+    assert [k.file_name for k in found] == ["Rosenborg BK_H.ftex", "Away kit.ftex", "u7p3.ftex"]

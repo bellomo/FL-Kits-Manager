@@ -68,6 +68,39 @@ def test_every_step_from_the_scan_to_the_game_and_back(run):
     assert run("undo")[1] == ["no fantasy kits in map.txt"]
 
 
+# ---------------------------------------------------------------- all of them at once
+
+
+def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
+    before = run.map.read_bytes()
+    logos(run.data)
+    monkeypatch.setattr(mannequin, "use", lambda files: True)
+    argv = ("make", "--offline", "--league", "first league")  # capitals do not count
+    code, said = run(*argv)
+    assert code == 0 and "nothing is in the game" in said[-1]
+    steps = ["== scan", "== fonts", "== prepare", "== paint", "== sheet", "== build"]
+    assert [s for s in said if s.startswith("==")] == steps
+    assert (run.data / "fantasy/Serbia/install/Serbia/First League/Rudar Test/p1/config.txt").is_file()
+    assert run.map.read_bytes() == before and not (run.map.parent / install.TOP).exists()
+    assert "== fonts" not in run(*argv)[1]  # they are there already
+
+
+def test_a_league_by_itself(run):
+    logos(run.data)
+    run("scan")
+    assert "is it the game's name?" in run("prepare", "--offline", "--league", "Nowhere")[1][0]
+    file = run.data / "fantasy" / "Serbia" / "teams.json"
+    assert run("prepare", "--offline", "--league", "First League")[0] == 0
+    (mine,) = json.loads(file.read_text(encoding="utf-8"))
+    other = mine | {"id": 7, "league": "Second League", "name": "Other"}
+    file.write_text(json.dumps([mine, other]), encoding="utf-8")
+    code, said = run("prepare", "--offline", "--league", "First League")
+    assert "Serbia: 1 teams (fantasy)" in said
+    assert [t["id"] for t in json.loads(file.read_text(encoding="utf-8"))] == [101, 7]  # the other league stays
+    assert [t["id"] for g in painting.groups(file.parent, leagues=["Second League"])[0] for t, _ in g] == [7]
+    assert "none of those teams" in run("undo", "--league", "Nowhere")[1][0]
+
+
 # ---------------------------------------------------------------- the steps, one by one
 
 
@@ -252,6 +285,8 @@ def test_defaults():
         ["paint", "--replay"],
         ["paint", "--seed", "-1"],
         ["paint", "--jobs", "0"],
+        ["make", "--team", "1"],
+        ["prepare", "--again", "--league", "A"],
     ],
 )
 def test_options_that_make_no_sense(argv, capsys):

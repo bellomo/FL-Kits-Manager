@@ -2,6 +2,16 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.8.0
+
+- `flkm/make_poster.py`, a script for the terminal: **posters of the kits**, by league (home, away and third shirt of every
+  team), of the ones in the game or, with `--folder`, of a kit pack in a folder. Also one for each zone of national
+  teams, one of the shirts inspired by the towns with where their motifs come from, and a large one of all the leagues.
+- `fantasy make`: every step in one command, from the scan to the folders ready for the game; it never installs.
+- `fantasy --league <name>`: the steps for one league of a country; the others prepared before stay.
+- **Kits whose texture has a space in its name** (`KitFile=Rosenborg BK_H`) are no longer missing from the team page, the
+  posters, `fantasy scan` and imported packs: the name was cut at the space.
+
 ## 0.7.0
 
 - `fm` command, only in the terminal: **whole Football Manager packs**. `fm ids` pairs the game's teams with FM clubs

@@ -32,6 +32,7 @@
    - [Football Manager packs](#fm-packs)
    - [Which kits every team has](#status)
    - [Fantasy kits](#fantasy-kits)
+   - [Posters](#posters)
 5. [Development](#development)
    - [Code layout](#code-layout)
    - [Build and release](#build-and-release)
@@ -54,6 +55,7 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
 - **Convert** whole Football Manager 3D packs, and **list** which kits every team of the game has: from the command line
   ([packs](#fm-packs), [list](#status)).
 - **Invent** kits for the teams that wear generic ones: [fantasy kits](#fantasy-kits), only from the command line.
+- **Posters** of the kits of every league, in the game or in a kit pack: [a script](#posters) for the command line.
 - **Logos**: see and replace the crests of the teams and the logos of the competitions (finding them on the web with
   Claude comes later).
 - **Deploy** the changes into the game in one step, with a backup and an undo.
@@ -495,6 +497,15 @@ sponsors, maker and number font. **They carry real makers and sponsors: for your
 pack.** There is no window for it: only this command. The whole method is in
 [`docs/fantasy-kits.md`](docs/fantasy-kits.md).
 
+All the steps in one command, for a league; nothing goes into the game until `install`:
+
+```powershell
+.\.venv\Scripts\python -m flkm fantasy make --country Mali --league "Ligue 1 Mali"
+.\.venv\Scripts\python -m flkm fantasy install --country Mali --league "Ligue 1 Mali"   # after a look at the sheets
+```
+
+`make` runs `scan`, `fonts` (only the first time), `prepare`, `paint`, `sheet` and `build`. One by one, for a country:
+
 ```powershell
 $game = "D:\Program Files\SP Football Life 2027"
 .\.venv\Scripts\python -m flkm fantasy scan --game $game                       # which shirts are generic
@@ -512,6 +523,7 @@ $game = "D:\Program Files\SP Football Life 2027"
 | `--game <folder>` | the folder of SP Football Life 2027 (default: the one the window uses) |
 | `--data <folder>` | the folder of the work (default: `%APPDATA%\FLKitsManager\fantasy`) |
 | `--country A,B` | only these countries (default: all) |
+| `--league <name>` | only this league, by its name in the game (capitals do not count); may be repeated. The other leagues prepared before stay, and count for sponsors and motifs |
 | `--team 1,2` | only these teams, by id (not for `prepare`: a league's teams share out the sponsors); `paint` keeps their kits, unless `--seed` or `--alone` asks for others |
 | `--jobs N` | processes at the same time (default 8) |
 | `--seed N` | `paint`: the same seed gives the same pictures, another one gives other kits (default 0) |
@@ -534,6 +546,85 @@ the teams go back to the kits they had. After a new Deploy from the window, run 
 country or the company, and every answer is kept. The exit code is 0, or 1 on an error or when something is wrong.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<a id="posters"></a>
+
+### 🖼️ Posters
+
+`flkm/make_poster.py` draws a poster (PNG) of every league, with the shirts of every team. Without `--folder` the kits are
+the ones **the game** uses now, whatever they are; with it, the ones of **a kit pack** in a folder, installed or not.
+
+The script is not in the exe: it needs the source of the app, with Python ([how to set it up](#development)). The commands
+are run in the folder of the source:
+
+```powershell
+.\.venv\Scripts\python flkm\make_poster.py --out D:\posters                                       # every league of the game
+.\.venv\Scripts\python flkm\make_poster.py --out D:\posters --country Italy --league "Serie BKT"   # one league
+.\.venv\Scripts\python flkm\make_poster.py --out D:\posters --folder D:\packs\MyPack              # every league of a pack
+.\.venv\Scripts\python flkm\make_poster.py leagues nations --out D:\posters                       # and the national teams
+```
+
+The kits just made with [`fantasy make`](#fantasy-kits), before they are in the game (`fantasy` in the path for the teams
+whose kits are all invented, `coherent` for those with some real shirts):
+
+```powershell
+.\.venv\Scripts\python flkm\make_poster.py --out D:\posters --folder "$env:APPDATA\FLKitsManager\fantasy\fantasy\Mali\install"
+```
+
+A pack's folder has a folder for each team, `<country>\<league>\<team>` (or `<league>\<team>`), with `p1`, `p2`, ... in it,
+as in `content\kits`. Names like the game's get its league logo; the game is needed for a pack too (the shape of the
+shirts, the collars, the logos), and is only read.
+
+| Kind (before the options) | What it makes |
+|---|---|
+| `leagues` (default) | the home, away and third shirt of every team of a league |
+| `nations` | the national teams, a poster for each zone of the world |
+| `summary` | one large poster of all the leagues, a shirt each; of the game, only the leagues where every kit is a [fantasy](#fantasy-kits) one |
+| `origins` | the fantasy shirts inspired by the towns, with where each motif comes from: `--texts` (a line for each team: `id \| motif \| place \| text`) and `--drawings` (the countries' folders in the data folder of `fantasy`; more than once, the later win) |
+| `all` | all of them |
+
+| Option | What it does |
+|---|---|
+| `--country`, `--league`, `--team 1,2`, `--zone` | only some leagues or zones |
+| `--missing`, `--since "2026-12-27 18:00"` | only the posters not there yet, or not made after then: to go on after a stop |
+| `--badge "FIRST LINE\|SECOND LINE"`, `--title`, `--subtitle` | what the banner says |
+| `--logos <folder>` | logos the game does not have, `<country> - <league>.png` |
+| `--fantasy` | the pack's kits are all invented: the banner and the names of the files say so |
+| `--teams <list.json>` | leagues made of teams of several folders: `{"<country> - <league>": [[<id>, "<name>", "<folder>"]]}` |
+| `--jobs N`, `--game <folder>` | processes; the game, if not the one the window uses |
+
+#### The files of the origins
+
+`--texts` is a UTF-8 text file, a line for each team, its four fields divided by ` | ` (with the spaces). Lines that begin
+with `#` are notes; the order of the lines is the order on the poster:
+
+```text
+# team id | motif | place (the title) | text
+72816 | river | The Nile at Mansoura | The flowing lines are the Damietta branch of the Nile.
+```
+
+`--drawings` is a folder with a folder for each country. The `fantasy` command writes these files (`prepare` and
+`paint`), they are not made by hand; in its data folder it is `<data>\fantasy`:
+
+```text
+<drawings>\Egypt\teams.json            [{"id": 72816, "motif": {"kind": "river", "why": "the Nile", "drawing": null}}]
+<drawings>\Egypt\out\72816\kit.json    {"p1": {"texture": "city"}, "p2": {"texture": "plain"}}
+```
+
+- `kind` must be the motif of the team's line in `--texts`, or the team is left out; `why` must be there; `drawing` (which
+  drawing of the motif) may be missing.
+- The shirt shown is the first of `p1`, `p2`, `p3` with `"texture": "city"`.
+- Older data folders: `teams3.json` comes before `teams.json`, and `current.txt` names the folder to use for `out`.
+
+A team is on the poster only with both, and, for the kits in the game, if it still wears that fantasy shirt. A kit pack not
+made with `fantasy` has no such data: for it there are the posters of the leagues. For one league:
+
+```powershell
+.\.venv\Scripts\python flkm\make_poster.py origins --country Egypt --out D:\posters --texts D:\texts.txt --drawings "$env:APPDATA\FLKitsManager\fantasy\fantasy"
+```
+
+The options can be in a file, one on each line (`make_poster.py "@options.txt"`). The first run measures the game's collars,
+which takes a little longer. The exit code is 0, or 1 on an error or when a poster was not made.
 
 <a id="development"></a>
 
@@ -560,6 +651,9 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fm_cli.py` | The `fm` command: whole Football Manager packs, step by step |
 | `flkm/fm_ids.py` | `fm ids`: which Football Manager club each team of the game is, by name and league, with the user's decisions |
 | `flkm/fm_packs.py` | `fm scan` and `fm build`: the 3D kits of a pack, the teams they are for, all of them converted into kitserver folders |
+| `flkm/make_poster.py` | The script of the [posters](#posters): arguments, which posters, names of the files |
+| `flkm/posters/sources.py`, `league.py`, `nations.py`, `origins.py`, `summary.py` | Posters: the kits of the game or of a pack; each kind of poster |
+| `flkm/posters/shirts.py`, `shirt.py`, `art.py` | Posters: many shirts at once; a shirt from its texture with the game's collar; background, lettering and banner |
 | `flkm/status.py` | The `status` command: which kits every team has and from where, by league |
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |

@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from flkm.catalog import Team
+from flkm.game.kits import KIT_FILE
 
 _SLOT = re.compile(r"^[pg]\d+$")
-_KIT_FILE = re.compile(r"^\s*KitFile\s*=\s*(\S+)", re.MULTILINE)
 _MAP_LINE = re.compile(r'^\s*(\d+)\s*,\s*"([^"]+)"', re.MULTILINE)
 # words that say what kind of club it is, not which one: left out when names are compared
 _GENERIC = set(
@@ -87,7 +87,7 @@ class Pack:
         files, _ = self._children(_join(folder, slot))
         if "config.txt" not in files:
             return None
-        named = _KIT_FILE.search(_text(self._read(_join(folder, slot, "config.txt"))))
+        named = KIT_FILE.search(_text(self._read(_join(folder, slot, "config.txt"))))
         if named:
             name = named.group(1) + ".ftex"
             return name if name in files else None

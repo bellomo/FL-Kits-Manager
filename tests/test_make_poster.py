@@ -1,0 +1,261 @@
+"""The script of the posters: what it makes from the game and from a kit pack, and what it leaves alone."""
+
+import json
+import os
+import re
+
+import pytest
+from PIL import Image
+
+from fake_posters import FakeShirts, kit, write_kits
+from flkm import make_poster
+from flkm.posters import league, sources
+from test_posters_sources import small_game
+
+TAG = make_poster.TAG
+
+
+@pytest.fixture
+def shirts(monkeypatch):
+    s = FakeShirts()
+    monkeypatch.setattr(make_poster, "Shirts", lambda files, jobs: s)
+    return s
+
+
+@pytest.fixture
+def run(game, tmp_path, shirts):
+    small_game(game)
+
+    def run(*args, code=0):
+        said = []
+        assert make_poster.main([*args, "--game", str(game), "--out", str(tmp_path / "out")], said.append) == code, said
+        return said
+
+    return run
+
+
+@pytest.fixture
+def made(tmp_path):
+    out = tmp_path / "out"
+    return lambda: sorted(p.relative_to(out).as_posix() for p in out.rglob("*.png"))
+
+
+@pytest.fixture
+def pack(tmp_path):
+    folder = tmp_path / "Pack"
+    write_kits(folder / "Italy" / "Italy D1" / "Zeta", 1)
+    write_kits(folder / "Kenya" / "NSL" / "BB FC", 90001)
+    write_kits(folder / "Kenya" / "NSL" / "Equity", 90002, ("g1",))
+    (folder / "map.txt").write_text('90001, "Pack\\Kenya\\NSL\\BB FC"\n', encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def origins(tmp_path):
+    """the arguments of the origins of the teams 1 and 2 (Italy) and 90001 (Kenya)"""
+    (tmp_path / "texts.txt").write_text(
+        "2 | sea | Bay | Waves.\n1 | sea | Bay | Waves.\n90001 | sea | Bay | Waves.\n", encoding="utf-8"
+    )
+    for country, ids in (("Italy", (1, 2)), ("Kenya", (90001,))):
+        folder = tmp_path / "data" / country
+        for i in ids:
+            (folder / "out" / str(i)).mkdir(parents=True)
+            (folder / "out" / str(i) / "kit.json").write_text('{"p3": {"texture": "city"}}', encoding="utf-8")
+        teams = [{"id": i, "motif": {"kind": "sea", "why": "the sea"}} for i in ids]
+        (folder / "teams.json").write_text(json.dumps(teams), encoding="utf-8")
+    return ["--texts", str(tmp_path / "texts.txt"), "--drawings", str(tmp_path / "data")]
+
+
+def test_the_leagues_of_the_game(run, made, shirts):
+    said = run()
+    assert made() == ["Italy - Italy D1.png"]
+    assert "Italy - Italy D1.png: 3 teams" in said and said[0].startswith("to go on if it stops: --since")
+    assert [(k.team_id, k.slot) for k in shirts.asked[0]][:4] == [(2, "p1"), (2, "p2"), (2, "p3"), (3, "p1")]
+
+
+def test_the_posters_of_a_pack(run, made, pack, shirts):
+    said = run("--folder", str(pack))
+    assert made() == ["Italy - Italy D1.png", "Kenya - NSL.png"]
+    assert "Kenya - NSL: no kits, left out: Equity" in said
+    assert all(k.file.is_relative_to(pack) for kits in shirts.asked for k in kits)
+
+
+def test_an_invented_pack_says_so_for_whole_leagues(run, made, pack):
+    run("summary", "leagues", "--folder", str(pack), "--fantasy")
+    assert made() == ["Italy - Italy D1.png", f"Kenya - NSL{TAG}.png", "Pack - 2 leagues.png"]
+
+
+def test_everything_of_the_game(run, made, origins, tmp_path):
+    old = tmp_path / "out" / "Gone - League.png"
+    old.parent.mkdir()
+    old.write_bytes(b"")
+    os.utime(old, (1e9, 1e9))
+    said = run("all", *origins)
+    assert made() == ["Gone - League.png", "Italy - Italy D1 - origins.png", "Italy - Italy D1.png"]
+    assert "Southern Europe and Mediterranean: no kits, left out: Italy" in said
+    # the shirts with the motif: of 1 and of 2, which has only some invented kits
+    assert "summary: no league to show" in said and "Italy - Italy D1 - origins.png: 2 teams" in said
+    assert "older than this run: Gone - League.png" in said and old.is_file()
+    assert not any("older" in line for line in run("all", "--country", "Italy"))
+
+
+def test_a_zone_of_national_teams(game, run, made):
+    write_kits(game / "SiderAddons" / "content" / "kits" / "I", 5)
+    with open(game / "SiderAddons" / "content" / "kits" / "map.txt", "a", encoding="utf-8") as f:
+        f.write('5, "I"\n')
+    zone = "Southern Europe and Mediterranean"
+    run("nations", "--zone", zone)
+    assert made() == [f"National teams/National teams - {zone}.png"]
+    before = made(), run("nations", "--missing")
+    assert not any("teams" in line for line in before[1])
+    assert "error: no national teams of Balkans" in run("nations", "--zone", "Balkans", code=1)
+
+
+def test_the_summary_of_the_game_has_the_leagues_where_all_is_invented(game, run, made, origins):
+    kits = game / "SiderAddons" / "content" / "kits"
+    lines = "".join(f'{i}, "FantasyKits\\{f}"\n' for i, f in ((1, "Z"), (2, "E"), (3, "G")))
+    (kits / "map.txt").write_text(lines, encoding="utf-8")
+    write_kits(kits / "FantasyKits" / "G", 3)
+    run("summary", *origins)
+    assert made() == [f"All fantasy leagues{TAG}.png"]
+    assert not any("leagues" in line for line in run("summary", "--missing"))
+    run("summary", "--title", "Mine")
+    assert made() == [f"All fantasy leagues{TAG}.png", "Mine - 1 leagues.png"]
+
+
+def test_the_summary_tries_a_few_teams_the_ones_with_a_motif_first(run, pack, shirts, origins):
+    for n in range(6):
+        write_kits(pack / "Kenya" / "NSL" / f"A{n}", 5)
+    run("summary", "--folder", str(pack), "--country", "Kenya", *origins)
+    assert [(k.file.parents[1].name, k.slot) for k in shirts.asked[0]] == [
+        ("BB FC", "p3"),
+        ("A0", "p1"),
+        ("A1", "p1"),
+        ("A2", "p1"),
+    ]
+
+
+def test_a_pack_has_one_poster_of_origins_and_the_game_one_for_each_eight(
+    game, run, made, tmp_path, origins, monkeypatch
+):
+    entry = make_poster.origins.Entry("T", kit(), "sea", "Bay", "Waves.")
+    monkeypatch.setattr(make_poster.origins, "entries", lambda *a: ([entry] * 10, ["a note"]))
+    said = run("origins", *origins)
+    assert made() == ["Italy - Italy D1 - origins 2.png", "Italy - Italy D1 - origins.png"]
+    assert "Italy - Italy D1: a note" in said  # there is room for more
+    assert not any(line.endswith("teams") for line in run("origins", "--missing", *origins))
+    folder = tmp_path / "Other"
+    write_kits(folder / "Kenya" / "NSL" / "BB FC", 1)
+    assert "Kenya - NSL - origins.png: 8 teams" in run("origins", "--folder", str(folder), *origins)
+    assert len(made()) == 3
+
+
+def test_a_full_poster_of_origins_needs_no_notes(run, origins, monkeypatch):
+    entry = make_poster.origins.Entry("T", kit(), "sea", "Bay", "Waves.")
+    monkeypatch.setattr(make_poster.origins, "entries", lambda *a: ([entry] * 8, ["a note"]))
+    assert not any("a note" in line for line in run("origins", *origins))
+
+
+def test_only_some_leagues(run, made, pack, tmp_path):
+    run("--folder", str(pack), "--country", "kenya")
+    assert made() == ["Kenya - NSL.png"]
+    run("--folder", str(pack), "--league", "ITALY D1", "--team", "1")
+    assert made() == ["Italy - Italy D1.png", "Kenya - NSL.png"]
+    said = run("--folder", str(pack), "--country", "Kenia", code=1)
+    assert said == ["error: no country Kenia. There are: Italy, Kenya"]
+
+
+def test_posters_already_made_are_not_made_again(run, made, tmp_path):
+    run()
+    file = tmp_path / "out" / made()[0]
+    assert not any("teams" in line for line in run("--missing"))
+    os.utime(file, (1e9, 1e9))
+    assert not any("teams" in line for line in run("--since", "2000-01-01 00:00"))
+    assert any("3 teams" in line for line in run("--since", "2020-01-01 00:00"))
+    assert any("3 teams" in line for line in run())
+
+
+def test_the_poster_with_the_other_name_goes(run, made, pack):
+    run("--folder", str(pack), "--country", "Kenya")
+    assert made() == ["Kenya - NSL.png"]
+    run("--folder", str(pack), "--country", "Kenya", "--fantasy")
+    assert made() == [f"Kenya - NSL{TAG}.png"]
+    run("--folder", str(pack), "--country", "Kenya")
+    assert made() == ["Kenya - NSL.png"]
+
+
+def test_the_title_the_badge_and_a_logo_of_the_user(run, pack, tmp_path, monkeypatch):
+    seen = {}
+
+    def poster(teams, shirts, emblem, name, country, badge):
+        seen[country] = (name, badge, emblem and emblem.getpixel((0, 0)))
+        return Image.new("RGB", (1, 1))
+
+    monkeypatch.setattr(league, "poster", poster)
+    logos = tmp_path / "logos"
+    logos.mkdir()
+    Image.new("RGB", (4, 4), (1, 2, 3)).save(logos / "Kenya - NSL.png")
+    run("--folder", str(pack), "--logos", str(logos), "--title", "No")
+    assert seen == {  # a title is of one league only
+        "Kenya": ("NSL", ("KIT PACK", "PACK"), (1, 2, 3, 255)),
+        "Italy": ("Italy D1", ("KIT PACK", "PACK"), None),
+    }
+    run("--league", "Italy D1", "--title", "Serie A")
+    assert seen["Italy"][:2] == ("Serie A", ("KITS AS WORN", "IN THE GAME"))
+    run("--folder", str(pack), "--league", "Italy D1", "--badge", "MADE BY | ME")
+    assert seen["Italy"][1] == ("MADE BY", "ME")
+
+
+def test_a_league_of_no_country_and_one_without_kits(run, made, tmp_path):
+    write_kits(tmp_path / "Pack" / "Cup" / "A", 1)
+    write_kits(tmp_path / "Pack" / "Empty" / "B", 1, ("g1",))
+    said = run("leagues", "summary", "--folder", str(tmp_path / "Pack"))
+    assert made() == ["Cup.png", "Pack - 1 leagues.png"] and "Empty: no kits, left out: B" in said
+
+
+def test_one_poster_that_fails_does_not_stop_the_others(run, made, pack, monkeypatch):
+    kits = sources.Folder.kits
+
+    def broken(self, team):
+        if team.name == "Zeta":
+            raise ValueError("broken texture")
+        return kits(self, team)
+
+    monkeypatch.setattr(sources.Folder, "kits", broken)
+    said = run("--folder", str(pack), code=1)
+    assert made() == ["Kenya - NSL.png"] and any("broken texture" in line for line in said)
+
+
+def test_no_game_is_said(tmp_path):
+    said = []
+    assert make_poster.main(["--out", str(tmp_path), "--game", str(tmp_path / "no")], said.append) == 1
+    assert said[0].startswith("error: no game in")
+
+
+@pytest.mark.parametrize(
+    "args, reason",
+    [
+        (["posters"], "not a kind of poster: posters"),
+        (["origins"], "origins needs --texts and --drawings"),
+        (["--fantasy"], "they need --folder"),
+        (["--teams", "x.json"], "they need --folder"),
+        (["nations", "--zone", "Moon"], "not a zone: Moon"),
+        (["--badge", "one line"], "two lines with a"),
+    ],
+)
+def test_wrong_arguments(args, reason, capsys):
+    with pytest.raises(SystemExit):
+        make_poster.parse_args([*args, "--out", "x"])
+    assert reason in re.sub(r"\s+", " ", capsys.readouterr().err)
+
+
+def test_arguments_can_be_in_a_file(tmp_path):
+    (tmp_path / "args.txt").write_text(f"# all of them\nall\n\n--out\n{tmp_path}\\my posters\n", encoding="utf-8")
+    args = make_poster.parse_args([f"@{tmp_path / 'args.txt'}", "--missing"])
+    assert args.out.endswith("my posters") and args.missing
+    assert args.kinds == ["leagues", "nations", "summary"]  # no texts: no origins
+
+
+def test_origins_and_summary_together(run, made, pack, origins):
+    run("origins", "summary", "--folder", str(pack), *origins)
+    assert made() == ["Italy - Italy D1 - origins.png", "Kenya - NSL - origins.png", "Pack - 2 leagues.png"]

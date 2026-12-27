@@ -224,3 +224,13 @@ def test_unknown_id_and_no_name(tmp_path):
     (folder / "map.txt").write_text('199, "Zalgiris Vilnius"\n', encoding="utf-8")
     [m] = pack.match(pack.open_pack(folder).teams, GAME)
     assert (m.team, m.how) == (None, "none")
+
+
+def test_the_name_of_a_texture_may_have_spaces(tmp_path):
+    folder = tmp_path / "Rosenborg BK" / "p1"
+    folder.mkdir(parents=True)
+    (folder / "config.txt").write_text(config("Rosenborg BK_H"), encoding="utf-8")
+    (folder / "Rosenborg BK_H.ftex").write_bytes(TEX)
+    kit_pack = pack.open_pack(tmp_path)
+    (team,) = kit_pack.teams
+    assert kit_pack.texture_name(team, "p1") == "Rosenborg BK_H.ftex"

@@ -75,6 +75,11 @@ def teams_of(folder: Path) -> list[dict]:
     return out
 
 
+def in_league(team: dict, leagues=None) -> bool:
+    """is it a team of those leagues (None: any)? Capitals do not count"""
+    return not leagues or team["league"].casefold() in {name.casefold() for name in leagues}
+
+
 def places(where: list[Path]) -> list[tuple[Path, dict, Path]]:
     """(country's folder, team, its folder under FantasyKits); two teams of one name in a league: the id tells them"""
     out, seen = [], set()
@@ -158,13 +163,14 @@ class Prepare:
         self.counted |= seen
         return len(seen) - before
 
-    def teams(self, generic: dict, only=None) -> dict[tuple[str, str], list[dict]]:
+    def teams(self, generic: dict, only=None, leagues=None) -> dict[tuple[str, str], list[dict]]:
         """(kind, country) -> its teams, by league and id"""
         out: dict = {}
         for t in self.catalog.teams:
             todo = generic.get(str(t.id))
             country = t.country or "No country"
-            if not todo or only and country not in only:
+            league = t.league or "No league"
+            if not todo or only and country not in only or not in_league({"league": league}, leagues):
                 continue
             folder = self.map.path_of(t.id)
             if folder is None or not folder.is_dir():
@@ -173,7 +179,7 @@ class Prepare:
             todo = [s for s in todo if s in ALL]
             real = kit_real(folder, todo)
             kind = "coherent" if real else "fantasy"
-            row = {"id": t.id, "name": t.name.strip(), "league": t.league or "No league", "country": country}
+            row = {"id": t.id, "name": t.name.strip(), "league": league, "country": country}
             row["todo"] = todo if real else ALL
             if row["todo"]:
                 out.setdefault((kind, country), []).append(row)
@@ -190,12 +196,19 @@ class Prepare:
         crest.save(file)
         return crest
 
-    def country(self, kind: str, country: str, teams: list[dict]) -> Path:
-        """one country's teams.json (and crests); corrections included"""
+    def country(self, kind: str, country: str, teams: list[dict], leagues=None) -> Path:
+        """one country's teams.json (and crests); corrections included. leagues: only those are made anew, the others
+        prepared before stay"""
         folder = self.data / kind / install.safe(country)
         ready_ = [(t, crest) for t in teams if (crest := self._crest(t, folder))]
         made = self._invented(ready_) if kind == "fantasy" else self._coherent([t for t, _ in ready_])
-        write(folder / "teams.json", made)
+        file = folder / "teams.json"
+        if leagues and file.is_file():
+            before = json.loads(file.read_text(encoding="utf-8"))
+            made = sorted(
+                [*(t for t in before if not in_league(t, leagues)), *made], key=lambda t: (t["league"], t["id"])
+            )
+        write(file, made)
         return folder
 
     def _invented(self, teams) -> list[dict]:

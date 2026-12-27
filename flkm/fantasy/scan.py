@@ -93,8 +93,8 @@ def _team(job) -> tuple[int, dict]:
             found[k.slot] = "S"
         elif SHIRT.fullmatch(k.slot) and k.slot not in real and (why := looks_generic(k)):
             found[k.slot] = why
-    spaced = not have & {"g1", "p1"}  # file names kits.py does not read (a space in them): they are there
-    if not spaced and not any(s[0] == "g" for s in have):
+    unread = not have & {"g1", "p1"}  # a folder whose files are not where it says: nothing to go by
+    if not unread and not any(s[0] == "g" for s in have):
         found["g1"] = "M"
     found |= table("corrections")["generic_shirts"].get(str(team_id), {})
     return team_id, dict(sorted(found.items(), key=lambda x: (x[0][0] == "g", x[0])))
