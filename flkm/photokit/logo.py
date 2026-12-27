@@ -12,11 +12,11 @@ import json
 import os
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from flkm.photokit import PhotoKitError
 from flkm.photokit.colour import dominant_colours, hex_to_rgb
-from flkm.photokit.photo import filled_garment_mask, garment_mask, label_regions, photo_side, rgb_array
+from flkm.photokit.photo import filled_garment_mask, garment_mask, grown, label_regions, photo_side, rgb_array, shrunk
 
 WORK = 800  # analysis size (long side)
 
@@ -73,10 +73,10 @@ def _distance_to_blends(a: np.ndarray, pal) -> np.ndarray:
 def _components(mask: np.ndarray, join: int) -> list[np.ndarray]:
     """Pixel masks of the groups of mask pixels that touch after a dilation (letters -> one word); join = 0: pixel
     connected parts only."""
-    grown = Image.fromarray(mask.astype(np.uint8) * 255)
+    wide = Image.fromarray(mask.astype(np.uint8) * 255)
     for _ in range(max(1, join // 4) if join else 0):
-        grown = grown.filter(ImageFilter.MaxFilter(7))
-    lab, n = label_regions(np.array(grown) > 0)
+        wide = grown(wide, 7)
+    lab, n = label_regions(np.array(wide) > 0)
     return [m for m in ((lab == i) & mask for i in range(1, n + 1)) if m.any()]
 
 
@@ -156,7 +156,7 @@ def _islands(a: np.ndarray, g: np.ndarray, pal, thr: int, t0: int, t1: int, shar
     torso[:, t1:] = False
     rare = [i for i in range(len(pal)) if ((cls == i) & torso).sum() < share * torso.sum()]
     near = g & np.isin(cls, rare) & (_distance_to(a, pal) <= thr)
-    edge = g & ~(np.array(Image.fromarray(g.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(5))) > 0)
+    edge = g & ~(np.array(shrunk(Image.fromarray(g.astype(np.uint8) * 255), 5)) > 0)
     fabric = edge | (g & ~torso)
     out = np.zeros_like(g)
     for comp in _components(near, 0):
@@ -184,13 +184,13 @@ def analyse_garment(im: Image.Image, mode: str = "spread", thr: int = 90) -> dic
     # far from every fabric colour
     cls = np.argmin([np.abs(a.astype(int) - np.array(p)).sum(2) for p in pal], axis=0).astype(np.uint8)
     ci = Image.fromarray(cls)
-    seam = np.array(ci.filter(ImageFilter.MaxFilter(7))) != np.array(ci.filter(ImageFilter.MinFilter(7)))
+    seam = np.array(grown(ci, 7)) != np.array(shrunk(ci, 7))
     logo &= ~(seam & (_distance_to_blends(a, pal) < thr * 0.4))
     if mode == "big":  # after the seams: thin letters of a fabric colour are all seam
         logo |= _islands(a, g, pal, thr, t0, t1)
     # remove a rim along the garment outline (anti-aliasing, shading, folds on the edges)
     rim = max(7, (int(0.03 * (x1 - x0)) // 2) * 2 + 1)
-    inner = np.array(Image.fromarray(g.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(rim))) > 0
+    inner = np.array(shrunk(Image.fromarray(g.astype(np.uint8) * 255), rim)) > 0
     logo &= inner
     return dict(
         im=im,
@@ -269,7 +269,7 @@ def _candidate(ctx: dict, comp: np.ndarray, keep: np.ndarray | None = None) -> d
         al = _logo_alpha(crop, thr, fabric=ctx["fabric"])
     else:  # join: the kept parts may touch the crop edge, so the border is not pure fabric; the mask decides
         al = np.clip((_distance_to(crop, pal) - thr * 0.5) * 255.0 / (thr * 0.5), 0, 255).astype(np.uint8)
-        k = Image.fromarray(keep.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))
+        k = grown(Image.fromarray(keep.astype(np.uint8) * 255), 5)
         k = np.array(k.resize((im.width, im.height), Image.NEAREST))[bx[1] : bx[3], bx[0] : bx[2]]
         al = np.minimum(al, k)
     return {
@@ -296,7 +296,7 @@ def _panel_logos(ctx: dict, comp: np.ndarray, join: int, min_px: float) -> list[
     dom = cols[int(np.argmax(near))]
     if max(near) < 0.5:
         return [comp]
-    inner = np.array(Image.fromarray(comp.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(5))) > 0
+    inner = np.array(shrunk(Image.fromarray(comp.astype(np.uint8) * 255), 5)) > 0
     sub = comp & inner & (np.abs(a.astype(int) - dom).sum(2) > thr)
     return [p for p in _components(sub, join) if p.sum() >= min_px]
 

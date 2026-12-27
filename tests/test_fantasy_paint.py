@@ -461,3 +461,36 @@ def test_a_round_badge_with_writing_in_it_is_never_a_blank_disc(tmp_path, monkey
     monkeypatch.setattr(marks, "variant", lambda *a: d)
     got = placed(tmp_path, monkeypatch, purple, sponsor=d)[1][0][1]
     assert "outline" in got and "color" not in got
+
+
+def test_a_known_maker_wears_its_signs_and_nobody_else_its_rings(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    done = []
+    monkeypatch.setattr(paint.signs, "on_shirt", lambda img, where, sign, *_: done.append(f"{where}:{sign}"))
+    monkeypatch.setattr(paint.signs, "on_shorts", lambda img, sign, *_: done.append(f"shorts:{sign}"))
+    monkeypatch.setattr(paint.signs, "on_socks", lambda img, sign, *_: done.append(f"socks:{sign}"))
+    logos, t = Logos(tmp_path / "logos"), team(tmp_path)
+    t["maker"] = {"logo": "bar", "text": "Hummel", "brand": "Hummel"}
+    paint.paint(Run(), t, "p1", out, logos)
+    assert done[0] in ("arms:chevrons", "sides:chevrons") and done[1:] == ["shorts:chevrons", "socks:chevrons"]
+
+
+def test_the_other_mark_of_a_maker_goes_on_the_chest(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    t = team(tmp_path) | {"maker": {"logo": "bar", "text": "x", "brand": None}}
+    worn = {"shirt": [("arms", "logo")], "shorts": "", "socks": "", "small": "bar", "logo": "block"}
+    monkeypatch.setattr(paint.signs, "worn", lambda *_: worn)
+    asked, marked = [], paint.marks.mark
+    monkeypatch.setattr(paint.marks, "mark", lambda m, *a, **k: asked.append(m.get("logo")) or marked(m, *a, **k))
+    paint.paint(Run(), t, "p2", out, Logos(tmp_path / "logos"))
+    assert asked[0] == "bar" and "block" in asked[1:]
+
+
+def test_three_rings_are_among_the_socks_of_the_teams_prepared_before_only(tmp_path, out, monkeypatch):
+    wear(monkeypatch, whole=True)
+    offered, real = [], paint.pick
+    monkeypatch.setattr(paint, "pick", lambda r, weights: offered.append(set(weights)) or real(r, weights))
+    t = team(tmp_path)
+    for maker in (t["maker"], {"logo": "bar", "text": "Nike", "brand": "Nike"}):
+        paint.paint(Run(), t | {"maker": maker}, "p1", out, Logos(tmp_path / "logos"))
+    assert ["three" in o for o in offered if "turnover" in o] == [True, False]

@@ -95,3 +95,31 @@ def test_a_solid_badge_keeps_its_colours(tmp_path):
     ImageDraw.Draw(im).ellipse((10, 5, 590, 195), fill=(200, 30, 30, 255))
     logofiles.prepare(im, tmp_path, "x")
     assert logofiles.mode(tmp_path, "x") == "color"
+
+
+def test_only_the_white_that_touches_a_corner_is_the_ground():
+    im = Image.new("RGB", (40, 30), "white")
+    d = ImageDraw.Draw(im)
+    d.rectangle((10, 8, 30, 20), fill="navy")
+    d.rectangle((15, 12, 25, 16), fill="white")  # inside the letter
+    d.rectangle((0, 25, 5, 29), fill=(235, 240, 245))  # a corner a little off white
+    d.rectangle((36, 0, 39, 4), fill="red")  # a corner of a colour
+    ground = logofiles._ground(im)
+    assert ground[0, 0] and ground[29, 0] and ground[29, 39] and ground[2, 20]
+    assert not ground[14, 20] and not ground[10, 12] and not ground[2, 38]
+
+
+def test_a_corner_left_out_of_a_part(tmp_path):
+    logofiles.prepare(word(), tmp_path, "whole")
+    logofiles.prepare(word(), tmp_path, "x", without=[(0, 0, 25, 100)])
+    with Image.open(tmp_path / "mono" / "whole.png") as im:
+        assert opened(tmp_path, "mono").shape[1] < im.width - 90
+
+
+def test_a_white_mark_with_an_outline_round_it(tmp_path):
+    im = Image.new("RGBA", (200, 200))
+    d = ImageDraw.Draw(im)
+    d.rectangle((20, 20, 180, 180), fill=(0, 0, 0, 255))
+    d.rectangle((60, 60, 140, 140), fill=(255, 255, 255, 255))
+    logofiles.prepare(im, tmp_path, "x", inside=True)
+    assert opened(tmp_path, "mono").shape == (81, 81, 4) and opened(tmp_path, "mono")[40, 40, 3] == 255

@@ -5,10 +5,11 @@ maker, or tone on tone, the cloth showing where its other colours were. On cloth
 they keep its own colours, and so does this."""
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 from scipy import ndimage
 
 from flkm.fantasy.colour import LUM, contrast, hexrgb, lum, lums
+from flkm.photokit.photo import grown, shrunk
 
 CHANCE = {"p1": 0.04, "p2": 0.45, "g": 0.45}  # how often it is recoloured; the others (third, fourth): OTHERS
 OTHERS = 0.55
@@ -42,7 +43,7 @@ def seen(crest: Image.Image, cloth) -> Image.Image:
         return crest
     alpha = Image.fromarray(np.pad(a[..., 3], line))
     out = Image.new("RGBA", alpha.size, contrast(ground))
-    out.putalpha(alpha.filter(ImageFilter.MaxFilter(2 * line + 1)))
+    out.putalpha(grown(alpha, 2 * line + 1))
     out.alpha_composite(crest.convert("RGBA"), (line, line))
     return out
 
@@ -77,7 +78,7 @@ def printed(crest: Image.Image, ink, dark: bool) -> Image.Image:
     line = max(1, round(0.025 * max(crest.size)))
     # padded: a crest cut to its shape touches the picture's border
     shape = Image.fromarray(np.pad(solid, line).astype(np.uint8) * 255)
-    inner = np.asarray(shape.filter(ImageFilter.MinFilter(2 * line + 1)))[line:-line, line:-line] > 0
+    inner = np.asarray(shrunk(shape, 2 * line + 1))[line:-line, line:-line] > 0
     edge = solid & ~inner
     if much[edge].mean() < 0.6:
         much = np.where(edge, 1, much)

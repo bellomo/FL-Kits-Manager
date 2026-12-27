@@ -12,6 +12,7 @@ from flkm.fantasy import FantasyError
 from flkm.fantasy.plan import SHIRTS
 from flkm.game import ftex, ftex_write, kits
 from flkm.photokit import kitcolours, kitfolder, numbers
+from flkm.photokit.photo import grown
 
 WEIGHT = np.array([1.0, 0.0, 2 / 3, 1 / 3])  # of the first endpoint, for the DXT indexes 0..3
 # numbers and name in the same place on every kit: the fonts of fontstore.py are all cut to these measures
@@ -125,11 +126,16 @@ def _contrast(area, colour):
     return (np.maximum(a, b) + 0.05) / (np.minimum(a, b) + 0.05)
 
 
-def choose(tex, part: str):
+def kit_colours(tex) -> list[np.ndarray]:
+    """the colours of the whole kit, the most common first"""
+    return numbers._colours(tex, np.ones(tex.shape[:2], bool))
+
+
+def choose(tex, part: str, own=None):
     """(fill, outline or None) for the numbers on that part: a colour of the kit that reads on nearly all of the area
-    they cover, else black or white, edged in the other when neither reads everywhere"""
+    they cover, else black or white, edged in the other when neither reads everywhere. own: its kit_colours, if known"""
     area = tex[numbers._area(tex.shape, numbers.PARTS[part])][::37]
-    own = numbers._colours(tex, np.ones(tex.shape[:2], bool))
+    own = kit_colours(tex) if own is None else own
     options = [*own, kitcolours.NUMBER_BLACK, kitcolours.NUMBER_WHITE]
     scores = [np.percentile(_contrast(area, c), 10) for c in options]
     good = [i for i in range(len(own)) if scores[i] >= 4.5]
@@ -147,7 +153,7 @@ def recoloured(data: bytes, fill, edge, shape: Image.Image | None = None) -> byt
     rgb, cover = np.broadcast_to(fill, a.shape[:2] + (3,)), a
     if edge is not None:
         r = max(3, round(alpha.height / 256 * 9)) | 1  # the ring's width: about 4 pixels of 256
-        ring = np.asarray(alpha.filter(ImageFilter.MaxFilter(r)).filter(ImageFilter.GaussianBlur(0.7)), float)
+        ring = np.asarray(grown(alpha, r).filter(ImageFilter.GaussianBlur(0.7)), float)
         cover = np.maximum(ring[..., None] / 255, a)
         rgb = fill * a + edge * (1 - a)
     out = np.concatenate([rgb, cover * 255], -1).clip(0, 255).astype(np.uint8)
@@ -158,7 +164,8 @@ def fonts(folder: Path, tex, shapes: dict | None = None) -> None:
     """the fonts of a kit's folder made to read on tex; shapes: {"num", "name"}: the font to use (fontstore.py), also
     where the kit has none"""
     text = (folder / "config.txt").read_text(encoding="utf-8-sig")
-    chosen = {part: choose(tex, part) for part in ("back", "shorts")}
+    own = kit_colours(tex)
+    chosen = {part: choose(tex, part, own) for part in ("back", "shorts")}
     digits = {m.group(2).lower() for k, _ in numbers.FONTS if k != "NameFontFile" and (m := kitfolder._value(text, k))}
     for key, part in numbers.FONTS:
         m = kitfolder._value(text, key)

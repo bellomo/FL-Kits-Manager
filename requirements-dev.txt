@@ -2,5 +2,6 @@
 pytest
 pytest-qt
 pytest-cov
+pytest-xdist[psutil]
 ruff
 pyinstaller

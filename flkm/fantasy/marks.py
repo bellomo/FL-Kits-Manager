@@ -17,6 +17,7 @@ from flkm.fantasy.readable import READS, readable, standout
 from flkm.photokit import texture
 
 FONT, BOLD_FONT = "bahnschrift.ttf", "segoeuib.ttf"  # bold: thin letters vanish at a distance
+LONG = 7  # a wordmark longer than this, in heights, is unreadable at shirt size
 
 
 class Logos:
@@ -54,7 +55,7 @@ def mark(d: dict, logos: Logos, size=200, stack=False) -> Image.Image:
         return _cropped(picture(d, logos, size))
     if d.get("logo"):
         im = _cropped(picture(d, logos, size))
-        long = d.get("mode", "mono") == "mono" and " " in d.get("name", "").strip() and im.width > 5 * im.height
+        long = d.get("mode", "mono") == "mono" and " " in d.get("name", "").strip() and im.width > LONG * im.height
         if not long:
             return im
         d = {"text": d["name"]}  # a long thin wordmark is unreadable at shirt size: its name on two lines instead

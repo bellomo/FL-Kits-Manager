@@ -44,7 +44,7 @@ def test_a_team_from_its_real_shirts(make):
     assert set(t["plans"]["p1"]) == {"base", "c1", "recipe", "shorts", "socks"}
     assert t["sponsor"] == {"logo": "rm_5_sponsor_p1", "mode": "mono", "box": t["sponsor"]["box"]}
     assert abs(t["sponsor"]["box"][2] - 1320) < 6 and t["back_sponsor"]["logo"] == "rm_5_back_p1"
-    assert t["maker"] == {"logo": "puma", "text": "Puma", "style": "side"}
+    assert t["maker"] == {"logo": "puma", "text": "Puma", "brand": "Puma"}
     assert (make.logos / "color" / "rm_5_sponsor_p1.png").is_file()
 
 
@@ -74,9 +74,9 @@ def test_no_sponsor_as_on_the_real_shirt(make):
 
 def test_the_makers_mark_read_by_eye_or_as_it_was_cut(make):
     clean_logo(make.logos, "umbro", [(0, 0), (399, 0), (0, 199)])
-    assert make({"logo": "umbro"}, p1=shirt())["maker"] == {"logo": "umbro", "text": "", "style": "diamonds"}
+    assert make({"logo": "umbro"}, p1=shirt())["maker"] == {"logo": "umbro", "text": "", "brand": "Umbro"}
     t = make(p1=shirt(), p2=shirt(plain(NAVY)))
-    assert t["maker"] == {"logo": "rm_5_maker", "text": "", "style": None}
+    assert t["maker"] == {"logo": "rm_5_maker", "text": "", "brand": None}
     assert make({"maker": "p2"}, p1=shirt())["maker"]["logo"] == "rm_5_maker"
 
 

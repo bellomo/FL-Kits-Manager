@@ -72,6 +72,17 @@ def test_every_step_from_the_scan_to_the_game_and_back(run):
 
 
 def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
+    def paint_group(job):  # small pictures: what the painting gives is tested above
+        _, out, _, group = job
+        for t, slots in group:
+            made = out / str(t["id"])
+            made.mkdir(parents=True, exist_ok=True)
+            for s in slots:
+                Image.new("RGB", (256, 256), "navy").save(made / f"{s}.png")
+            (made / "kit.json").write_text(json.dumps({s: {"collar": 20} for s in ("p1", "p2", "p3", "g1")}))
+        return [(t["id"], None) for t, _ in group]
+
+    monkeypatch.setattr(painting, "paint_group", paint_group)
     before = run.map.read_bytes()
     logos(run.data)
     monkeypatch.setattr(mannequin, "use", lambda files: True)

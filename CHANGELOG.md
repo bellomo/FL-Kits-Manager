@@ -2,6 +2,25 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.9.0
+
+- `fantasy`: **the true logo of a sponsor more often**. It is also looked for among all the pictures of the company's
+  Wikipedia page, by its other names and initials on Commons, and for companies of which only the name is known. Only a
+  file with a name of the company is taken: a page also shows the logos of its partners.
+- `fantasy`: a company without a logo gives way to the next one; the name in letters comes after five without one.
+- `fantasy`: **never the same company on two teams of a league**, front or back. When the country's are not enough they
+  come from the neighbouring countries, then from the rest of the continent.
+- `fantasy`: **each maker's kits look like its real ones**. Its own signs are on the shoulders or the sides, the shorts
+  and the socks: adidas's three stripes and rings (now nobody else's), the mark of Puma, Macron, Kappa and Mizuno on
+  each shoulder, hummel's three chevrons, Givova's symbol repeated, Jako's six shrinking discs, Select's dashes, Umbro's
+  diamonds on the socks and sometimes round the end of the sleeves (its shoulders are plain). Place and size on the
+  shoulders are measured on real kits in the game. adidas's trefoil and Diadora's arrow alone are on some away and third
+  shirts. Puma no longer has a band down the side.
+- `fantasy`: the true marks of Macron, Jako, Lotto, New Balance, Select, Airness and Mizuno instead of their names in
+  letters, and today's marks of adidas, Puma, Kappa and Le Coq Sportif.
+- `fantasy`: teams prepared before keep the maker's signs they had: their kits painted again are the same.
+- `fantasy`: a wide logo is written in letters only when it is more than seven times as wide as high (before, five).
+
 ## 0.8.0
 
 - `flkm/make_poster.py`, a script for the terminal: **posters of the kits**, by league (home, away and third shirt of every

@@ -316,7 +316,8 @@ def test_logos_looked_for_in_the_companies_wikipedia_pages(tmp_path):
     asked = {"Alfa": "Q1", "Beta": "Q2", "Alfa Two": "Q3", "Gone": "Q4"}
     want = {"Alfa": "http://x/pic.png", "Beta": "http://x/beta", "Alfa Two": None, "Gone": None}
     assert w.find_logos(asked) == want  # a drawing or a logo at the top of the page; a photograph is none
-    assert [a[:10] for a in site.asked if ".wikipedia." in a] == ["https://en", "https://sr"]
+    tops = [a[:10] for a in site.asked if ".wikipedia." in a and "pageimages" in a]
+    assert tops == ["https://en", "https://sr"]
     n = len(site.asked)
     assert w.find_logos(asked) == want and len(site.asked) == n  # kept
     assert w.find_logos({}) == {}
@@ -327,6 +328,139 @@ def test_a_logo_looked_for_on_commons_by_its_whole_name(tmp_path):
     hits = {"query": {"search": [{"title": f"File:{n}"} for n in names]}}
     w, _ = ask(tmp_path, **{"commons.wikimedia.org": hits, "wbgetentities": {"entities": {}}})
     assert w.find_logos({"Alfa Foods d.o.o.": "Q7"}) == {"Alfa Foods d.o.o.": "File:Logo Alfa-Foods 2019.png"}
+
+
+def pictures_of(title, *files):
+    """the files a page shows, wherever they are in it"""
+    return {"query": {"pages": {"1": {"title": title, "images": [{"title": f} for f in files]}}}}
+
+
+def addresses(*files):
+    return {"query": {"pages": {f: {"title": f, "imageinfo": [{"thumburl": f"http://x/{f}"}]} for f in files}}}
+
+
+GULF = links("en", title="Gulf Bank of Trade") | {
+    "labels": {"en": {"value": "Gulf Bank of Trade"}, "ar": {"value": "بنك"}},
+    "aliases": {"en": [{"value": "GulfTrade"}]},
+}
+
+
+@pytest.mark.parametrize(
+    "files, want",
+    [
+        (["File:Commons-logo.svg", "File:GBT Logo.svg"], "File:GBT Logo.svg"),  # its initials
+        (["File:Gulftrade logo.png"], "File:Gulftrade logo.png"),  # another name of it
+        (["File:GBTLogo.png"], "File:GBTLogo.png"),
+        (["File:GBT logo 1990.svg", "File:GBT logo 2015.svg"], "File:GBT logo 2015.svg"),
+        (["File:GBT logo 1990.svg", "File:GBT logo.png"], "File:GBT logo.png"),  # no year: the one of now
+        (["File:GBT logo.png", "File:GBT logo.svg"], "File:GBT logo.svg"),
+        (["File:Gulf Bank of Trade.jpg", "File:Partner logo.svg", "File:Gulf Cup logo.svg", "File:Logo.svg"], None),
+    ],
+)
+def test_a_logo_further_down_the_companys_page(tmp_path, files, want):
+    """only a file that has the company's name, another name of it or its initials: a page shows others' logos too"""
+    found = NOWHERE | {
+        "wbgetentities": {"entities": {"Q1": GULF}},
+        "pageimages": pages(page("Head_office.jpg", "Gulf Bank of Trade")),
+        "'images'": pictures_of("Gulf Bank of Trade", *files),
+        "imageinfo": addresses(*files),
+    }
+    got = ask(tmp_path, **found)[0].find_logos({"Gulf Bank of Trade": "Q1"})
+    assert got == {"Gulf Bank of Trade": want and f"http://x/{want}"}
+
+
+def test_a_page_whose_pictures_come_in_more_answers(tmp_path):
+    first = pictures_of("Gulf Bank of Trade", "File:Head office.jpg") | {"continue": {"imcontinue": "7|x"}}
+    found = NOWHERE | {
+        "wbgetentities": {"entities": {"Q1": GULF}},
+        "imcontinue": pictures_of("Gulf Bank of Trade", "File:GBT logo.svg"),
+        "'images'": first,
+        "imageinfo": addresses("File:GBT logo.svg"),
+        "pageimages": pages(),
+    }
+    got = ask(tmp_path, **found)[0].find_logos({"Gulf Bank of Trade": "Q1"})
+    assert got == {"Gulf Bank of Trade": "http://x/File:GBT logo.svg"}
+
+
+def test_a_page_that_never_ends_is_left(tmp_path):
+    found = NOWHERE | {
+        "wbgetentities": {"entities": {"Q1": GULF}},
+        "'images'": pictures_of("Gulf Bank of Trade", "File:Head office.jpg") | {"continue": {"imcontinue": "7|x"}},
+        "pageimages": pages(),
+    }
+    w, site = ask(tmp_path, **found)
+    assert w.find_logos({"Gulf Bank of Trade": "Q1"}) == {"Gulf Bank of Trade": None}
+    assert sum("'images'" in a for a in site.asked) == 10
+
+
+def test_a_logo_whose_address_does_not_come(tmp_path):
+    found = NOWHERE | {
+        "wbgetentities": {"entities": {"Q1": GULF}},
+        "'images'": pictures_of("Gulf Bank of Trade", "File:GBT logo.svg"),
+        ".wikipedia.": pages(),
+    }
+    got = ask(tmp_path, **found)[0].find_logos({"Gulf Bank of Trade": "Q1"})
+    assert got == {"Gulf Bank of Trade": None}
+
+
+def test_a_logo_on_commons_by_another_name_of_the_company(tmp_path):
+    """the initials alone may be another company's: the file's page has to say the whole name"""
+    hits = {"query": {"search": [{"title": "File:GBT Cup logo.svg"}, {"title": "File:GBT logo.svg"}]}}
+    found = {
+        "wbgetentities": {"entities": {"Q1": GULF | {"sitelinks": {}}}},
+        'intitle:gbt intitle:logo "Gulf Bank of Trade"': hits,
+        "commons.wikimedia.org": {"query": {}},
+    }
+    w, _ = ask(tmp_path, **found)
+    assert w.find_logos({"Gulf Bank of Trade": "Q1"}) == {"Gulf Bank of Trade": "File:GBT logo.svg"}
+
+
+def about(title, says, q="Q1"):
+    return {"query": {"pages": {"1": {"title": title, "description": says, "pageprops": {"wikibase_item": q}}}}}
+
+
+@pytest.mark.parametrize(
+    "answer, want",
+    [
+        (about("Alfa (company)", "Bahraini food company"), "http://x/pic.png"),
+        (about("Alfa", "Star in the constellation Orion"), None),  # another thing of that name
+        (about("Alfa Holding", "Bahraini company"), None),  # sent to the page of another: its owner
+        ({"query": {"pages": {"-1": {"title": "Alfa"}}}}, None),
+    ],
+)
+def test_a_company_that_only_has_a_name(tmp_path, answer, want):
+    answer = {
+        "query": answer["query"]
+        | {"redirects": [{"from": "Alfa", "to": answer["query"]["pages"].copy().popitem()[1]["title"]}]}
+    }
+    found = NOWHERE | {
+        "pageprops": answer,
+        "wbgetentities": {"entities": {"Q1": links("en")}},
+        "pageimages": pages(page("Alfa.svg")),
+    }
+    w, site = ask(tmp_path, **found)
+    assert w.find_logos({"Alfa": None}) == {"Alfa": want}
+    assert not [a for a in site.asked if "commons" in a]  # one word there may be anybody's
+
+
+def test_a_company_that_only_has_a_long_name_is_looked_for_on_commons(tmp_path):
+    hits = {"query": {"search": [{"title": "File:Alfa Foods logo.svg"}]}}
+    w, _ = ask(tmp_path, pageprops=pages(), **{"commons.wikimedia.org": hits})
+    assert w.find_logos({"Alfa Foods": None}) == {"Alfa Foods": "File:Alfa Foods logo.svg"}
+
+
+def test_a_logo_not_found_when_less_was_looked_at_is_looked_for_again(tmp_path):
+    hits = {"query": {"search": [{"title": "File:Alfa logo.svg"}]}}
+    w, _ = ask(tmp_path, wbgetentities={"entities": {}}, **{"commons.wikimedia.org": hits})
+    w.cache.mkdir()
+    (w.cache / "logo_alfa.json").write_text("null", encoding="utf-8")
+    assert w.find_logos({"Alfa": "Q1"}) == {"Alfa": "File:Alfa logo.svg"}
+
+
+def test_the_web_that_does_not_answer_is_said_once(tmp_path):
+    said = []
+    w, _ = ask(tmp_path, said)
+    assert w.find_logos({"Alfa": "Q1"}) == w.find_logos({"Beta": "Q2"}) == {} and len(said) == 1
 
 
 def test_logos_that_cannot_be_looked_for_now_are_asked_another_time(tmp_path):

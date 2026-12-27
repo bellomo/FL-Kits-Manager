@@ -16,7 +16,6 @@ from flkm.fantasy.marks import Logos
 from flkm.fantasy.paint import CREST_H, CREST_Y, leg_colours
 from flkm.fantasy.plan import SHIRTS
 
-STYLE = {"adidas": "stripes3", "Puma": "side", "Umbro": "diamonds", "Kappa": "tape", "Hummel": "chevrons"}
 LOWEST = CREST_Y + CREST_H / 2 + 22  # the sponsor's top is not above this line: the crest is there
 
 
@@ -109,7 +108,7 @@ def _maker(real, hand, team_id, logos: Logos, folder) -> dict | None:
     if hand.get("logo") == "-":  # what was cut there is no maker
         return None
     if hand.get("logo") and logos.file(hand["logo"]):  # read by eye on the real shirt
-        return {"logo": hand["logo"], "text": "", "style": STYLE.get(shirtmarks.KNOWN.get(hand["logo"]))}
+        return {"logo": hand["logo"], "text": "", "brand": shirtmarks.KNOWN.get(hand["logo"])}
     have = {s: v["maker"] for s, v in real.items() if v["maker"]}
     if not have:
         return None
@@ -120,8 +119,8 @@ def _maker(real, hand, team_id, logos: Logos, folder) -> dict | None:
     s = hand["maker"] if hand.get("maker") in have else s
     name, brand, like = known[s]
     if like > 0.6:
-        return {"logo": name, "text": brand, "style": STYLE.get(brand)}
-    return {"logo": save(folder, f"rm_{team_id}_maker", have[s]["im"]), "text": "", "style": None}
+        return {"logo": name, "text": brand, "brand": brand}
+    return {"logo": save(folder, f"rm_{team_id}_maker", have[s]["im"]), "text": "", "brand": None}
 
 
 def team_of(team: dict, folder, todo, hand: dict, logos: Logos, marks_folder: Path) -> dict | None:

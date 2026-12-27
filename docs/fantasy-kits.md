@@ -44,12 +44,19 @@ in the corrections. The fantasy kits already installed are not counted.
 - **Colours**: from the kits the team wears now, then its crest.
 - **Maker and sponsors** (`brands.py`): companies of the town, then the country, its region, the continent, so that a
   team of a small country has one too. Famous companies go to the top leagues, small and local ones to the lower
-  leagues. In a league and a country the same company is picked less again. No alcohol or betting where it is forbidden.
+  leagues. In a country the same company is picked less again. No alcohol or betting where it is forbidden.
   Banks only with `--banks` (central banks never): the kits made before that option have none, and without it the same
   choices come out again.
-- **Logos** (`Web.find_logos`): Wikidata's; without one, the logo at the top of the company's Wikipedia page, then a file
-  of its whole name on Commons. The name is written in letters only when none of them has it. The company chosen is the
-  same.
+- **Makers' signs** (`signs.py`, `makers` in `data/brands.json`): what each maker puts on shoulders, sides, shorts and
+  socks, how often, and the pictures of its marks (downloaded the first time a team gets that maker). The colour is
+  the one of the kit that reads best on the cloth there. A team prepared before 0.9.0 has `style` instead of `brand`
+  in the `maker` of its `teams.json` and keeps the old tapes; `prepare` it again to have the new signs.
+- **Logos** (`Web.find_logos`): Wikidata's; without one, the logo at the top of the company's Wikipedia page, then another
+  picture of that page whose file has the company's name, another name of it or its initials, then a file on Commons, by
+  the whole name or by those others (the initials only when the file's page says the whole name). A company without a
+  logo gives way to the next one drawn; after five without one, the first is written in letters.
+- **No company twice in a league**, front or back. When the country's are not enough: those of its region, then of the
+  next regions and of the rest of the continent; at the very end a shirt without sponsor.
 - **Motif** (`cities.py`): what the town is known for (castle, bridge, mine, port, river...), from Wikidata.
 - **Kits made elsewhere** (`--beside <data folder>`): a league that has fantasy kits already, made in another data folder,
   does not get their sponsors, makers and motifs again. More folders go with commas between them, the newest first.

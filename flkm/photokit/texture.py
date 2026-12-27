@@ -15,9 +15,10 @@ import functools
 import os
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from flkm.photokit.colour import hex_to_rgb
+from flkm.photokit.photo import grown
 
 SIZE = 2048
 ZONES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kit_zones.png")
@@ -124,13 +125,13 @@ def paste_logo(
         pad = Image.new("L", (m.width + 2 * r, m.height + 2 * r), 0)
         pad.paste(m, (r, r))
         for _ in range(max(1, r // 9)):
-            pad = pad.filter(ImageFilter.MaxFilter(19 if r >= 9 else 3))
+            pad = grown(pad, 19 if r >= 9 else 3)
         layers.append((pad, hex_to_rgb(box["color"]), (-r, -r)))
     if outline:
         r = outline.get("width", 3)
         pad = Image.new("L", (a.width + 2 * r + 2, a.height + 2 * r + 2), 0)
         pad.paste(a, (r + 1, r + 1))
-        pad = pad.filter(ImageFilter.MaxFilter(2 * r + 1))
+        pad = grown(pad, 2 * r + 1)
         layers.append((pad, hex_to_rgb(outline["color"]), (-r - 1, -r - 1)))
     if color:
         layers.append((a, hex_to_rgb(color), (0, 0)))

@@ -50,8 +50,16 @@ def _colours(tex, mask) -> list[np.ndarray]:
 def readable(tex, colour, part: str) -> float:
     """how well a number in colour reads on a part of the texture ("back" or "shorts"): the lowest contrast ratio
     with the colours of that part"""
-    tex = np.asarray(tex, float)
-    return min(kitcolours.contrast_ratio(colour, c) for c in _colours(tex, _area(tex.shape, PARTS[part])))
+    return _contrast(colour, _under(np.asarray(tex, float), part))
+
+
+def _under(tex, part: str) -> list[np.ndarray]:
+    """the colours of a part of the texture"""
+    return _colours(tex, _area(tex.shape, PARTS[part]))
+
+
+def _contrast(colour, under) -> float:
+    return min(kitcolours.contrast_ratio(colour, c) for c in under)
 
 
 def choose(tex, current, part: str) -> np.ndarray | None:
@@ -60,14 +68,15 @@ def choose(tex, current, part: str) -> np.ndarray | None:
     or when no colour reads better: the first of the kit's colours that reads well (GOOD), else the colour that reads
     best of the kit's, black and white"""
     tex = np.asarray(tex, float)
-    if readable(tex, current, part) >= MIN_CONTRAST:
+    under = _under(tex, part)  # measured once: a texture has millions of texels
+    if _contrast(current, under) >= MIN_CONTRAST:
         return None
     every = _area(tex.shape, [((0, 1), (0, 1))])
     options = _colours(tex, every) + [kitcolours.NUMBER_BLACK, kitcolours.NUMBER_WHITE]
-    scores = [readable(tex, c, part) for c in options]
+    scores = [_contrast(c, under) for c in options]
     good = [c for c, s in zip(options[:-2], scores) if s >= GOOD]
     best = good[0] if good else options[int(np.argmax(scores))]  # the first of equals: a colour of the kit
-    return best if readable(tex, best, part) >= readable(tex, current, part) + GAIN else None
+    return best if _contrast(best, under) >= _contrast(current, under) + GAIN else None
 
 
 def font_colour(image: Image.Image) -> np.ndarray | None:

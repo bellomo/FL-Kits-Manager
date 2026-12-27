@@ -29,6 +29,13 @@ LEGAL = re.compile(
     r"\s*\(.*?\)|\b(d\.?o\.?o|a\.?d|s\.?a|ltd|limited|plc|inc|llc|gmbh|ag|s\.?p\.?a|corp|co)\b\.?$", re.I
 )
 LOGO_WORDS = "logo logos logotype logotipo logotip wordmark new company".split()
+GLUE = "the of and for".split()  # words a logo's file may leave out of the company's name
+A_LOGO = re.compile(r"logo|wordmark|\.svg$", re.I)
+A_FIRM = re.compile(
+    r"compan|business|enterprise|brand|corporation|manufactur|brewer|\bbank|conglomerate|retail|airline|operator|"
+    r"insur|supermarket|\bchain\b",
+    re.I,
+)
 KOSOVO = "Q1246"  # it has no ISO code on Wikidata
 COMPANY_KINDS = ("Q4830453", "Q6881511", "Q891723", "Q783794", "Q167037", "Q131524")
 
@@ -70,6 +77,24 @@ def slug(s) -> str:
     return norm(s).replace(" ", "_")[:40] or "x"
 
 
+def core(s) -> str:
+    """what is left of a name, or of a logo's file name, to tell whose it is, as one word"""
+    words = [re.sub(r"^logo(?=.)|(?<=.)logo$", "", w) for w in norm(LEGAL.sub("", s or "")).split()]
+    return "".join(w for w in words if w not in LOGO_WORDS and w not in GLUE)
+
+
+def initials(name) -> list[str]:
+    """of a name of three words or more, with and without its small words"""
+    words = norm(LEGAL.sub("", name or "")).split()
+    return ["".join(w[0] for w in some) for some in ([w for w in words if w not in GLUE], words) if len(some) >= 3]
+
+
+def says(file: str) -> set[str]:
+    """whose logo a file is, by its name: with its numbers but the years, and with none"""
+    title = re.sub(r"_", " ", file.split(":", 1)[-1].rsplit(".", 1)[0])
+    return {core(re.sub(r"(?<!\d)(19|20)\d\d(?!\d)", " ", title)), core(re.sub(r"\d+", " ", title))} - {""}
+
+
 def km(a, b) -> float:
     """between two (latitude, longitude)"""
     la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
@@ -83,6 +108,12 @@ def _v(row, key):
 
 def _id(uri: str) -> str:
     return uri.rsplit("/", 1)[-1]
+
+
+def _newest(file: str) -> tuple:
+    """a logo without a year in its name is the one of now; a drawing before a picture"""
+    years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", file)
+    return max(map(int, years), default=9999), file.lower().endswith(".svg")
 
 
 def _number(s) -> float | None:
@@ -356,67 +387,134 @@ class Web:
 
         return self.kept(f"name_{slug(name)}.json", make)
 
-    def find_logos(self, companies: dict[str, str]) -> dict[str, str | None]:
-        """name -> the logo of a company Wikidata gives none for (companies: name -> its Q number): the picture of its
-        page on Wikipedia, when that is a logo, else a file of its whole name on Commons; what picture() takes, or
-        None. Many are asked together: the sites want few questions. Without an answer now: not in it"""
+    def find_logos(self, companies: dict[str, str | None]) -> dict[str, str | None]:
+        """name -> the logo of a company Wikidata gives none for (companies: name -> its Q number, None when only the
+        name is known): the picture at the top of its page on Wikipedia, when that is a logo, else one of the others of
+        the page that has its name, else a file of its name on Commons; what picture() takes, or None. Many are asked
+        together: the sites want few questions. Without an answer now: not in it"""
         files = {n: self.cache / f"logo_{slug(n)}.json" for n in companies}
-        out = {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
+        kept = {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
+        out = {n: logo or None for n, logo in kept.items() if logo is not None}  # false: nothing; null: before 0.9
         left = [n for n in companies if n not in out]
         for i in range(0, len(left), 50):  # as many as a question may have
-            some = {n: companies[n] for n in left[i : i + 50]}
+            some = left[i : i + 50]
             try:
-                found = self._on_wikipedia(some)
+                nameless = [n for n in some if not companies[n]]
+                known = {n: companies[n] for n in some if companies[n]} | (self._items(nameless) if nameless else {})
+                found, forms = self._on_wikipedia(known) if known else ({}, {})
                 for n in some:
-                    out[n] = found.get(n) or self._on_commons(n)
+                    logo = found.get(n)
+                    if not logo and (n in known or " " in norm(n)):  # one word alone may be anybody's
+                        logo = self._on_commons(n, forms.get(n, ()))
+                    out[n] = logo
                     self.cache.mkdir(parents=True, exist_ok=True)
-                    files[n].write_text(json.dumps(out[n]), encoding="utf-8")
+                    files[n].write_text(json.dumps(logo or False), encoding="utf-8")
             except WebError as e:
-                self.say(f"  logos not looked for: {e}")
+                if "logos" not in self.failed:  # said once
+                    self.say(f"  logos not looked for: {e}")
+                self.failed["logos"] = str(e)
         return out
 
-    def _on_wikipedia(self, companies: dict[str, str]) -> dict[str, str]:
-        ask = {"action": "wbgetentities", "ids": "|".join(sorted(set(companies.values()))), "props": "sitelinks"}
-        answer = json.loads(self._get(API, ask | {"format": "json"}))
+    def _items(self, names: list[str]) -> dict[str, str]:
+        """name -> its Q number, of those whose page on the English Wikipedia is about a company of that name"""
+        ask = {"action": "query", "prop": "pageprops|description", "ppprop": "wikibase_item", "redirects": 1}
+        found = self._pages("en", ask, names)
+        return {
+            n: p["pageprops"]["wikibase_item"]
+            for n, p in found.items()
+            if "pageprops" in p and A_FIRM.search(p.get("description", "")) and core(p["title"]) == core(n)
+        }
+
+    def _on_wikipedia(self, companies: dict[str, str]) -> tuple[dict[str, str], dict[str, list[str]]]:
+        """name -> its logo, of those that have one there; name -> the other names of the company, its initials first"""
+        ask = {"action": "wbgetentities", "ids": "|".join(sorted(set(companies.values())))}
+        answer = json.loads(self._get(API, ask | {"props": "sitelinks|labels|aliases", "format": "json"}))
         if "entities" not in answer:
             raise WebError(str(answer)[:90])
         items = answer["entities"]
         wikis: dict[str, dict[str, str]] = {}  # language -> company -> its page
+        forms = {}
         for name, q in companies.items():
-            links = items.get(q, {}).get("sitelinks", {})
+            item = items.get(q, {})
+            links = item.get("sitelinks", {})
             mine = sorted((k for k in links if re.fullmatch(r"[a-z]{2}wiki", k)), key=lambda k: k != "enwiki")
             for wiki in mine[:2]:  # the English one and another
                 wikis.setdefault(wiki[:-4], {})[name] = links[wiki]["title"]
+            labels, more = item.get("labels", {}), item.get("aliases", {})
+            full = [name, *(labels[k]["value"] for k in sorted(labels, key=lambda k: k != "en"))]
+            others = [a["value"] for k in sorted(more, key=lambda k: k != "en") for a in more[k]]
+            every = [i for n in full for i in initials(n)] + others + full + [links[w]["title"] for w in mine]
+            forms[name] = list({core(f): f for f in reversed(every) if len(core(f)) > 1}.values())[::-1]
         out: dict[str, str] = {}
-        for language, titles in sorted(wikis.items(), key=lambda w: w[0] != "en"):
-            titles = {n: t for n, t in titles.items() if n not in out}
-            if titles:
-                pictures = self._page_pictures(language, sorted(set(titles.values())))
-                out |= {n: pictures[t] for n, t in titles.items() if t in pictures}
-        return out
+        for look in (self._page_pictures, self._pictures_below):
+            for language, titles in sorted(wikis.items(), key=lambda w: w[0] != "en"):
+                titles = {n: t for n, t in titles.items() if n not in out}
+                if titles:
+                    out |= look(language, titles, forms)
+        return out, forms
 
-    def _page_pictures(self, language: str, titles: list[str]) -> dict[str, str]:
-        """title -> the picture at the top of the page, where it is a logo"""
-        ask = {"action": "query", "prop": "pageimages", "piprop": "name|thumbnail", "pithumbsize": 960, "redirects": 1}
-        ask |= {"pilimit": 50, "pilicense": "any", "titles": "|".join(titles), "format": "json"}
-        found = json.loads(self._get(f"https://{language}.wikipedia.org/w/api.php", ask)).get("query", {})
-        moved = {m["from"]: m["to"] for k in ("normalized", "redirects") for m in found.get(k, [])}
-        pictures = {
-            p["title"]: p["thumbnail"]["source"]
-            for p in found.get("pages", {}).values()
-            if re.search(r"logo|wordmark|\.svg$", p.get("pageimage", ""), re.I) and not MAP.search(p["pageimage"])
-        }
+    def _pages(self, language: str, ask: dict, titles) -> dict[str, dict]:
+        """title -> its page, as a Wikipedia answers"""
+        ask = {**ask, "titles": "|".join(sorted(set(titles))), "format": "json"}
+        found: dict[str, dict] = {}
+        moved: dict[str, str] = {}
+        more: dict = {}
+        for _ in range(10):  # the pictures of many pages come in more answers
+            answer = json.loads(self._get(f"https://{language}.wikipedia.org/w/api.php", ask | more))
+            got = answer.get("query", {})
+            moved |= {m["from"]: m["to"] for k in ("normalized", "redirects") for m in got.get(k, [])}
+            for p in got.get("pages", {}).values():
+                page = found.setdefault(p["title"], {"images": []})
+                page |= p | {"images": page["images"] + p.get("images", [])}
+            more = answer.get("continue", {})
+            if not more:
+                break
         ends = {t: moved.get(moved.get(t, t), moved.get(t, t)) for t in titles}
-        return {t: pictures[end] for t, end in ends.items() if end in pictures}
+        return {t: found[end] for t, end in ends.items() if end in found}
 
-    def _on_commons(self, name: str) -> str | None:
-        words = [w for w in norm(LEGAL.sub("", name)).split() if w not in LOGO_WORDS]
-        ask = {"action": "query", "list": "search", "srnamespace": 6, "srlimit": 20, "format": "json"}
-        ask["srsearch"] = " ".join(f"intitle:{w}" for w in words) + " intitle:logo"
-        for hit in json.loads(self._get(COMMONS, ask)).get("query", {}).get("search", []):
-            title = norm(hit["title"].removeprefix("File:").rsplit(".", 1)[0])
-            if [w for w in title.split() if w not in LOGO_WORDS and not w.isdigit()] == words:
-                return hit["title"]
+    def _page_pictures(self, language: str, titles: dict[str, str], forms: dict) -> dict[str, str]:
+        """name -> the picture at the top of its page, where it is a logo"""
+        ask = {"action": "query", "prop": "pageimages", "piprop": "name|thumbnail", "pithumbsize": 960, "redirects": 1}
+        found = self._pages(language, ask | {"pilimit": 50, "pilicense": "any"}, titles.values())
+        return {
+            n: found[t]["thumbnail"]["source"]
+            for n, t in titles.items()
+            if A_LOGO.search(top := found.get(t, {}).get("pageimage", "")) and not MAP.search(top)
+        }
+
+    def _pictures_below(self, language: str, titles: dict[str, str], forms: dict) -> dict[str, str]:
+        """name -> a logo elsewhere on its page: only one with a name of the company, for a page also shows those of its
+        partners; the newest"""
+        ask = {"action": "query", "prop": "images", "imlimit": 500, "redirects": 1}
+        found = self._pages(language, ask, titles.values())
+        best = {}
+        for n, t in titles.items():
+            mine = {core(f) for f in forms[n]}
+            files = [i["title"] for i in found.get(t, {}).get("images", [])]
+            files = [f for f in files if A_LOGO.search(f) and says(f) & mine]
+            if files:
+                best[n] = max(files, key=_newest)
+        if not best:
+            return {}
+        ask = {"action": "query", "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 960}
+        there = self._pages(language, ask, best.values())
+        where = {f: p["imageinfo"][0]["thumburl"] for f, p in there.items() if p.get("imageinfo")}
+        return {n: where[f] for n, f in best.items() if f in where}
+
+    def _on_commons(self, name: str, forms=()) -> str | None:
+        """a file of the whole name, else of another of its names (forms) that says the whole name on its page: the
+        same initials may be another company's"""
+        whole = LEGAL.sub("", name).strip()
+        others = [f for f in forms if core(f) != core(name) and len(core(f)) > 2][:3]
+        for form in [name, *others]:
+            words = [w for w in norm(LEGAL.sub("", form)).split() if w not in LOGO_WORDS]
+            ask = {"action": "query", "list": "search", "srnamespace": 6, "srlimit": 20, "format": "json"}
+            ask["srsearch"] = " ".join(f"intitle:{w}" for w in words) + " intitle:logo"
+            if form != name:
+                ask["srsearch"] += f' "{whole}"'
+            hits = json.loads(self._get(COMMONS, ask)).get("query", {}).get("search", [])
+            if logo := next((h["title"] for h in hits if core(form) in says(h["title"])), None):
+                return logo
         return None
 
     def picture(self, title: str) -> bytes:

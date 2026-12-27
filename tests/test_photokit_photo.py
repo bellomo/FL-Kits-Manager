@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from conftest import shirt_photo
 from flkm.photokit import photo
@@ -107,3 +107,11 @@ def test_a_png_with_megabytes_of_notes_is_read(tmp_path):
     notes.add_text("history", "x" * 4_000_000, zip=True)
     Image.new("RGB", (8, 8), (200, 30, 40)).save(tmp_path / "kit.png", pnginfo=notes)
     assert photo.small_array(tmp_path / "kit.png").shape == (8, 8, 3)
+
+
+@pytest.mark.parametrize("size", [3, 7, 19])
+def test_wide_filters_give_what_pillow_gives(size):
+    """also at the borders"""
+    im = Image.fromarray((np.random.default_rng(size).random((60, 80)) ** 9 * 255).astype(np.uint8))
+    assert np.array_equal(photo.grown(im, size), im.filter(ImageFilter.MaxFilter(size)))
+    assert np.array_equal(photo.shrunk(im, size), im.filter(ImageFilter.MinFilter(size)))

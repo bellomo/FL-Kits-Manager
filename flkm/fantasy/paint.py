@@ -14,7 +14,7 @@ from scipy import ndimage
 
 from flkm.fantasy import cloth as C
 from flkm.fantasy import crest as crests
-from flkm.fantasy import fabric, marks
+from flkm.fantasy import fabric, marks, signs
 from flkm.fantasy.brands import clean_name
 from flkm.fantasy.colour import BLACK, WHITE, as_cloth, cdist, hexrgb, hexs, lum, lums, shade
 from flkm.fantasy.marks import Logos
@@ -72,13 +72,27 @@ def compose(run: Run, team: dict, slot: str, logos: Logos, choices: dict | None 
         for kind in ("pr", "bo"):
             run.count(kind, k.print_name)
     model, shape, line = _collar_and_cuffs(k, slot, p, r)
-    style = team.get("maker", {}).get("style")
-    if style:
+    maker = team.get("maker") or {}
+    wears = signs.worn(run.rng(team, number(slot), 6), maker, slot, logos)
+    style = maker.get("style")  # a team prepared before the makers' signs: its kits stay as they are
+    if style or wears["shirt"]:
         under = k.img[C.SHIRT & C.SHOULDER].mean(0)
-        colour = _once(choices, "tape", lambda: max((k.c1, k.acc, k.base), key=lambda c: cdist(c, under)))
-        fabric.taping(style, k.img, colour, team["maker"].get("ridge"))
-    _shorts(k, p, r)
-    _socks(k, p, r)
+        far = (k.c1, k.acc, k.base)
+        colour = _once(
+            choices,
+            "tape",
+            lambda: max(far, key=lambda c: cdist(c, under)) if style else signs.readable(k.img, wears["shirt"], far),
+        )
+        ground = max((k.base, k.c1, k.acc), key=lambda c: cdist(c, colour))
+        if style:
+            fabric.taping(style, k.img, colour, maker.get("ridge"))
+        for where, sign in wears["shirt"]:
+            mark = marks.mark({"logo": wears["small"]}, logos) if wears["small"] else None
+            signs.on_shirt(k.img, where, sign, colour, ground, mark)
+    if wears["logo"] != maker.get("logo"):
+        team = team | {"maker": maker | {"logo": wears["logo"]}}
+    _shorts(k, p, r, wears["shorts"])
+    _socks(k, p, r, wears["socks"], anybody="brand" not in maker)
     _collar_strip(k, model, line)
     grain = pick(r, fabric.LAYOUTS)
     lost: dict = {}
@@ -186,24 +200,30 @@ def _collar_strip(k, model, line):
         k.img[strip & (C.YS >= top + 10) & (C.YS < top + 16)] = line
 
 
-def _shorts(k, p, r):
-    """plain, or a stripe down the side"""
+def _shorts(k, p, r, sign=""):
+    """the maker's sign; else plain, or an edge at the foot"""
     colour, zone, x = p["shorts"], C.ZONE["shorts"], C.XS
     other = next((c for c in (k.c1, k.base, k.acc) if _differs(colour, c)), shade(colour, 2))
     k.img[zone] = colour
     how = r.integers(4)
-    if how == 0:
+    if sign:
+        signs.on_shorts(k.img, sign, other)
+    elif how == 0:
         k.img[zone & ((x < 26) | (x >= 2022))] = other
     elif how == 1:
         k.img[zone & (((x >= 12) & (x < 20)) | ((x >= 2028) & (x < 2036)))] = other
 
 
-def _socks(k, p, r):
-    """plain, a turnover, lines, or hoops"""
+def _socks(k, p, r, sign="", anybody=True):
+    """the maker's sign; else plain, a turnover, lines, or hoops; three rings are adidas's (anybody: as before 0.9)"""
     colour, zone, y = p["socks"], C.ZONE["socks"], C.YS - 590
     other = next((c for c in (k.c1, k.base, k.acc) if _differs(colour, c)), shade(colour, 2))
     k.img[zone] = colour
-    how = pick(r, {"plain": 3, "turnover": 3, "lines": 2, "three": 2, "hoops": 1.5 if k.cover >= 0.45 else 0.3})
+    three = {"three": 2} if anybody else {}
+    how = pick(r, {"plain": 3, "turnover": 3, "lines": 2, **three, "hoops": 1.5 if k.cover >= 0.45 else 0.3})
+    if sign:
+        signs.on_socks(k.img, sign, other)
+        return
     where = {
         "plain": y < 0,
         "turnover": y < 122,

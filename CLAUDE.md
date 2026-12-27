@@ -23,10 +23,11 @@
   off screen. Never remove it, never run `pytest --noconftest`.
 - Before every commit run the whole suite with coverage. Coverage is 100% of lines and branches: this run fails below
   it (`fail_under` and `branch` in `pyproject.toml`, kept by `tests/test_rule_coverage.py`); a plain `pytest` does not
-  measure it. Cover a new line or branch with a test of its behaviour, never with `# pragma: no cover`:
+  measure it. `-n auto` runs the tests in parallel; while working run only the files concerned, without it. A test over
+  about 5 seconds is a slow one (`--durations=20`): use small pictures, or make the code itself faster. Cover a new line or branch with a test of its behaviour, never with `# pragma: no cover`:
 
   ```powershell
-  .\.venv\Scripts\python -m pytest -q --cov=flkm --cov-report=term-missing
+  .\.venv\Scripts\python -m pytest -q -n auto --dist worksteal --cov=flkm --cov-report=term-missing
   ```
 
 ## Test files

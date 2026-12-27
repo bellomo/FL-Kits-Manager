@@ -16,6 +16,7 @@ collars and the logos are its own; it is only read. Arguments can be in a file, 
 """
 
 import argparse
+import functools
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -96,7 +97,7 @@ class Maker:
         self.out = Path(args.out)
         self.badge = args.badge or self._badge()
         self.chosen = self._leagues()
-        self.motifs: dict[str, dict] = {}
+        self._motifs = functools.cache(lambda country: origins.motifs(args.drawings, country))
         self.known = origins.texts(args.texts) if args.texts and args.drawings else {}
 
     def _badge(self) -> tuple[str, str]:
@@ -180,11 +181,6 @@ class Maker:
         if worn := self._worn(teams, zone):
             picture = league.poster(worn, self.shirts, None, zone, NATIONS, self.badge, league.NATIONS)
             self.save(picture, file, f"{len(worn)} teams")
-
-    def _motifs(self, country: str) -> dict:
-        if country not in self.motifs:
-            self.motifs[country] = origins.motifs(self.args.drawings, country)
-        return self.motifs[country]
 
     def origins(self) -> list:
         return [lambda k=k, teams=teams: self._origins(k, teams) for k, teams in self.chosen.items()]

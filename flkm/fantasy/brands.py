@@ -55,6 +55,7 @@ NOT_A_BANK = re.compile(  # central banks, those of many states, and what only h
     re.I,
 )
 ABROAD = ("other", "media", "tech", "build", "transport")  # kinds that no one sponsors in the next country
+TRIES = 5  # companies looked at for one with a logo, before a name in letters
 SMALL_WORDS = "de du des with for & la le les et of the and d l y del da do i a".split()
 # how famous the sponsors of each level are: the place in the country's own ranking (0 the best known), how strictly
 FAME = ((0.0, 0.25), (0.30, 0.22), (0.60, 0.25), (0.85, 0.30))
@@ -134,6 +135,7 @@ class Chooser:
         self.by_league: dict = {}
         self.by_country: dict = {}
         self.refused: set[str] = set()
+        self.wide: dict = {}  # league -> how many regions round the country its companies come from
 
     def seen(self, team: dict) -> None:
         """a team that has its maker and sponsors already: they count as given"""
@@ -183,16 +185,25 @@ class Chooser:
         self._look_for_logos({t["id"]: t for t in teams})
         return [t["id"] for t in teams if [t.get(k) for k in slots] != before[t["id"]]]
 
+    def _looked_up(self, name: str, found: dict) -> str | None:
+        """a logo that web.find_logos found, prepared"""
+        logo = "wp_" + slug(name)
+        if not found.get(name) or logo in self.refused or logo in table("corrections")["no_logo"]:
+            return None
+        return self._prepared(logo, found[name])
+
     def _look_for_logos(self, made: dict[int, dict]) -> None:
         """in place: the logos Wikidata does not have, for the sponsors still in letters (web.find_logos)"""
         slots = [(t, k, t["brand_info"][k]) for t in made.values() for k in ("sponsor", "back_sponsor") if k in t]
-        bare = [(t, k, i["name"]) for t, k, i in slots if "text" in t[k] and re.fullmatch(r"Q\d+", i["q"] or "")]
-        no = table("corrections")["no_logo"]
+        bare = [
+            (t, k, i["name"])
+            for t, k, i in slots
+            if "text" in t[k] and i["from"] != "shop" and re.fullmatch(r"Q\d+", i["q"] or "Q0")
+        ]
         found = self.web.find_logos({n: t["brand_info"][k]["q"] for t, k, n in bare})
         for t, k, n in bare:
-            name = "wp_" + slug(n)
-            if found.get(n) and name not in self.refused and name not in no and self._prepared(name, found[n]):
-                t[k] = {"logo": name, "mode": logofiles.mode(self.logos, name)}
+            if logo := self._looked_up(n, found):
+                t[k] = {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
 
     def _prepared(self, name: str, title: str) -> str | None:
         try:
@@ -211,8 +222,18 @@ class Chooser:
         """how big a country's economy looks: its well known companies"""
         return sum(map(big, self.web.optional(self.web.companies, iso)))
 
-    def pool(self, iso, town, tier: int) -> list[tuple]:
-        """[(company, weight, from where, kind)], nearest first"""
+    def _rings(self, iso) -> list[str]:
+        """the regions to take companies from when the country's are not enough: its own, the next ones, then the others
+        of the continent; none for a country without foreign companies"""
+        tables, region = table("brands"), region_of().get(iso)
+        if not region or iso == "KP":
+            return []
+        lands = tables["continents"]
+        near = [k for k in tables["next_regions"].get(region, []) if k in tables["regions"]]
+        return list(dict.fromkeys([region, *near, *(k for k in lands if lands[k] == lands.get(region))]))
+
+    def pool(self, iso, town, tier: int, wide: int = 0) -> list[tuple]:
+        """[(company, weight, from where, kind)], nearest first; wide: from so many regions round it as well (_rings)"""
         web, region, tables = self.web, region_of().get(iso), table("brands")
         mine = web.optional(web.companies, iso)
         out, seen = [], set()
@@ -244,12 +265,12 @@ class Chooser:
             add(c, 3, "country")
         if iso == "KP":  # no foreign company there
             return out
-        if len(out) < 20 and region:
-            for other in tables["regions"][region].split():
+        for i, ring in enumerate(self._rings(iso)[: max(wide, int(len(out) < 20))]):
+            for other in tables["regions"][ring].split():
                 if other != iso and "IL" not in (iso, other):  # they do no business with each other
                     for c in filter(big, web.optional(web.companies, other)[:60]):
-                        add(c, 1, "region")
-        if len(out) < 20 or sum(1 for o in out if o[0]["logo"]) < 8:
+                        add(c, 0.5 if i else 1, "continent" if i else "region")
+        if wide or len(out) < 20 or sum(1 for o in out if o[0]["logo"]) < 8:
             near = tables["next_regions"].get(region, [tables["continents"].get(region, "")])
             for name in [n for k in [region, *near] for n in tables["multinationals"].get(k, [])]:
                 try:
@@ -286,7 +307,8 @@ class Chooser:
             {n: m["weight"][tier] * m["more_in"].get(region, 1) / (1 + 3 * used.get(n, 0)) for n, m in makers.items()},
         )
         used[name] = used.get(name, 0) + 1
-        out = {"text": "NIKE" if name == "Nike" else name, "font": "arialbd.ttf", "style": makers[name]["tape"]}
+        out = {"text": "NIKE" if name == "Nike" else name, "font": "arialbd.ttf", "brand": name}
+        self._own_files(makers[name].get("files", {}))
         logo = makers[name].get("logo")
         if logo and not (self.logos / "mono" / f"{logo}.png").is_file():
             logo = None
@@ -298,25 +320,63 @@ class Chooser:
                 logo = None
         return out | ({"logo": logo} if logo else {})
 
+    def _own_files(self, files: dict) -> None:
+        """a maker's marks, from the pictures the table names; one that does not come now is asked for the next time"""
+        for name, says in files.items():
+            says = says if isinstance(says, dict) else {"file": says}
+            if (self.logos / "mono" / f"{name}.png").is_file():
+                continue
+            try:
+                picture = self.web.picture(says["file"])
+                more = {k: v for k, v in says.items() if k != "file"}
+                logofiles.prepare(picture, self.logos, name, **more)
+            except (WebError, OSError) as e:
+                self.say(f"  no {name}: {e}")
+
     def _sponsors(self, r, pool, used, all_used) -> list[tuple]:
-        """front, then back: another one, of another kind when there is"""
+        """[(company, weight, from where, kind, logo)], front, then back: another one, of another kind when there is.
+        Never one that another team of the league has: rather none"""
         chosen = []
         for _ in range(2):
             weights = {}
             for i, (c, weight, _, kind) in enumerate(pool):
-                if any(c is x[0] for x in chosen):
-                    continue
                 name = c["q"] or c["name"]
+                if used.get(name):
+                    continue
                 weight *= 0.3 if chosen and kind == chosen[0][3] else 1
-                weight /= (1 + 8 * used.get(name, 0)) * (1 + 2 * used.get("kind:" + kind, 0))
+                weight /= 1 + 2 * used.get("kind:" + kind, 0)
                 weights[i] = weight * 0.12 ** all_used.get(name, 0)
             if not sum(weights.values()) > 0:
                 break
-            chosen.append(pool[pick(r, weights)])
+            i, logo = self._with_logo(r, pool, weights)
+            chosen.append((*pool[i], logo))
             name, kind = chosen[-1][0]["q"] or chosen[-1][0]["name"], chosen[-1][3]
             for counts, key in ((used, name), (all_used, name), (used, "kind:" + kind)):
                 counts[key] = counts.get(key, 0) + 1
         return chosen
+
+    def _with_logo(self, r, pool, weights: dict) -> tuple[int, str | None]:
+        """one of the pool and its logo. A company without one gives way to the next drawn, up to TRIES; when none of
+        them has a logo, the first one, in letters. A shop of the town has none and stays"""
+        first = pick(r, weights)
+        if pool[first][2] == "shop":
+            return first, None
+        if logo := self.logo(pool[first][0]):
+            return first, logo
+        line, left = [first], {i: w for i, w in weights.items() if i != first and pool[i][2] != "shop" and w > 0}
+        while left and len(line) < TRIES:
+            line.append(pick(r, left))
+            del left[line[-1]]
+        some = [pool[i][0] for i in line]
+        found = self.web.find_logos({c["name"]: c["q"] for c in some if c is some[0] or not c["logo"]})
+        for i, c in zip(line, some):
+            if logo := self.logo(c) or self._looked_up(c["name"], found):
+                return i, logo
+        return first, None
+
+    def _enough(self, pool, used) -> bool:
+        """two companies that no team of the league has"""
+        return sum(1 for c, _, where, _ in pool if where != "shop" and not used.get(c["q"] or c["name"])) >= 2
 
     def choose(self, teams: list[dict]) -> dict[int, dict]:
         """team id -> {"maker", "sponsor", "back_sponsor", "brand_info"}; from the top league down: the famous sponsors
@@ -331,19 +391,23 @@ class Chooser:
             used = self.by_league.setdefault((t["country"], t["league"]), {})
             town = town_of(self.web, t["name"], iso) if iso else None
             made = {"maker": self.maker(r, iso, tier, used)}
-            pool = self.pool(iso, town, tier)
+            pool, key = self.pool(iso, town, tier), (t["country"], t["league"])
+            for n in range(self.wide.get(key, 0), len(self._rings(iso)) + 1):  # the neighbours', then the continent's
+                if n:
+                    pool = self.pool(iso, town, tier, n)
+                    self.wide[key] = n
+                if self._enough(pool, used):
+                    break
             pool += self._shops(pool, iso, town, t["country"], tier, size[t["country"]])
             info = {"town": town and town["name"], "tier": tier, "region": region_of().get(iso)}
             chosen = self._sponsors(r, pool, used, self.by_country.setdefault(t["country"], {}))
-            for slot, (c, _, where, kind) in zip(("sponsor", "back_sponsor"), chosen):
-                logo = self.logo(c)
+            for slot, (c, _, where, kind, logo) in zip(("sponsor", "back_sponsor"), chosen):
                 if logo:
                     made[slot] = {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
                 else:
                     made[slot] = self._letters(c["name"], where, kind)
                 info[slot] = {"name": c["name"], "q": c["q"], "from": where, "kind": kind}
             out[t["id"]] = made | {"brand_info": info}
-        self._look_for_logos(out)
         return out
 
 

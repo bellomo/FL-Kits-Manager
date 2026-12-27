@@ -1,8 +1,10 @@
+import numpy as np
 import pytest
 from PIL import Image
 
 from flkm.fantasy import brands
 from flkm.fantasy.brands import Chooser
+from flkm.fantasy.tables import table
 from flkm.fantasy.web import WebError
 from test_fantasy_logofiles import word
 
@@ -75,6 +77,12 @@ SERBIA = [
         for k in ("bank", "telecommunications", "insurance company", "supermarket", "airline", "food manufacturer")
     )
 ]
+
+
+def foods(iso, n=30):
+    return [company(f"{iso} {i}", 40, "food") | {"q": f"Q{iso}{i}"} for i in range(n)]
+
+
 BELGRADE = [("beograd", 1.6e6, 44.8, 20.4)]
 
 
@@ -160,7 +168,7 @@ def test_multinationals_that_the_web_does_not_know(tmp_path):
 
 def test_shops_of_the_town_for_the_low_leagues(tmp_path):
     ts = teams(26, league="Zone League West", name="Vranje")
-    got = choose(tmp_path, Market({"RS": SERBIA[:5]}, [("vranje", 30000, 44.1, 22.1)]), ts)
+    got = choose(tmp_path, Market({"RS": SERBIA[:5], "HR": foods("HR")}, [("vranje", 30000, 44.1, 22.1)]), ts)
     shops = [g for g in got.values() if g["brand_info"]["sponsor"]["from"] == "shop"]
     assert shops and all("Vranje" in g["sponsor"]["text"] for g in shops)
     long = [("konstantinovka grad", 5, 1, 1)]
@@ -179,7 +187,7 @@ def test_no_company_of_israel_on_its_neighbours_shirts_nor_the_other_way(tmp_pat
 
 def test_a_shop_writes_its_town_with_the_accents(tmp_path):
     ts = teams(26, league="Zone League West", name="SpVgg Čačak")
-    got = choose(tmp_path, Market({"RS": SERBIA[:5]}, [("cacak", 30000, 44.1, 22.1)]), ts)
+    got = choose(tmp_path, Market({"RS": SERBIA[:5], "HR": foods("HR")}, [("cacak", 30000, 44.1, 22.1)]), ts)
     shops = [g for g in got.values() if g["brand_info"]["sponsor"]["from"] == "shop"]
     assert shops and all("Čačak" in g["sponsor"]["text"] for g in shops)
 
@@ -231,28 +239,108 @@ def test_logos_that_cannot_be_used_are_refused_once(tmp_path):
     assert len(said) == 1
 
 
-def test_logos_wikidata_does_not_have_are_looked_for(tmp_path, monkeypatch):
-    """all together, once the companies are chosen: the choice is the same"""
+def no_multinationals():
+    from flkm.fantasy.tables import table
+
+    return [n for names in table("brands")["multinationals"].values() for n in names]
+
+
+def rich(**logos):
+    """enough companies that no other country's are asked for"""
+    return [c | {"q": f"Q{i}", "logo": logos.get(c["name"].split()[0])} for i, c in enumerate(SERBIA)]
+
+
+def test_a_logo_wikidata_does_not_have_is_looked_for(tmp_path, monkeypatch):
+    """the company stays the one drawn"""
+    plain = choose(tmp_path, Market({"RS": rich()}, BELGRADE, no_multinationals()), teams(1))[1]
+    monkeypatch.setattr(Market, "find_logos", lambda self, names: dict.fromkeys(names, "good.svg"))
+    got = choose(tmp_path, Market({"RS": rich()}, BELGRADE, no_multinationals()), teams(1))[1]
+    name = got["brand_info"]["sponsor"]["name"]
+    assert got["brand_info"]["sponsor"] == plain["brand_info"]["sponsor"] and "text" in plain["sponsor"]
+    assert got["sponsor"] == {"logo": "wp_" + brands.slug(name), "mode": "mono"}
+
+
+@pytest.mark.parametrize("bad", [None, "bad.svg"])
+def test_a_company_without_a_logo_gives_way_to_the_next(tmp_path, monkeypatch, bad):
     asked = []
 
     def find(self, names):
-        asked.append(names)
-        first, second, *_ = names
-        return {first: "good.svg", second: "bad.svg"} | dict.fromkeys(list(names)[2:])
+        asked.append(list(names))
+        return {n: "good.svg" if n.startswith("Gama") else bad for n in names}
 
-    firms = [c | {"q": f"Q{i}"} for i, c in enumerate(SERBIA)]
-    plain = choose(tmp_path, Market({"RS": firms}, BELGRADE), teams())
     monkeypatch.setattr(Market, "find_logos", find)
-    got = choose(tmp_path, Market({"RS": firms}, BELGRADE), teams())
-    (names,) = asked
-    first, second, *_ = names
-    for i, t in got.items():
-        assert t["brand_info"] == plain[i]["brand_info"]
-        for k in ("sponsor", "back_sponsor"):
-            if t["brand_info"][k]["name"] == first:
-                assert t[k] == {"logo": "wp_" + brands.slug(first), "mode": "mono"}
-            else:
-                assert t[k] == plain[i][k]
+    monkeypatch.setattr(brands, "TRIES", 24)
+    got = choose(tmp_path, Market({"RS": rich()}, BELGRADE, no_multinationals()), teams(1))[1]
+    assert all(got["brand_info"][k]["name"].startswith("Gama") for k in ("sponsor", "back_sponsor"))
+    assert "logo" in got["sponsor"] and "logo" in got["back_sponsor"]
+    assert len(asked) <= 2  # those of a slot in one question
+
+
+def test_the_first_company_in_letters_when_the_next_ones_have_no_logo_either(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(Market, "find_logos", lambda self, names: asked.append(list(names)) or {})
+    got = choose(tmp_path, Market({"RS": rich()}, BELGRADE, no_multinationals()), teams(1))[1]
+    assert [len(a) for a in asked] == [brands.TRIES] * 2
+    assert [got["brand_info"][k]["name"] for k in ("sponsor", "back_sponsor")] == [a[0] for a in asked]
+    assert "text" in got["sponsor"] and "text" in got["back_sponsor"]
+
+
+def given(got):
+    """the companies on the shirts, front and back, with where they come from"""
+    slots = ("sponsor", "back_sponsor")
+    return [(g["brand_info"][k]["name"], g["brand_info"][k]["from"]) for g in got.values() for k in slots if k in g]
+
+
+def test_the_one_company_with_a_logo_does_not_dress_the_whole_league(tmp_path):
+    firms = rich()
+    firms[3]["logo"] = "good.svg"
+    names = [n for n, _ in given(choose(tmp_path, Market({"RS": firms}, BELGRADE), teams(8)))]
+    assert len(names) == 16 == len(set(names))
+
+
+@pytest.mark.parametrize(
+    "far, want",
+    [
+        ({"HR": 60, "PL": 60, "JP": 60}, {"region"}),  # Croatia is next to Serbia
+        ({"PL": 60, "JP": 60}, {"continent"}),
+        ({"HR": 4, "PL": 60}, {"region", "continent"}),
+    ],
+)
+def test_companies_of_the_neighbours_then_of_the_continent_before_one_twice(tmp_path, far, want):
+    """in a league no company is on two teams' shirts, also when the country has too few"""
+    web = Market({"RS": SERBIA[:20]} | {iso: foods(iso, n) for iso, n in far.items()}, broken=no_multinationals())
+    got = given(choose(tmp_path, web, teams(24, name="Vrh")))
+    names, where = [n for n, _ in got], {w for _, w in got}
+    assert len(names) == 48 == len(set(names)) and want <= where <= want | {"country", "shop"}
+    assert not any(n.startswith("JP") for n in names)
+
+
+def test_no_sponsor_rather_than_one_twice(tmp_path):
+    north = {"KP": [company("Air Koryo", 20, "airline")], "KR": foods("KR")}
+    names = [n for n, _ in given(choose(tmp_path, Market(north), teams(3, "The Northern Republic", name="Xy")))]
+    assert names.count("Air Koryo") == 1 and len(names) == len(set(names))
+    assert not any(n.startswith("KR") for n in names)
+
+
+def test_another_league_may_have_the_same_companies(tmp_path):
+    ts = teams(12) + teams(12, league="Zone League West", first=50)
+    web = Market({"RS": SERBIA}, broken=no_multinationals())
+    got = choose(tmp_path, web, ts)
+    first = {n for n, _ in given({i: g for i, g in got.items() if i < 50})}
+    assert first & {n for n, _ in given({i: g for i, g in got.items() if i >= 50})}
+
+
+def test_a_logo_found_since_takes_the_place_of_the_letters(tmp_path, monkeypatch):
+    """a shop of the town is no company to look for"""
+    monkeypatch.setattr(Market, "company_logos", lambda self: {}, raising=False)
+    monkeypatch.setattr(Market, "find_logos", lambda self, names: dict.fromkeys(names, "good.svg"))
+    made = []
+    for i, (name, q, where) in enumerate([("Alfa", "Q1", "near"), ("Beta", None, "real"), ("Bar", "Bar", "shop")]):
+        info = {"name": name, "q": q, "from": where, "kind": "food"}
+        letters = {"text": name, "font": "x.ttf"}
+        made.append({"id": i, "country": "Serbia", "sponsor": letters, "brand_info": {"sponsor": info}})
+    assert Chooser(Market(), tmp_path / "logos").again(made) == [0, 1]
+    assert [t["sponsor"].get("logo") for t in made] == ["wp_alfa", "wp_beta", None]
 
 
 def test_logos_asked_for_again(tmp_path, monkeypatch):
@@ -300,22 +388,47 @@ def test_a_logo_refused_by_eye_is_not_used(tmp_path, monkeypatch):
     assert ch.logo(company("Better", logo="better.svg")) == "wd_better"
 
 
+def makers(ch, n=60):
+    return [ch.maker(np.random.default_rng(i), "RS", 0, {}) for i in range(n)]
+
+
+class NoPictures(Market):
+    def picture(self, title):
+        raise WebError("not now")
+
+
 def test_a_maker_whose_logo_does_not_come(tmp_path):
-    import numpy as np
-
-    from flkm.fantasy.tables import table
-
     every = [n + s for n in table("brands")["makers"] for s in ("", " sportswear")]
-    ch = Chooser(Market(broken=every), tmp_path)
-    got = [ch.maker(np.random.default_rng(i), "RS", 0, {}) for i in range(12)]
+    got = makers(Chooser(NoPictures(broken=every), tmp_path), 12)
     assert not any("logo" in m for m in got) and len({m["text"] for m in got}) > 3
-    name, m = next((n, m) for n, m in table("brands")["makers"].items() if m.get("logo"))
-    (tmp_path / "mono").mkdir()
-    for x in table("brands")["makers"].values():
-        if x.get("logo"):
-            (tmp_path / "mono" / f"{x['logo']}.png").touch()
-    got = [ch.maker(np.random.default_rng(i), "RS", 0, {}) for i in range(12)]
-    assert any("logo" in m for m in got)
+
+
+def test_a_maker_has_its_mark_from_the_table_and_says_which_it_is(tmp_path):
+    names = table("brands")["makers"]
+    got = makers(Chooser(Market(), tmp_path))
+    macron = next(m for m in got if m["text"] == "Macron")
+    assert macron["logo"] == "mk_macron" and macron["brand"] == "Macron" and "style" not in macron
+    assert {m["brand"] for m in got} <= set(names)
+    for m in got:
+        for logo in names[m["brand"]].get("files", {}):
+            assert (tmp_path / "mono" / f"{logo}.png").is_file()
+
+
+def test_a_makers_mark_is_asked_for_once(tmp_path):
+    asked = []
+
+    class Counting(Market):
+        def picture(self, title):
+            asked.append(title)
+            return super().picture(title)
+
+    ch = Chooser(Counting(), tmp_path)
+    files = {"mk_a": "a.svg", "mk_b": {"file": "b.svg", "box": [0, 0, 50, 100]}}
+    ch._own_files(files)
+    ch._own_files(files)
+    assert asked == ["a.svg", "b.svg"]
+    with Image.open(tmp_path / "mono/mk_a.png") as a, Image.open(tmp_path / "mono/mk_b.png") as b:
+        assert b.width < a.width
 
 
 @pytest.mark.parametrize(
@@ -376,6 +489,7 @@ def test_banks_are_sponsors_only_when_asked_for(tmp_path):
 
 
 def test_banks_change_nothing_where_there_are_none(tmp_path):
-    web = Market({"RS": [company(f"Firm {i}", 9, "food", logo=f"{i}.svg") for i in range(24)]}, BELGRADE)
+    firms = [company(f"Firm {i}", 9, "food", logo=f"{i}.svg") | {"q": f"Q{i}"} for i in range(30)]
+    web = Market({"RS": firms}, BELGRADE)
     with_banks = Chooser(web, tmp_path / "logos", lambda s: None, banks=True).choose(teams())
     assert with_banks == choose(tmp_path, web, teams())

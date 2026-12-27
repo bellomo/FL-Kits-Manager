@@ -8,6 +8,8 @@ File names (both styles work):
 
 import os
 import re
+
+import cv2
 import numpy as np
 from PIL import Image, PngImagePlugin
 from scipy import ndimage
@@ -70,6 +72,16 @@ def garment_mask(a: np.ndarray, tol: int = 40) -> np.ndarray:
     d = np.abs(a[..., :3].astype(int) - np.array(background_colour(a))).sum(2)
     m = d > tol
     return m if m.any() else np.ones(m.shape, bool)
+
+
+def grown(im: Image.Image, size: int) -> Image.Image:
+    """what ImageFilter.MaxFilter(size) gives, much sooner on a wide one (one channel)"""
+    return Image.fromarray(cv2.dilate(np.asarray(im), np.ones((size, size), np.uint8)))
+
+
+def shrunk(im: Image.Image, size: int) -> Image.Image:
+    """what ImageFilter.MinFilter(size) gives, much sooner on a wide one (one channel)"""
+    return Image.fromarray(cv2.erode(np.asarray(im), np.ones((size, size), np.uint8)))
 
 
 def label_regions(mask: np.ndarray) -> tuple[np.ndarray, int]:
