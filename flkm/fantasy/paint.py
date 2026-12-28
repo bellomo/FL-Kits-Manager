@@ -86,9 +86,10 @@ def compose(run: Run, team: dict, slot: str, logos: Logos, choices: dict | None 
         ground = max((k.base, k.c1, k.acc), key=lambda c: cdist(c, colour))
         if style:
             fabric.taping(style, k.img, colour, maker.get("ridge"))
+        last = signs.SLEEVE_END if team.get("sleeve_sponsor") else signs.LAST
         for where, sign in wears["shirt"]:
             mark = marks.mark({"logo": wears["small"]}, logos) if wears["small"] else None
-            signs.on_shirt(k.img, where, sign, colour, ground, mark)
+            signs.on_shirt(k.img, where, sign, colour, ground, mark, last)
     if wears["logo"] != maker.get("logo"):
         team = team | {"maker": maker | {"logo": wears["logo"]}}
     _shorts(k, p, r, wears["shorts"])
@@ -265,9 +266,21 @@ def _marks(k, team, p, logos, choices=None, lost=None) -> list:
         out.append(place(maker, 1950, 1645, 34, 60, rotate=90))  # on the shorts, under the number
         for x in (265, 1783):
             out.append(place(maker, x, 935, *marks.room(logo, 3600, 80, 56)))
+    # after the others, so that these take the colours they had without them
+    if team.get("top_sponsor"):  # near the collar, over the name
+        top = version("top_sponsor", np.s_[780:860, 890:1160])
+        w, h = marks.room(marks.mark(top, logos, stack=True), 17000, 260, 80)
+        out.append(place(top, 1024, 822, w, h, rotate=180, panel=True))
+    if team.get("sleeve_sponsor"):  # the left arm's outer side, read from the cuff's side; short sleeves, then long
+        logo = marks.mark(team["sleeve_sponsor"], logos)
+        for x, y, size in ((1440, 965, 1), (1500, 392, 0.85)):
+            w, h = marks.room(logo, 9500 * size**2, 200 * size, 104 * size)
+            out.append(place(team["sleeve_sponsor"], x, y, h, w, rotate=90, panel=True))
     if lost is not None:
         names = [n for n, there in (("sponsor", sponsor), ("back_sponsor", back)) if there]
         names += ["maker", "maker_shorts", "maker_left", "maker_right"] if maker else []
+        names += ["top_sponsor"] if team.get("top_sponsor") else []
+        names += ["sleeve_sponsor", "sleeve_sponsor_long"] if team.get("sleeve_sponsor") else []
         lost |= dict(zip(names, place.lost))
     return out
 

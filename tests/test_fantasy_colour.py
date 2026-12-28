@@ -77,6 +77,18 @@ def test_an_away_pair_contrasts_with_the_home_shirt():
         assert abs(K.lum(b) - K.lum(club[0])) >= 60 and abs(K.lum(b) - K.lum(c)) >= 60
 
 
+def test_an_away_shirt_in_a_colour_of_its_own_keeps_one_of_the_club():
+    """a club in red and white may play away in yellow or sky blue, with red, white or black on it"""
+    club = [K.as_cloth(K.hexrgb(c)) for c in ("#c01020", "#f4f4f2", "#101418")]
+    other = 0
+    for i in range(60):
+        b, c, _ = K.away_pair(Run(), np.random.default_rng(i), club, [club[0]])
+        if K.hue(b) is not None and min(np.abs(b - q).sum() for q in club) > 100:
+            other += 1
+            assert K.hue(c) is None or any(np.array_equal(c, q) for q in club)
+    assert 6 < other < 40
+
+
 def test_a_keeper_clashes_with_nobody():
     worn = [(K.hexrgb("#c01020"), 1), (K.hexrgb("#f4f4f2"), 1), (K.hexrgb("#20c060"), 1), (K.hexrgb("#101418"), 0.55)]
     run = Run()

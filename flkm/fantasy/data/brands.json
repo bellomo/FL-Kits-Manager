@@ -228,6 +228,10 @@
   "New Balance": {"weight": [1, 0.3, 0.1], "more_in": {}, "logo": "mk_new_balance",
    "files": {"mk_new_balance": {"file": "New Balance logo.svg", "box": [0, 0, 100, 68]}}}
  },
+ "places": {
+  "back": {"back_sponsor+top_sponsor": 0.25, "back_sponsor": 0.27, "top_sponsor": 0.13, "": 0.35},
+  "sleeve": 0.55
+ },
  "town_shops": {
   "es": ["Panadería {}", "Hotel {}", "Ferretería {}", "Farmacia {}", "Radio {}", "Restaurante {}", "Transportes {}", "Clínica {}", "Supermercado {}", "Café {}"],
   "pt": ["Padaria {}", "Hotel {}", "Farmácia {}", "Rádio {}", "Restaurante {}", "Transportes {}", "Supermercado {}", "Café {}"],

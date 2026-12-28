@@ -30,7 +30,7 @@ from flkm.fantasy.tables import table
 from flkm.fantasy.web import slug
 
 FONT = "bahnschrift.ttf"
-MARKS = ("sponsor", "back_sponsor")
+MARKS = ("sponsor", "back_sponsor", "top_sponsor", "sleeve_sponsor")
 
 
 def coherent(team_id: int) -> dict:

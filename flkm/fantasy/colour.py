@@ -179,35 +179,43 @@ def third_pair(run, r, avoid):
     return b, c, src[i][2]
 
 
+LIKELY = 2  # real away shirts to choose from: more of them would make the rare colours frequent
+
+
 def away_pair(run, r, club, shown):
-    """(base, second colour, where from) of a real away shirt: far from the home shirt, each of the two a club colour
-    or a neutral; None if there is none"""
+    """(base, second colour, where from) of a real away shirt, so as often white, black or coloured as those are: far
+    from the home shirt, in a club colour or in another one, and then the second is the club's or a neutral. None if
+    there is none"""
     good, made, src = [], run.made("aways4"), palettes()["p2"]
-    for i in r.permutation(len(src))[:900]:
+    for i in r.permutation(len(src)):
         b, c = (from_lab(q) for q in src[i][:2])
-        if muddy(b) or muddy(c) or not _apart(b, c, shown, 70):
+        if muddy(b) or not _apart(b, WHITE if lum(b) < 128 else BLACK, shown, 60):
             continue
-        own, foreign, tints = [], False, 0
-        for q in (b, c):  # white, grey, black, night blue go with any club; any other colour becomes the club's
-            v = lab1(q)
-            if np.hypot(v[1], v[2]) > 12 and v[0] > 14:
-                tints += 1
-                q = min(club, key=lambda m: np.linalg.norm(lab1(m) - v))
-                w = lab1(q)
-                turn = abs((np.arctan2(w[2], w[1]) - np.arctan2(v[2], v[1]) + np.pi) % (2 * np.pi) - np.pi)
-                foreign |= bool(np.hypot(w[1], w[2]) < 12 or np.linalg.norm(w - v) > 30 or turn > 0.35)
-            own.append(q)
-        b, c = own
-        if foreign or not tints or not _apart(b, c, shown, 60):
+        b = _of_the_club(b, club)
+        mine = [q for q in club if abs(lum(b) - lum(q)) >= 60 and hue(q) is not None]
+        c = _of_the_club(c, club)
+        if not any(c is q for q in club) and (mine or hue(c) is not None):  # what says whose shirt it is
+            c = mine[r.integers(len(mine))] if mine else WHITE if lum(b) < 128 else BLACK
+        if not _apart(b, c, shown, 60):
             continue
-        near = min((float(np.linalg.norm(lab1(b) - m)) for m in made[-10:]), default=60)
-        good.append((near, i, b, c))
+        good.append((min((float(np.linalg.norm(lab1(b) - m)) for m in made[-10:]), default=60), i, b, c))
+        if len(good) == LIKELY:
+            break
     if not good:
         return None
-    good.sort(key=lambda t: -t[0])
-    _, i, b, c = good[r.integers(min(6, len(good)))]
+    _, i, b, c = max(good, key=lambda t: t[0])
     made.append(lab1(b))
     return b, c, src[i][2]
+
+
+def _of_the_club(q, club):
+    """the club's own colour when q is nearly that one, else q"""
+    v = lab1(q)
+    near = min(club, key=lambda m: np.linalg.norm(lab1(m) - v))
+    w = lab1(near)
+    turn = abs((np.arctan2(w[2], w[1]) - np.arctan2(v[2], v[1]) + np.pi) % (2 * np.pi) - np.pi)
+    grey = np.hypot(v[1], v[2]) <= 12 or np.hypot(w[1], w[2]) < 12
+    return q if grey or np.linalg.norm(w - v) > 30 or turn > 0.35 else near
 
 
 def _apart(b, c, shown, d) -> bool:

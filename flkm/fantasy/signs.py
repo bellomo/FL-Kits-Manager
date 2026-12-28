@@ -22,7 +22,8 @@ from flkm.fantasy.tables import table
 
 # metres before the shoulders' ridge; the makers' marks are astride it
 FORWARD = {"stripes": 0.009, "chevrons": 0.02, "dashes": 0.012, "dots": 0.008}
-SLEEVE_END = 0.255  # the stripes stop on the upper arm, not at the cuff
+SLEEVE_END = 0.255  # the stripes stop on the upper arm, not at the cuff; the sponsor of the sleeve is after it
+LAST = 0.305
 STRIPE, PITCH = 0.0065, 0.0245  # adidas's: half as wide, from the middle of one to that of the next
 MARKS = {"high": 0.17, "logo": 0.235}  # metres from the neck's middle of one mark alone: on the shoulder, on the sleeve
 SEAM_Y, SEAM_Z = [1.0, 1.1, 1.2, 1.3], [0.061, 0.050, 0.045, 0.024]  # the shirt's side seam
@@ -83,12 +84,13 @@ def readable(img: np.ndarray, shirt: list, colours: list):
     return best if reads(best) >= READS else max((np.full(3, 24.0), np.full(3, 250.0)), key=reads)
 
 
-def on_shirt(img: np.ndarray, where: str, sign: str, colour, ground, mark: Image.Image | None = None) -> None:
+def on_shirt(img: np.ndarray, where: str, sign: str, colour, ground, mark=None, last=LAST) -> None:
     """one sign on the shoulders ("arms"), down the sides or round the end of the sleeves ("cuffs"); mark: the picture
-    of "logo" and "high", "row", "band"; ground: the colour of the marks on a band"""
+    of "logo" and "high", "row", "band"; ground: the colour of the marks on a band;
+    last: where a row on the arms ends, metres from the neck's middle"""
     on, along, off = _place(where, sign)
     if where == "arms":
-        first, last, up = 0.115, 0.30, -C.AX
+        first, up = 0.115, -C.AX
     else:
         first, last, up = -1.34, -0.93, C.Y
     if where == "cuffs":
@@ -112,13 +114,13 @@ def on_shirt(img: np.ndarray, where: str, sign: str, colour, ground, mark: Image
             )
     else:
         if sign == "band":
-            img[on & (np.abs(off) < 0.021)] = colour
+            img[on & (np.abs(off) < 0.021) & ((along < last) | (last == LAST))] = colour
             colour = ground
         across = -np.sign(C.X) * off  # as who looks at that side reads it
         if sign in MARKS:
             _stamp(img, on, across, up + MARKS[sign], mark, colour, (0.068, 0.042))
             return
-        for m in np.arange(first + 0.02, last, STEP):
+        for m in np.arange(first + 0.02, last - 0.015, STEP):
             _stamp(img, on, across, up + m, mark, colour, (0.044, 0.030))
 
 

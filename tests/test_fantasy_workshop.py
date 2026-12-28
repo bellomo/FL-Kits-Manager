@@ -10,6 +10,7 @@ from PIL import Image
 from flkm.fantasy import FantasyError, cloth, workshop
 from flkm.fantasy import run as runs
 from flkm.fantasy.colour import hexrgb
+from flkm.fantasy.corrections import MARKS
 from flkm.fantasy.web import Web
 from flkm.game import kits
 
@@ -126,7 +127,7 @@ def test_an_invented_team_prepared(work):
     assert np.abs(hexrgb(t["colours"]["primary"]) - NAVY).max() < 10
     assert t["motif"]["why"] == "the club's name" and t["maker"]["text"] and t["sponsor"]["text"]
     assert (folder / "crests" / "101.png").is_file()
-    assert set(workshop.in_letters(folder)) == {t["sponsor"]["text"], t["back_sponsor"]["text"]}
+    assert set(workshop.in_letters(folder)) == {t[k]["text"] for k in MARKS if "text" in t.get(k, {})} != set()
 
 
 def test_the_kits_beside_count_as_used(work, tmp_path):

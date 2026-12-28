@@ -386,6 +386,28 @@ def test_kit_json_says_what_the_cloth_hides(tmp_path, monkeypatch):
     assert paint.hard_to_read({}) == []  # painted before
 
 
+MARK = {"logo": "block", "mode": "mono"}
+
+
+def test_the_sleeves_sponsor_is_on_the_left_arm_only_long_and_short(tmp_path, monkeypatch):
+    before = placed(tmp_path, monkeypatch, plain)[1]
+    got = placed(tmp_path, monkeypatch, plain, sleeve_sponsor=MARK)[1]
+    assert len(got) == len(before) + 2
+    (short, x, y), one = got[-2]
+    (_, x2, y2), two = got[-1]
+    assert 1380 < x < 1500 and 930 < y < 1000 and 1420 < x2 < 1580 and 340 < y2 < 440  # texture right: the left arm
+    assert one["rotate"] == two["rotate"] == 90 and one["color"] == two["color"]
+
+
+def test_the_sponsor_over_the_number_is_near_the_collar(tmp_path, monkeypatch):
+    lost = lost_on(tmp_path, monkeypatch, plain, back_sponsor=MARK, top_sponsor=MARK, sleeve_sponsor=MARK)
+    names = ["sponsor", "back_sponsor", "maker", "maker_shorts", "maker_left", "maker_right"]
+    assert list(lost) == [*names, "top_sponsor", "sleeve_sponsor", "sleeve_sponsor_long"]
+    got = placed(tmp_path, monkeypatch, plain, top_sponsor=MARK)[1]
+    (_, x, y), options = got[-1]
+    assert x == 1024 and 780 < y < 860 and options["rotate"] == 180
+
+
 def test_a_logo_with_nothing_to_see_is_lost():
     assert paint._shut(Image.new("RGBA", (20, 10)), np.zeros((10, 20, 3)), 0) == 1
 

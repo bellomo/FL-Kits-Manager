@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from flkm.fantasy import brands
 from flkm.fantasy.brands import Chooser
@@ -61,6 +61,13 @@ class Market:
         return _png(word())
 
 
+def tables_as_they_are():
+    import json
+    from importlib.resources import files
+
+    return json.loads((files("flkm.fantasy") / "data" / "brands.json").read_text(encoding="utf-8"))
+
+
 def _png(im):
     import io
 
@@ -96,6 +103,14 @@ def teams(n=12, country="Serbia", league="Super League", first=1, name="Beograd"
         }
         for i in range(n)
     ]
+
+
+@pytest.fixture(autouse=True)
+def places(monkeypatch):
+    """where the teams have sponsors besides the chest: under the number, as before; a test may change it"""
+    now = {"back": {"back_sponsor": 1}, "sleeve": 0}
+    monkeypatch.setitem(table("brands"), "places", now)
+    return now
 
 
 def choose(tmp_path, web, ts):
@@ -286,8 +301,8 @@ def test_the_first_company_in_letters_when_the_next_ones_have_no_logo_either(tmp
 
 
 def given(got):
-    """the companies on the shirts, front and back, with where they come from"""
-    slots = ("sponsor", "back_sponsor")
+    """the companies on the shirts, with where they come from"""
+    slots = brands.SLOTS
     return [(g["brand_info"][k]["name"], g["brand_info"][k]["from"]) for g in got.values() for k in slots if k in g]
 
 
@@ -313,6 +328,90 @@ def test_companies_of_the_neighbours_then_of_the_continent_before_one_twice(tmp_
     names, where = [n for n, _ in got], {w for _, w in got}
     assert len(names) == 48 == len(set(names)) and want <= where <= want | {"country", "shop"}
     assert not any(n.startswith("JP") for n in names)
+
+
+class Signs(Market):
+    """every logo is a sign, but a "long" one"""
+
+    def picture(self, title):
+        im = Image.new("RGBA", (1000, 1000))
+        ImageDraw.Draw(im).ellipse((50, 400, *((950, 520) if "long" in title else (350, 660))), "red")
+        return _png(im)
+
+
+def everywhere(places):
+    places |= {"back": {"back_sponsor+top_sponsor": 1}, "sleeve": 1}
+
+
+def test_chest_back_and_sleeve_have_different_companies(tmp_path, places):
+    everywhere(places)
+    web = Signs({"RS": [c | {"logo": "good.svg"} for c in foods("RS", 40)]}, BELGRADE, no_multinationals())
+    got = choose(tmp_path, web, teams(5))
+    for g in got.values():
+        assert set(brands.SLOTS) <= set(g) and len({g["brand_info"][s]["name"] for s in brands.SLOTS}) == 4
+    assert len({n for n, _ in given(got)}) == 20  # nor in the rest of the league
+
+
+def test_one_brand_under_two_names_is_not_twice_on_a_shirt(tmp_path, places):
+    everywhere(places)
+    two = [company(n, 40, "food") | {"q": n} for n in ("Zeta", "Zeta Mali", "Alpha")]
+    for i in range(1, 9):
+        got = choose(tmp_path, Market({"KP": two}), teams(1, "The Northern Republic", first=i, name="Xy"))
+        assert sorted(n.split()[0] for n, _ in given(got)) == ["Alpha", "Zeta"]
+
+
+def test_every_chest_has_its_sponsor_before_the_other_places(tmp_path, places):
+    everywhere(places)
+    few = {"KP": [company(f"Firm {i}", 20, "food") for i in range(4)]}
+    got = choose(tmp_path, Market(few), teams(3, "The Northern Republic", name="Xy"))
+    assert all("sponsor" in g for g in got.values()) and len(given(got)) == 4
+
+
+def test_real_shirts_do_not_all_have_sponsors_on_back_and_sleeves(tmp_path, places, monkeypatch):
+    says = tables_as_they_are()["places"]
+    places |= says
+    many = [c | {"logo": "good.svg"} for c in foods("RS", 400)]
+    got = choose(tmp_path, Signs({"RS": many}, broken=no_multinationals()), teams(100)).values()
+    share = {s: sum(s in g for g in got) / 100 for s in brands.SLOTS}
+    assert share["sponsor"] == 1 and 0.4 < share["back_sponsor"] < 0.65 and 0.25 < share["top_sponsor"] < 0.5
+    assert 0.4 < share["sleeve_sponsor"] < 0.7
+    assert 0.2 < sum(not {"back_sponsor", "top_sponsor"} & set(g) for g in got) / 100 < 0.5
+
+
+def test_on_the_sleeve_a_sign_never_letters_nor_a_long_wordmark(tmp_path, places):
+    """a company without one gives way to the next; none at all when nobody has a sign"""
+    everywhere(places)
+
+    def sleeves(*logos):
+        firms = [c | {"logo": logos[i % len(logos)]} for i, c in enumerate(foods("RS", 40))]
+        web = Signs({"RS": firms}, broken=no_multinationals())
+        folder = tmp_path / str(logos)
+        ch = Chooser(web, folder, lambda s: None)
+        return [g.get("sleeve_sponsor") for g in ch.choose(teams(6)).values()], folder
+
+    got, folder = sleeves("long.svg", None, "sign.svg")
+    assert sum(bool(g) for g in got) >= 4 and all("logo" in g for g in got if g)
+    for g in filter(None, got):
+        with Image.open(folder / g["mode"] / f"{g['logo']}.png") as im:
+            assert im.width < 1.5 * im.height
+    assert sleeves("long.svg", None)[0] == [None] * 6
+
+
+def test_a_sign_for_the_sleeve_comes_from_the_neighbours_when_the_country_has_none(tmp_path, places):
+    everywhere(places)
+    asked = []
+
+    class Near(Signs):
+        def find_logos(self, names):
+            asked.extend(names)
+            return {}
+
+    near = [c | {"logo": "sign.svg", "links": 40, "emp": 90000} for c in foods("HR", 12)]
+    web = Near({"RS": foods("RS", 60), "HR": near}, broken=no_multinationals())
+    got = choose(tmp_path, web, teams(6)).values()
+    assert all(g["brand_info"]["sleeve_sponsor"]["name"].startswith("HR") for g in got)
+    assert all(g["brand_info"][s]["name"].startswith("RS") for g in got for s in brands.SLOTS[:3])
+    assert not [n for n in asked if n.startswith("HR")]  # their logos are known: nothing to look for
 
 
 def test_no_sponsor_rather_than_one_twice(tmp_path):

@@ -124,6 +124,17 @@ def test_the_makers_mark_is_astride_the_ridge_and_wide(monkeypatch, sign, along)
     assert away.mean() == pytest.approx(along, abs=0.003)
 
 
+@pytest.mark.parametrize("sign", ["row", "band", "dashes"])
+def test_a_long_row_stops_before_the_sponsor_of_the_sleeve(monkeypatch, sign):
+    wear(monkeypatch, whole=True)
+    flat(monkeypatch, sign)
+    img = np.full((2048, 2048, 3), WHITE, np.float32)
+    mark = Image.new("RGBA", (60, 60), "white")
+    signs.on_shirt(img, "arms", sign, RED, WHITE, mark, last=signs.SLEEVE_END)
+    on = (img[..., 1] < 128) & (cloth.X > 0)
+    assert on.any() and cloth.AX[on].max() <= signs.SLEEVE_END + 0.001
+
+
 def test_three_chevrons_on_each_shoulder(monkeypatch):
     wear(monkeypatch, whole=True)
     flat(monkeypatch, "chevrons")
