@@ -75,6 +75,10 @@ in the corrections. The fantasy kits already installed are not counted.
   `traced.py` and `patterns.py` are traced: shapes and measures taken on the texture of one real shirt, drawn in code (no picture of it
   is kept). Plain geometry and craft patterns (greek, kente, wax, nordic, tartan...) stay as they were in `prints.py`.
   Designs are laid on the flat cloth (`FX`, `FY`, `U`, `V` of `cloth.py`), so their lines are straight, as on real textures.
+- Each recipe and each print has ten looks (`variants.py`): 0 as it was traced, 1-9 other sizes, slants, thicknesses and
+  fadings, by the family of the design. The cloth's coordinates change under it (`cloth.reshaped`), so its own code
+  draws it. A new design goes in one family of `RECIPE_KINDS` (a test says so) or, for a print, of `PRINT_KINDS`
+  (else it counts as rows and columns). `"kits": {"p1": {"variant": 3, "print_variant": 0}}` in a team fixes them.
 - The away kit is as often white, black or coloured as the real ones (`palettes.json`): in a club colour, or in another
   one with a club colour on it. The town's motif is tone on tone, or on halves, quarters, stripes, a sash (a quarter).
 - The away kit contrasts with the home one, light against dark, shorts and socks too. The third has colours the club

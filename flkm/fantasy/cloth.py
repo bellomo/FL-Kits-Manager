@@ -16,6 +16,7 @@ the sleeves. The points come from the game's own kit models (photokit/uvraster.p
   COLLARS   {collar model: mask of its texels}                     DENSITY  texels per metre on the body
 """
 
+import contextlib
 import sys
 from pathlib import Path
 
@@ -38,6 +39,18 @@ def __getattr__(name):  # only for names not set yet
     if name in NAMES:
         raise FantasyError("the cloth is not measured yet (cloth.ready)")
     raise AttributeError(name)
+
+
+@contextlib.contextmanager
+def reshaped(arrays: dict):
+    """for a while these arrays instead of the module's own: a design drawn then comes out larger, aslant..."""
+    here = globals()
+    own = {n: here[n] for n in arrays}
+    here.update(arrays)
+    try:
+        yield
+    finally:
+        here.update(own)
 
 
 def cache_file() -> Path:

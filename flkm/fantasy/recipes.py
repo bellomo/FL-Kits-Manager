@@ -13,6 +13,7 @@ import numpy as np
 
 from flkm.fantasy import cloth as C
 from flkm.fantasy import prints as P
+from flkm.fantasy import variants
 from flkm.fantasy.colour import as_cloth, cdist, contrast, hexrgb, hue, lum, shade, shade_all
 from flkm.fantasy.drawn import Sheet
 from flkm.fantasy.masks import band, noise, step, tri, voronoi
@@ -29,6 +30,9 @@ class Shirt:
         self.img[:] = base
         self.trim, self.cuff, self.collars, self.sides, self.pipe = None, None, None, None, None
         self.print_name, self.cover, self.sponsor_box = "", 0.0, None
+        self.look, self.print_look, self.dice = variants.Look(), 0, None  # as traced, unless `draw` says otherwise
+        self.recipe = ""
+        self.flat = {n: getattr(C, n) for n in variants.FLAT}  # the cloth itself, while a recipe sees it reshaped
 
     def known(self, names):
         """without the town's motif when the team has none"""
@@ -42,8 +46,31 @@ class Shirt:
 
     def put(self, mask, colour, where=None):
         where = C.SHIRT if where is None else where
-        a = (np.asarray(mask, np.float32) * where)[..., None]
+        mask = np.asarray(mask, np.float32)
+        if mask.ndim and self.look.weight != 1:
+            mask = variants.weighed(mask, self.look.weight, where)
+        if mask.ndim and self.look.fade and variants.kind(self.recipe) not in variants.PRINTED:
+            mask = mask * self.faded()
+        a = (mask * where)[..., None]
         self.img = self.img * (1 - a) + np.asarray(colour, np.float32) * a
+
+    def faded(self):
+        with C.reshaped(self.flat):
+            return variants.faded(self.look.fade)
+
+    def print_mask(self, name, fade, tonal=True):
+        """the print in one of its looks, on the cloth itself"""
+        kind = variants.kind(self.recipe)
+        if kind == "single":  # the design is the print: it has the design's look
+            return np.asarray(P.PRINTS[name](self.team, self.r), np.float32)
+        n = self.opts.get("print_variant", 0 if self.dice is None else None)
+        self.print_look = variants.choose(self.run, self.dice, "pv", name) if n is None else n
+        fades = fade is None and not self.look.fade
+        with C.reshaped(self.flat):
+            m = variants.print_mask(P.PRINTS[name], name, self.print_look, self.team, self.r, fades)
+        if self.look.fade and (tonal or kind in variants.PRINTED):  # else `put` does it
+            m = m * self.faded()
+        return m
 
     def tonal(self, where=None, s=None, fade=None, names=None):
         """a print in a shade of whatever cloth lies under it"""
@@ -51,14 +78,14 @@ class Shirt:
         w = names or P.TONAL
         name = self.opts.get("print") or pick(self.r, self.run.fresh(self.known(w), "pr"))
         self.print_name = name
-        m = P.PRINTS[name](self.team, self.r)
+        m = self.print_mask(name, fade)
         if name == "city":
             s = max(s or 1, 1) * 1.35
         elif (
             name in ("roads", "hexagons", "rings", "big_crest", "scales") or name in P.FINE
         ):  # fine shapes: a little stronger
             s = (s or 1) * 1.3
-        s = s if s is not None else self.r.uniform(0.75, 1.25)
+        s = (s if s is not None else self.r.uniform(0.75, 1.25)) * self.look.strength
         if fade is not None:
             m = m * fade
         a = np.asarray(m, np.float32) * where
@@ -67,7 +94,9 @@ class Shirt:
     def bold(self, colour, where=None, fade=None, names=None):
         name = self.opts.get("print") or pick(self.r, self.run.fresh(self.known(names or P.BOLD), "bo"))
         self.print_name = name
-        m = P.PRINTS[name](self.team, self.r)
+        m = self.print_mask(name, fade, tonal=False)
+        if self.look.strength != 1:  # here a print is thicker, or paler
+            m = m * 0.65 if self.look.strength < 1 else variants.weighed(m, 1.5, C.SHIRT)
         h = [hue(c) for c in (self.base, np.asarray(colour))]
         if (
             None not in h
@@ -371,7 +400,7 @@ def heart_stripe(k):  # a group of stripes on the crest's side, all the way down
 def chest_band(k):  # a band behind the sponsor, thin lines above and below
     y, h = 1.282, k.pick(0.05, 0.056)
     rows = C.YS[C.FRONT & (np.abs(C.FY - y) < 0.002) & (C.FAX < 0.04)]
-    k.sponsor_box = (440, int(2 * h * C.PX * 0.82), int(rows.mean()))
+    k.sponsor_box = (440, int(2 * h * C.PX * 0.82 * k.look.high), int(rows.mean()))
     k.tonal(s=0.7)
     where = C.BODY if k.chance(0.6) else C.FRONT
     k.put(band(C.FY - y, h), k.c1, where)
@@ -538,7 +567,7 @@ def quarters(k):  # four fields
 def _in_band(k, y, h):
     """the sponsor inside a band h either side of the height y"""
     rows = C.YS[C.FRONT & (np.abs(C.FY - y) < 0.002) & (C.FAX < 0.04)]
-    k.sponsor_box = (440, int(2 * h * C.PX * 0.82), int(rows.mean()))
+    k.sponsor_box = (440, int(2 * h * C.PX * 0.82 * k.look.high), int(rows.mean()))
 
 
 def cross(k):  # a cross through the shirt, the sponsor on its arm
@@ -2297,3 +2326,13 @@ KEEPER_W = {
     "side_blades": 0.8,
     "smear": 0.7,
 }
+
+
+def draw(k: Shirt, name: str, n: int = 0) -> None:
+    """the recipe `name` on the shirt, with its look n (variants.py)"""
+    k.look, k.recipe = variants.of_recipe(name, n), name
+    with C.reshaped(variants.cloth(k.look)):
+        RECIPES[name](k)
+    if k.sponsor_box and (k.look.turn or k.look.bow):  # less room in a band that leans or bends
+        w, h, y = k.sponsor_box
+        k.sponsor_box = (int(w * 0.75), int(h * 0.7), y)

@@ -14,13 +14,13 @@ from scipy import ndimage
 
 from flkm.fantasy import cloth as C
 from flkm.fantasy import crest as crests
-from flkm.fantasy import fabric, marks, signs
+from flkm.fantasy import fabric, marks, signs, variants
 from flkm.fantasy.brands import clean_name
 from flkm.fantasy.colour import BLACK, WHITE, as_cloth, cdist, hexrgb, hexs, lum, lums, shade
 from flkm.fantasy.marks import Logos
 from flkm.fantasy.plan import SHIRTS, number, plan
 from flkm.fantasy.readable import standout
-from flkm.fantasy.recipes import RECIPES, Shirt
+from flkm.fantasy.recipes import Shirt, draw
 from flkm.fantasy.run import Run, pick
 from flkm.photokit import texture
 
@@ -67,7 +67,10 @@ def compose(run: Run, team: dict, slot: str, logos: Logos, choices: dict | None 
     p = plan(run, team, slot)
     r = run.rng(team, number(slot), 4)
     k = Shirt(run, team, slot, r, p["base"], p["c1"], p["acc"], p["opts"])
-    RECIPES[p["recipe"]](k)
+    k.dice = run.rng(team, number(slot), 7)
+    ten = p["opts"].get("variant")
+    ten = variants.choose(run, k.dice, "rv", p["recipe"]) if ten is None else ten
+    draw(k, p["recipe"], ten)
     if k.print_name:
         for kind in ("pr", "bo"):
             run.count(kind, k.print_name)
@@ -113,7 +116,9 @@ def compose(run: Run, team: dict, slot: str, logos: Logos, choices: dict | None 
         "collar": int(model),
         "shape": shape,
         "element": p["recipe"],
+        "variant": ten,
         "texture": k.print_name,
+        "print_variant": k.print_look,
         "theme": p["from"],
         "fabric": grain,
         "crest": look,

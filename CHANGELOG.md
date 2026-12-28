@@ -25,6 +25,11 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   shattered pane, rings that keep the shape of a star, a dream catcher, palm branches, a leopard's coat, a winding
   labyrinth, dunes; a plain shield with the print all round it, a front shaped like a vase, wedges at the waist, an
   embroidered ribbon cut at the sponsor, a mountain chain, a flight of stars. The flash instead of the sash is broad, as on real shirts.
+- `fantasy`: **every recipe and every print in ten looks**: as traced, and nine more, larger or smaller, stretched, aslant,
+  flared, bent, thicker or thinner, fading towards the hem, the chest or the sides. Which nine goes by the kind of
+  design: a town's motif never leans, what is mirrored stays mirrored. A league seldom gets the same look twice.
+  `kit.json` says which ones (`variant`, `print_variant`); in a team's `kits` they may be fixed (0 is the traced one).
+  Kits made before have look 0 when they are painted again.
 - `fantasy`: **stripes, hoops and prints run straight on the cloth**, as on the textures of real kits. Before, they
   followed the bend of the body and came out wavy.
 - `fantasy`: **each maker's kits look like its real ones**. Its own signs are on the shoulders or the sides, the shorts

@@ -59,6 +59,7 @@ def _planned(team, slot, info, now) -> dict:
     opts = dict(team.get("kits", {}).get(slot, {}))
     if slot == city_slot(Run(), team) and not {"recipe", "print"} & set(opts) and "tradition" not in team:
         opts["print"] = "city"
+    opts |= {n: info.get(n, 0) for n in ("variant", "print_variant")}
     acc = hexrgb(opts["acc"]) if "acc" in opts else _accent(team, slot, base, c1)
     p = {"base": base, "c1": c1, "acc": acc, "recipe": info["element"], "opts": opts, "from": info.get("theme")}
     return p | paint.leg_colours(now)

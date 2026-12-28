@@ -109,9 +109,10 @@ def test_the_plan_as_kit_json_says_it(tmp_path, monkeypatch):
     now = np.zeros((2048, 2048, 3), np.int16)
     info = {"base": "#c01020", "c1": "#f4f4f2", "element": "tone_all"}
     p = remotif._planned(t, slot, info, now)
-    assert p["opts"] == {"print": "city"} and p["recipe"] == "tone_all" and p["from"] is None
+    traced = {"variant": 0, "print_variant": 0}  # a shirt of before the looks
+    assert p["opts"] == {"print": "city"} | traced and p["recipe"] == "tone_all" and p["from"] is None
     other = next(s for s in ("p1", "p2", "p3") if s != slot)
-    assert remotif._planned(t, other, info, now)["opts"] == {}
+    assert remotif._planned(t, other, info, now)["opts"] == traced
     assert remotif._planned(t | {"kits": {slot: {"acc": "#00ff00"}}}, slot, info, now)["acc"].tolist() == [0, 255, 0]
     red, white, dark = (hexrgb(c) for c in ("#c01020", "#f4f4f2", "#101418"))
     assert remotif._accent(t, "p3", red, white).tolist() == [244, 244, 242]
