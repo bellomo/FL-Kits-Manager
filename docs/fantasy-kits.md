@@ -55,7 +55,12 @@ in the corrections. The fantasy kits already installed are not counted.
   picture of that page whose file has the company's name, another name of it or its initials, then a file on Commons, by
   the whole name or by those others (the initials only when the file's page says the whole name). A company without a
   logo gives way to the next one drawn; after five without one, the first is written in letters.
-- **No company twice in a league**, front or back. When the country's are not enough: those of its region, then of the
+- **Places of the sponsors** (`places` in `data/brands.json`, as on 144 real teams looked at): the chest always; on the back
+  under the number (`back_sponsor`), over it (`top_sponsor`), both or none; on the left sleeve of about half of the teams
+  (`sleeve_sponsor`). Always different companies, the chests of the league served first. The sleeve has a sign, never
+  letters nor a logo more than 2.2 times as wide as high; when no company of the
+  country has one, a neighbour's, then one of the continent's; else it stays plain.
+- **No company twice in a league**, wherever it is on the shirt. When the country's are not enough: those of its region, then of the
   next regions and of the rest of the continent; at the very end a shirt without sponsor.
 - **Motif** (`cities.py`): what the town is known for (castle, bridge, mine, port, river...), from Wikidata.
 - **Kits made elsewhere** (`--beside <data folder>`): a league that has fantasy kits already, made in another data folder,
@@ -65,12 +70,19 @@ in the corrections. The fantasy kits already installed are not counted.
 
 ### What `paint` keeps to
 
-- 96 recipes and 83 prints, learned from 7929 real kits and 4650 Football Manager 3D kits; colours of real cloth
-  (`data/palettes.json`: 526 kits without maker and sponsor were left out).
+- 130 recipes and 157 prints, learned from 9702 real kits and 16745 Football Manager 3D kits; colours of real cloth
+  (`data/palettes.json`: 526 kits without maker and sponsor were left out). The newest recipes, `drawn.py` and
+  `traced.py` are traced: shapes and measures taken on the texture of one real shirt, drawn in code (no picture of it
+  is kept). Plain geometry and craft patterns (greek, kente, wax, nordic, tartan...) stay as they were in `prints.py`.
+  Designs are laid on the flat cloth (`FX`, `FY`, `U`, `V` of `cloth.py`), so their lines are straight, as on real textures.
+- The away kit is as often white, black or coloured as the real ones (`palettes.json`): in a club colour, or in another
+  one with a club colour on it. The town's motif is tone on tone, or on halves, quarters, stripes, a sash (a quarter).
 - The away kit contrasts with the home one, light against dark, shorts and socks too. The third has colours the club
   does not wear, bright, never brown or dull. The goalkeeper clashes with none of the three and has long sleeves.
 - Collar shape, recipe, print and number font come back seldom in a league.
-- Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. A mark that would not read
+- Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. The sponsor
+  over the number at y 822; the sleeve's at (1440, 965), on long sleeves at (1500, 392): a maker's row of signs on the
+  shoulders stops before it. A mark that would not read
   gets another colour, a field of plain cloth (the sponsor) or an outline. Letters the cloth hides wear a thin line, and
   so do letters of a mid tone (red, green) on cloth both light and dark. A logo in its own colours that the cloth
   swallows wears a line, or becomes its shape in a colour that reads; one all of one colour is always printed in the

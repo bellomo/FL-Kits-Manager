@@ -5,7 +5,10 @@ the sleeves. The points come from the game's own kit models (photokit/uvraster.p
 (<app data>/fantasy/cloth.npz): they are game data, never in the repository.
 
 `ready(game)` measures or loads them; then this module has, as arrays of the texture's size (2048):
-  X, Y, Z   the point (metres; X across, Y up, Z to the front)     U, V   the same flat, without stretching
+  X, Y, Z   the point (metres; X across, Y up, Z to the front)
+  U, V      the same on the flat cloth: rows and columns stay straight and even, as in the textures of real kits;
+            on the sleeves U runs across the arm and V along it
+  FX, FY    U and V on the body, X and Y on the sleeves: for designs that go from one to the other; FAX = abs(FX)
   XS, YS    the texel's column and row                             AX     abs(X)
   ZONE      {zone: mask} (photokit/texture.py)                     SHIRT, BODY, SLEEVE, FRONT, BACK, LOWER, RAGLAN
   REL       across the body: 0 in the middle, 1 at the side seam   RAG_D  above 0: the raglan part of the body
@@ -26,7 +29,8 @@ from flkm.photokit import models, texture, uvraster
 PX = 1279.0  # texels per metre along the flat cloth
 COLLAR_MODELS = {"crew": [1, 12, 37, 45, 56], "v": [2, 23, 49, 54, 69], "polo": [6, 26, 29, 51, 61]}  # by shape
 NAMES = (
-    "X Y Z U V XS YS AX ZONE SHIRT BODY SLEEVE FRONT BACK LOWER RAGLAN REL RAG_D SIDES SHOULDER ZMID COLLARS DENSITY"
+    "X Y Z U V FX FY FAX XS YS AX ZONE SHIRT BODY SLEEVE FRONT BACK LOWER RAGLAN REL RAG_D SIDES SHOULDER ZMID "
+    "COLLARS DENSITY"
 ).split()
 
 
@@ -83,6 +87,16 @@ def _mended(pos, used, body, lower):
     return pos
 
 
+def _height(y, ys, body, lower):
+    """the height of each row of the texture: the one it has along the middle of the front or of the back"""
+    v = np.empty_like(y)
+    for half in (lower, ~lower):
+        rows = np.flatnonzero((body & half)[:, 1024] & (y[:, 1024] > 1.05) & (y[:, 1024] < 1.42))
+        slope, start = np.polyfit(rows, y[rows, 1024], 1)
+        v[half] = (start + slope * ys[half]).astype(np.float32)
+    return v
+
+
 def edge(kind: str, y: np.ndarray) -> np.ndarray:
     """where a side panel of that shape begins (as REL) at each height"""
     return {
@@ -112,7 +126,7 @@ def use(pos: np.ndarray, used: np.ndarray, collars: dict[int, np.ndarray]) -> No
         "YS": ys,
         "AX": ax,
         "U": np.where(sleeve, (ys - 1024) / PX, (xs - 1024) / PX).astype(np.float32),
-        "V": np.where(sleeve, 1.75 - np.abs(xs - 1024) / PX, y).astype(np.float32),
+        "V": np.where(sleeve, 1.75 - np.abs(xs - 1024) / PX, _height(y, ys, body, lower)).astype(np.float32),
         "ZONE": zone,
         "SHIRT": body | sleeve,
         "BODY": body,
@@ -130,5 +144,8 @@ def use(pos: np.ndarray, used: np.ndarray, collars: dict[int, np.ndarray]) -> No
         "COLLARS": collars,
         "DENSITY": 1 / float(np.median(step)),
     }
+    values["FX"] = np.where(body, values["U"], x).astype(np.float32)
+    values["FY"] = np.where(body, values["V"], y).astype(np.float32)
+    values["FAX"] = np.abs(values["FX"])
     for name, value in values.items():
         setattr(sys.modules[__name__], name, value)

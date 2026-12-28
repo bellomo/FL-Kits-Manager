@@ -12,67 +12,92 @@ import re
 import numpy as np
 from PIL import Image
 from scipy import ndimage
-from scipy.spatial import cKDTree
 
 from flkm.fantasy import cloth as C
+from flkm.fantasy.drawn import (
+    MM,
+    cut_paper,
+    flashes,
+    lasers,
+    linocut,
+    roses,
+    splinters,
+    star_field,
+    sticks,
+    strokes,
+    veins,
+    vines,
+)
+from flkm.fantasy.masks import band, cells, hash2, noise, rot, step, tri
+from flkm.fantasy.traced import (
+    angular,
+    arrows,
+    bent_lines,
+    blossoms,
+    bolts,
+    bricks,
+    burst,
+    camo,
+    circuit,
+    contours,
+    cracked,
+    crumple,
+    diamonds,
+    dots_fade,
+    dotted_rays,
+    drybrush,
+    facets,
+    flow,
+    folds,
+    glitch,
+    halftone,
+    hatch,
+    hexagons,
+    interference,
+    leopard,
+    long_dashes,
+    marble,
+    maze,
+    mesh,
+    moire,
+    needles,
+    palms,
+    pixels,
+    rain,
+    rays,
+    ridges,
+    rings,
+    ripple,
+    roads,
+    scratch_stripes,
+    shard_panels,
+    shards,
+    skyline,
+    slashes,
+    splash,
+    sprinkle,
+    streaks,
+    string_net,
+    swirl,
+    terraces,
+    tesserae,
+    thorns,
+    triangles,
+    waves,
+    web,
+    steps,
+    spearheads,
+    links,
+    scallops,
+    net,
+    wicker,
+    hourglass,
+    brushwork,
+    woven,
+    zigbands,
+    zigzag,
+)
 from flkm.photokit import texture
-
-
-def noise(x, y, scale, seed=0, octaves=3):
-    """smooth noise -1..1 that repeats without a seam (fantasy._noise shows one where its grid ends)"""
-    g, out, tot = np.random.default_rng(seed), np.zeros_like(x, np.float32), 0.0
-    for o in range(octaves):
-        grid, s, a = g.uniform(-1, 1, (64, 64)).astype(np.float32), scale / 2**o, 0.5**o
-        out += a * ndimage.map_coordinates(grid, [(y / s) % 64, (x / s) % 64], order=3, mode="grid-wrap")
-        tot += a
-    return out / tot
-
-
-def step(d, soft=0.0008):
-    return np.clip(d / soft + 0.5, 0, 1)
-
-
-def band(d, half):  # 1 where |d| < half
-    return step(half - np.abs(d))
-
-
-def rot(a, u=None, v=None):
-    u, v = (C.U if u is None else u), (C.V if v is None else v)
-    a = np.radians(a)
-    return u * np.cos(a) + v * np.sin(a), -u * np.sin(a) + v * np.cos(a)
-
-
-def hash2(i, j, s=0):
-    h = np.sin(i * 12.9898 + j * 78.233 + s * 3.17) * 43758.5453
-    return h - np.floor(h)
-
-
-def _voronoi(s, r, k=3):
-    """distances to the k nearest of random points about s apart, and the nearest one's number (half resolution)"""
-    n = int(1.5 * 1.5 / s**2)
-    pts = np.stack([r.uniform(-0.9, 0.9, n), r.uniform(0.7, 2.0, n)], 1)
-    u, v = C.U[::2, ::2], C.V[::2, ::2]
-    d, i = cKDTree(pts).query(np.stack([u.ravel(), v.ravel()], 1), k=k, workers=4)
-
-    def up(a):
-        return np.repeat(np.repeat(a.reshape(*u.shape), 2, 0), 2, 1)
-
-    return [up(d[:, n]) for n in range(k)], up(i[:, 0])
-
-
-def facets(t, r):  # triangles, each a shade of its own
-    s = r.choice([0.045, 0.06, 0.085])
-    a, b = rot(r.choice([0, 15, 90]))
-    x, y = a / s, b / s * 1.1547
-    x = x - y / 2
-    i, j = np.floor(x), np.floor(y)
-    return np.round(hash2(i * 2 + ((x - i) + (y - j) > 1), j, r.integers(99)) * 3) / 3
-
-
-def slashes(t, r):  # slanted brush strokes
-    a, b = rot(r.choice([20, 35, 50, 65, -20, -35, -50]))
-    n = noise(a * 0.16, b * 1.5, r.choice([0.022, 0.035]), int(r.integers(999)), 2)
-    return step(n - r.choice([0.0, 0.12]), 0.12)
 
 
 def foliage(t, r):  # curling leaves and petals
@@ -82,63 +107,11 @@ def foliage(t, r):  # curling leaves and petals
     return step(np.sin(n * 17 + w1 * 5) - 0.1, 0.25)
 
 
-def roads(t, r):  # a city map: main roads, streets
-    (a, b, _), _i = _voronoi(0.10, r)
-    (c, d, _), _i = _voronoi(0.032, r)
-    return np.maximum(band(b - a, 0.0035), 0.75 * band(d - c, 0.0012))
-
-
-def cracked(t, r):  # large plates divided by clear lines
-    (a, b, _), i = _voronoi(r.choice([0.07, 0.1]), r)
-    return np.maximum(0.45 * (hash2(i, i) > 0.55), band(b - a, 0.004))
-
-
 def chevrons(t, r):  # stripes made of stacked chevrons
     w, p = r.choice([0.045, 0.06]), r.choice([0.05, 0.075])
     c = (C.U + w / 2) % w - w / 2
     f = ((C.V + np.abs(c) * r.choice([-1, 1]) * 0.9) / p) % 1
     return np.clip(f, 0, 1) * band(c, w * 0.42)
-
-
-def bolts(t, r):  # stripes broken into slanting blades
-    w, p = r.choice([0.036, 0.05]), r.choice([0.11, 0.15])
-    x = C.U + 0.35 * (C.V % p) * r.choice([-1, 1])
-    i = np.floor(x / w)
-    f = ((C.V / p) + 0.5 * (i % 2)) % 1
-    return (i % 2) * np.clip(f * 1.6, 0, 1)
-
-
-def hexagons(t, r):  # hexagons, each hatched its own way
-    s = r.choice([0.05, 0.065])
-    pts = np.array([[(i + 0.5 * (j % 2)) * s, 0.6 + j * s * 0.866] for i in range(-20, 20) for j in range(34)])
-    _, i = cKDTree(pts).query(np.stack([C.U[::2, ::2].ravel(), C.V[::2, ::2].ravel()], 1), workers=4)
-    i = np.repeat(np.repeat(i.reshape(*C.U[::2, ::2].shape), 2, 0), 2, 1) % 3
-    g = 0.0075
-    d = np.choose(i, [rot(0)[1], rot(60)[1], rot(120)[1]])
-    return band((d % g) - g / 2, g * 0.24)
-
-
-def maze(t, r):  # short thick dashes, block by block in another direction
-    s, g = r.choice([0.045, 0.06]), r.choice([0.011, 0.015])
-    a, b = rot(r.choice([0, 30]))
-    x, y = a / s, b / s * 1.1547
-    x = x - y / 2
-    i, j = np.floor(x), np.floor(y)
-    k = np.floor(hash2(i * 2 + ((x - i) + (y - j) > 1), j, r.integers(99)) * 3).astype(int)
-    d = np.choose(k, [rot(0)[1], rot(60)[1], rot(120)[1]])
-    return band((d % g) - g / 2, g * 0.27)
-
-
-def woven(t, r):  # a big basket weave with shaded blocks
-    s = r.choice([0.035, 0.05])
-    i, j = np.floor(C.U / s), np.floor(C.V / (s * 0.7))
-    f, h = C.U / s - i, C.V / (s * 0.7) - j
-    return np.where((i + j) % 2, f, 1 - h) * 0.9
-
-
-def streaks(t, r):  # torn camouflage
-    n = noise(C.U * 0.55, C.V * 1.7, r.choice([0.04, 0.06]), int(r.integers(999)), 4)
-    return 0.5 * step(n + 0.12, 0.03) + 0.5 * step(n - 0.16, 0.03)
 
 
 def scales(t, r):  # rows of drops
@@ -166,37 +139,10 @@ def tiles(t, r):  # a woven, ethnic tile: a random symmetric figure, repeated
     return np.where(odd, a[j % n, i % n], b[j % n, i % n]).astype(np.float32)
 
 
-def halftone(t, r):  # dots in slanting waves
-    s = r.choice([0.009, 0.012])
-    a, b = rot(45)
-    n = 0.5 + 0.5 * np.sin((C.U * r.choice([-1, 1]) * 0.8 + C.V) * 2 * np.pi / r.choice([0.14, 0.22]))
-    return step(0.12 + 0.36 * n - np.hypot((a / s) % 1 - 0.5, (b / s) % 1 - 0.5), 0.12)
-
-
-def waves(t, r):  # stacked waves
-    g, p, a = r.choice([0.05, 0.07]), r.choice([0.09, 0.13]), r.choice([0.008, 0.014])
-    y = C.V + a * np.sin(C.U * 2 * np.pi / p)
-    return step(((y % g) / g - 0.5) * g)
-
-
-def contours(t, r):  # landscape lines, thick
-    n = noise(C.U, C.V, r.choice([0.13, 0.17]), int(r.integers(999)), 2)
-    g = r.choice([0.12, 0.16])
-    return step(((n % g) / g - 0.55), 0.06)
-
-
 def smoke(t, r):
     s = int(r.integers(999))
     w1, w2 = noise(C.U, C.V, 0.12, s, 3), noise(C.U, C.V, 0.12, s + 1, 3)
     return np.clip(0.5 + 1.1 * noise(C.U + 0.1 * w1, C.V + 0.1 * w2, 0.09, s + 2, 4), 0, 1)
-
-
-def flow(t, r):  # long folds of silk
-    s = int(r.integers(999))
-    a, b = rot(r.choice([25, 40, -25, -40]))
-    w = noise(C.U, C.V, 0.25, s, 2)
-    n = noise(a * 0.22 + 0.02 * w, b + 0.05 * w, 0.045, s + 1, 2)
-    return np.clip(n * 1.8 + 0.25, 0, 1)
 
 
 def houndstooth(t, r):
@@ -205,11 +151,6 @@ def houndstooth(t, r):
     d = np.floor((C.U + C.V) / s * 2) % 2 == 0
     a, b = x < 1, y < 1
     return np.where(a & b, 1.0, np.where(~a & ~b, 0.0, d)).astype(np.float32)
-
-
-def splash(t, r):  # paint splashes
-    n = noise(C.U, C.V, r.choice([0.045, 0.07]), int(r.integers(999)), 5)
-    return step(n - 0.10, 0.03)
 
 
 def shadow_stripes(t, r):
@@ -242,21 +183,6 @@ def plaid(t, r):  # tonal checks
 def chequer(t, r):
     s = r.choice([0.035, 0.05])
     return ((np.floor(C.U / s) + np.floor(C.V / s)) % 2).astype(np.float32)
-
-
-def rays(t, r):  # rays from the crest or the hem, wider as they go
-    cu, cv = [(0.09, 1.40), (0, 0.98), (0, 1.55)][r.integers(3)]
-    n = int(r.choice([22, 30, 40]))
-    a = np.arctan2(C.V - cv, C.U - cu) / (2 * np.pi) * n
-    return band((a % 1) - 0.5, 0.25) * np.clip(np.hypot(C.U - cu, C.V - cv) / 0.12, 0, 1)
-
-
-def rings(t, r):  # rings round the crest, dashed
-    cu, cv = 0.09, 1.40
-    d, a = np.hypot(C.U - cu, C.V - cv), np.arctan2(C.V - cv, C.U - cu)
-    g = r.choice([0.018, 0.026])
-    k = np.floor(d / g)
-    return band((d % g) - g / 2, g * 0.24) * (np.sin(a * 6 + k * 0.55) > -0.4)
 
 
 def city(t, r):  # the town's own motif, in flat shapes (motifs.py, drawings.py; cities.py says which)
@@ -302,7 +228,7 @@ def big_crest(t, r, w=0.34, cx=None, cy=1.20):  # the crest blown up over the fr
     m = np.maximum(np.clip(edge / 160, 0, 1), (ndimage.maximum_filter(al, 7) - ndimage.minimum_filter(al, 7)))
     h = w * a.shape[0] / a.shape[1]
     cx = r.choice([0.0, 0.05, -0.05]) if cx is None else cx
-    u, v = (C.X - cx) / w + 0.5, (cy - C.Y) / h + 0.5
+    u, v = (C.FX - cx) / w + 0.5, (cy - C.FY) / h + 0.5
     ok = (u >= 0) & (u < 1) & (v >= 0) & (v < 1) & C.ZONE["body"] & C.LOWER
     q = ndimage.map_coordinates(m, [np.clip(v, 0, 1) * (a.shape[0] - 1), np.clip(u, 0, 1) * 399], order=1)
     return np.where(ok, q, 0).astype(np.float32)
@@ -311,36 +237,10 @@ def big_crest(t, r, w=0.34, cx=None, cy=1.20):  # the crest blown up over the fr
 # ---------------------------------------------------------------- second round, from all the 7900 real kits looked at
 
 
-def tri(x):  # 0 at whole numbers, 1 half way
-    return 1 - np.abs(2 * (x % 1) - 1)
-
-
-def cells(s, u=None, v=None, brick=False):
-    """square cells s wide: number across, number up, place inside each (-0.5..0.5)"""
-    u, v = (C.U if u is None else u), (C.V if v is None else v)
-    j = np.floor(v / s)
-    x = u / s + (0.5 * (j % 2) if brick else 0)
-    i = np.floor(x)
-    return i, j, x - i - 0.5, v / s - j - 0.5
-
-
-def leopard(t, r):
-    (a, b, _), i = _voronoi(r.choice([0.026, 0.036]), r)
-    n = noise(C.U, C.V, 0.012, int(r.integers(999)), 2)
-    e = (b - a) + 0.004 * n
-    return step(e - 0.004, 0.002) * (1 - step(e - 0.013, 0.002)) * (n > -0.35) + 0.45 * step(e - 0.013, 0.002)
-
-
 def zebra(t, r):
     s = int(r.integers(999))
     x = C.V * r.choice([26, 34]) + 1.5 * noise(C.U, C.V, 0.09, s, 2) + 3.2 * np.abs(C.U) * r.choice([-4, 4])
     return step(np.sin(x * 2 * np.pi / 2) - 0.15 + 0.5 * noise(C.U, C.V, 0.05, s + 1, 2), 0.2)
-
-
-def camo(t, r):  # round patches in three tones
-    s = int(r.integers(999))
-    k = r.choice([0.06, 0.09])
-    return np.maximum(0.5 * step(noise(C.U, C.V, k, s, 2) - 0.1, 0.02), step(noise(C.U, C.V, k, s + 1, 2) - 0.22, 0.02))
 
 
 def camo_pixel(t, r):
@@ -352,21 +252,6 @@ def camo_pixel(t, r):
 def herringbone(t, r):
     w, g = r.choice([0.03, 0.045]), r.choice([0.009, 0.013])
     return step(((C.V + np.abs((C.U % (2 * w)) - w)) % g / g - 0.5) * g)
-
-
-def zigzag(t, r):  # rows of zigzag, thick and thin in turn
-    p, g = r.choice([0.03, 0.05]), r.choice([0.026, 0.04])
-    y = C.V + tri(C.U / p) * p * 0.45
-    k = np.floor(y / g)
-    return band((y % g) - g / 2, np.where(k % 2, g * 0.26, g * 0.08))
-
-
-def diamonds(t, r):  # tall lozenges, each fading upwards
-    w, h = r.choice([(0.05, 0.10), (0.04, 0.06), (0.07, 0.12)])
-    a, b = C.U / w + C.V / h, C.U / w - C.V / h
-    i, j = np.floor(a), np.floor(b)
-    f = ((a - i) - (b - j)) / 2 + 0.5
-    return np.where((i + j) % 2, np.clip(f, 0, 1), 0.0)
 
 
 def lattice(t, r):  # crossed diagonal lines
@@ -395,12 +280,6 @@ def seigaiha(t, r):  # overlapping arcs
     return m
 
 
-def bricks(t, r):
-    h = r.choice([0.018, 0.028])
-    i, j, x, y = cells(h, C.U / 2.2, C.V, True)
-    return np.maximum(band(np.abs(y) - 0.5, 0.05), band(np.abs(x) - 0.5, 0.025)) + 0.35 * (hash2(i, j) > 0.7)
-
-
 def crosses(t, r):
     i, j, x, y = cells(r.choice([0.026, 0.038]), brick=True)
     a, b = np.abs(x), np.abs(y)
@@ -420,88 +299,10 @@ def dots(t, r):
     return step(r.choice([0.2, 0.28]) - np.hypot(x, y), 0.05)
 
 
-def dots_fade(t, r):  # dots growing towards the hem
-    i, j, x, y = cells(r.choice([0.011, 0.015]), *rot(45))
-    return step(np.clip(0.62 - (C.V - 0.98) * 1.25, 0.06, 0.62) - np.hypot(x, y), 0.1)
-
-
 def barcode(t, r):  # vertical lines of every width
     s = r.choice([0.006, 0.010])
     k = np.floor(C.U / s)
     return hash2(k, 0, r.integers(99)) ** 1.6
-
-
-def rain(t, r):  # short vertical dashes, dense below
-    s = r.choice([0.008, 0.012])
-    i = np.floor(C.U / s)
-    L = 0.05 + 0.05 * hash2(i, 5)
-    y = C.V / L + hash2(i, 1) * 7
-    return band((C.U / s) % 1 - 0.5, 0.26) * ((y % 1) < 0.35 + 0.45 * hash2(i, np.floor(y)))
-
-
-def glitch(t, r):  # torn horizontal bars
-    s = r.choice([0.006, 0.010])
-    j = np.floor(C.V / s)
-    L = 0.06
-    x = C.U / L + hash2(j, 3) * 9
-    return (hash2(np.floor(x), j, r.integers(99)) > 0.55) * np.clip(0.35 + hash2(j, np.floor(x)), 0, 1)
-
-
-def pixels(t, r):  # squares of random depth
-    s = r.choice([0.018, 0.028])
-    return np.round(hash2(np.floor(C.U / s), np.floor(C.V / s), r.integers(99)) * 4) / 4
-
-
-def marble(t, r):  # veins
-    s = int(r.integers(999))
-    n = noise(C.U + 0.06 * noise(C.U, C.V, 0.1, s, 3), C.V + 0.06 * noise(C.U, C.V, 0.1, s + 1, 3), 0.16, s + 2, 4)
-    return np.clip(1 - np.abs(n) * 16, 0, 1) + 0.35 * np.clip(1 - np.abs(n - 0.25) * 10, 0, 1)
-
-
-def crumple(t, r):  # large crystal faces, each with its light
-    k = r.choice([0.08, 0.12])
-    n = int(1.5 * 1.5 / k**2)
-    pts = np.stack([r.uniform(-0.9, 0.9, n), r.uniform(0.7, 2.0, n)], 1)
-    q = np.stack([C.U[::2, ::2].ravel(), C.V[::2, ::2].ravel()], 1)
-    _, i = cKDTree(pts).query(q, workers=4)
-    h, g = r.uniform(0, 2 * np.pi, n), r.uniform(0.2, 0.8, n)
-    m = g[i] + ((q - pts[i]) * np.stack([np.cos(h[i]), np.sin(h[i])], 1)).sum(1) / k * 0.7
-    return np.repeat(np.repeat(np.clip(m, 0, 1).reshape(*C.U[::2, ::2].shape), 2, 0), 2, 1).astype(np.float32)
-
-
-def shards(t, r):  # long sharp splinters
-    u, v = rot(r.choice([25, 40, -25, -40]))
-    n = int(1.5 * 1.5 / 0.05**2)
-    pts = np.stack([r.uniform(-1.4, 1.4, n * 2), r.uniform(-0.6, 0.9, n * 2)], 1)
-    q = np.stack([u[::2, ::2].ravel() * 1.6 - 0.6, v[::2, ::2].ravel() * 0.35], 1)
-    pts[:, 1] *= 0.35
-    _, i = cKDTree(pts).query(q, workers=4)
-    i = np.repeat(np.repeat(i.reshape(*C.U[::2, ::2].shape), 2, 0), 2, 1)
-    return np.round(hash2(i, i * 1.3) * 3) / 3
-
-
-def web(t, r):  # fine cracks running everywhere
-    (a, b, c), _ = _voronoi(r.choice([0.045, 0.06]), r)
-    (d, e, _), _i = _voronoi(0.018, r)
-    return np.maximum(band(b - a, 0.0022), 0.5 * band(e - d, 0.0008) * (c - a < 0.03))
-
-
-def circuit(t, r):  # tracks turning at right angles, dots at their ends
-    s = r.choice([0.020, 0.028])
-    i, j, x, y = cells(s)
-    q = np.floor(hash2(i, j, r.integers(99)) * 4)
-    line = np.where(
-        q == 0,
-        band(x, 0.09),
-        np.where(q == 1, band(y, 0.09), np.where(q == 2, band(np.where(np.abs(x) > np.abs(y), y, x), 0.09), 0)),
-    )
-    return np.maximum(line, (q == 3) * step(0.2 - np.hypot(x, y), 0.05))
-
-
-def ripple(t, r):  # vertical lines bent as if by a lens
-    g, s = r.choice([0.011, 0.016]), int(r.integers(999))
-    x = C.U + 0.035 * noise(C.U, C.V, 0.12, s, 1)
-    return step(((x % g) / g - 0.5) * g, 0.0015)
 
 
 def ripple_h(t, r):  # sound waves: horizontal lines, bent
@@ -535,17 +336,6 @@ def leaves(t, r):  # leaves with their rib, each turned its own way
     e = 0.17 * np.clip(1 - (p / 0.46) ** 2, 0, 1) - np.abs(q)
     ribs = band(q, 0.015) + band(((p + np.abs(q)) % 0.13) - 0.065, 0.012)
     return step(e, 0.03) * (1 - 0.8 * np.clip(ribs, 0, 1))
-
-
-def palms(t, r):  # tropical fans
-    s = r.choice([0.10, 0.14])
-    m = np.zeros_like(C.U)
-    for k in range(2):
-        i, j, x, y = cells(s, C.U + k * s / 2, C.V + k * s * 0.7, brick=True)
-        a, d = np.arctan2(y, x) + hash2(i, j, k + r.integers(99)) * 6.28, np.hypot(x, y)
-        fan = np.abs(np.sin(a * 6.5)) * (d < 0.49 * (0.75 + 0.25 * np.cos(a))) * (np.cos(a) > -0.75)
-        m = np.maximum(m, step(fan - 0.45, 0.2) * (1 - 0.4 * k))
-    return m
 
 
 def feathers(t, r):  # rows of feathers: barbs either side of a quill
@@ -665,13 +455,6 @@ def spiral(t, r):  # tie dye turned round one point
     return np.clip(0.5 + 0.8 * np.sin(a * 5 + d * 26 + 1.4 * noise(C.U, C.V, 0.05, int(r.integers(999)), 3)), 0, 1)
 
 
-def swirl(t, r):  # liquid ribbons
-    s = int(r.integers(999))
-    w1, w2 = noise(C.U, C.V, 0.16, s, 1), noise(C.U, C.V, 0.16, s + 1, 1)
-    q = noise(C.U + 0.12 * w1, C.V + 0.12 * w2, 0.12, s + 2, 1)
-    return step(np.sin(q * 26), 0.3)
-
-
 def rope(t, r):  # cable knit
     w, p = r.choice([0.028, 0.04]), r.choice([0.05, 0.07])
     x = (C.U % (w * 2)) - w
@@ -680,31 +463,11 @@ def rope(t, r):  # cable knit
     return np.maximum(m, 0.6 * band(np.abs(x) - w * 0.9, w * 0.05))
 
 
-def arrows(t, r):  # thin arrow heads in columns, pointing up
-    w, g = r.choice([0.034, 0.05]), r.choice([0.022, 0.032])
-    x = np.abs((C.U % w) - w / 2)
-    y = C.V + x * 0.9 + (np.floor(C.U / w) % 2) * g / 2
-    return band((y % g) - g / 2, g * 0.16) * (x < w * 0.42)
-
-
-def triangles(t, r):  # rows of small triangles, some missing
-    i, j, x, y = cells(r.choice([0.022, 0.034]), brick=r.random() < 0.5)
-    return step((0.45 - np.abs(x) * 1.0) - (y + 0.5) * 0.9, 0.04) * (y > -0.45) * np.where(hash2(i, j) > 0.25, 1, 0.35)
-
-
 def quilt(t, r):  # padded lozenges: light inside each
     s = r.choice([0.045, 0.065])
     a, b = rot(45)
     x, y = tri(a / s), tri(b / s)
     return np.clip(1.15 - 1.6 * np.sqrt(np.clip(x * y, 0, 1)), 0, 1)
-
-
-def hatch(t, r):  # pencil strokes in patches
-    s = int(r.integers(999))
-    k = np.floor((noise(C.U, C.V, 0.07, s, 1) + 1) * 3).astype(int) % 3
-    d = np.choose(k, [rot(30)[0], rot(-40)[0], rot(80)[0]]) + 0.002 * noise(C.U, C.V, 0.02, s + 1, 1)
-    g = 0.0075
-    return band((d % g) - g / 2, 0.0014)
 
 
 def confetti(t, r):  # short strokes thrown about
@@ -725,28 +488,398 @@ def stripes_shaded(t, r):  # stripes, each fading sideways
     return np.clip((C.U % w) / w, 0, 1)
 
 
-def ridges(t, r):  # mountain ridges one behind the other, from the chest down
-    m, s = np.zeros_like(C.U), int(r.integers(999))
-    for k in range(4):
-        top = 1.36 - 0.085 * k + 0.05 * noise(C.U, np.full_like(C.U, 0.3 + k), 0.09, s + k, 4)
-        m = np.where(C.V < top, (k + 1) / 4, m)
+# third and fourth round: measured on the textures of the real shirts that had nothing like them here (and drawn.py)
+
+
+def dotwave(t, r):  # dots in rows that run in waves, growing and dying out from row to row
+    g, long = r.choice([9.5, 12]) * MM, r.choice([400, 480]) * MM
+    v = C.V + 38 * MM * np.sin(2 * np.pi * C.U / long)
+    j = np.floor(v / g)
+    f = 0.5 + 0.5 * np.sin(2 * np.pi * (j * g) / (r.choice([190, 230]) * MM) + r.uniform(0, 6))
+    x, y = (C.U / g + 0.5 * (j % 2)) % 1 - 0.5, v / g - j - 0.5
+    return step(0.45 * f - 0.04 - np.hypot(x, y), 0.12)
+
+
+def aztec(t, r):  # columns of lozenges, one in the other, between slanting bars
+    w, h = 74 * MM, 47 * MM
+    i, j = np.floor(C.U / w), np.floor(C.V / h)
+    x, y = C.U / w - i - 0.5, C.V / h - j - 0.5
+    d = np.abs(x) + np.abs(y)
+    rhomb = np.maximum(d < 0.14, band(d - 0.27, 0.055)) + 1.0 * band(d - 0.45, 0.04)
+    e = np.abs(x) * 0.55 + np.abs(y + 0.55 * x)  # a bar leaning to one side, cut by a line
+    bars = (e < 0.40) * (np.abs(y + 0.55 * x - 0.03) > 0.045)
+    return np.clip(np.where((i + j) % 2, bars, rhomb) + band(np.abs(x) - 0.5, 0.014), 0, 1)
+
+
+def ogives(t, r):  # pointed scales one over the other: roofs in the middle, thin upright lines in the dark sides
+    w = r.choice([62, 74]) * MM
+    h, m = 0.66 * w, np.zeros_like(C.U)
+    j0 = np.floor(C.V / h)
+    for k in (3, 2, 1, 0):  # the lower rows lie over the upper ones
+        j = j0 + k
+        cu = (np.floor(C.U / w - 0.5 * (j % 2)) + 0.5 + 0.5 * (j % 2)) * w
+        x = np.abs(C.U - cu) / w
+        d = (j * h - C.V) / w - 0.60 * x
+        roof = band((d * 13) % 1 - 0.45, 0.33)
+        dark = 0.7 * band((x * 24) % 1 - 0.5, 0.17)
+        m = np.where(d > 0, np.where(x < 0.47 - 0.62 * d, roof, dark), m)
     return m
 
 
-def skyline(t, r):  # roofs and towers of a town at the hem
-    s = int(r.integers(99))
+def tread(t, r):  # rows of slanting blocks, some rows heavier than others
+    h, w = r.choice([18, 22]) * MM, r.choice([11, 14]) * MM
+    j = np.floor(C.V / h)
+    y = C.V / h - j - 0.5
+    x = (C.U / w + 0.55 * y + 0.37 * j) % 1 - 0.5
+    thin = 0.10 + 0.16 * (0.5 + 0.5 * np.sin(j * 1.1))
+    return np.maximum(step(np.abs(y) - 0.5 + thin, 0.06), step(np.abs(x) - 0.34, 0.08))
+
+
+def halftone_cloud(t, r):  # dots that swell until they join in long dark patches
+    s = r.choice([10, 13]) * MM
+    i, j, x, y = cells(s)
+    k = int(r.integers(999))
+    n = noise((i + 0.5) * s * 0.4, (j + 0.5) * s, 27 * MM, k, 3)
+    return step(np.clip(0.33 + 0.95 * n, 0, 0.75) - np.hypot(x, y), 0.12)
+
+
+def comets(t, r):  # long thin rays, parallel, each sharpened to a point
+    a, b = rot(r.choice([43, 50, 130, 137]))
+    g, long = r.choice([48, 62]) * MM, 430 * MM
+    i = np.floor(b / g)
+    f = (a / long + 0.37 * i + 0.3 * hash2(i, i, r.integers(99))) % 1
+    return band(((b / g) % 1 - 0.5) * g, 4.2 * MM * np.clip(1 - f / np.where(i % 3, 0.95, 0.5), 0, 1) ** 0.7)
+
+
+def knit(t, r):  # a thick jumper: plaits of leaning stitches, with ribs in the middle panel
+    w, g = r.choice([33, 40]) * MM, r.choice([14, 17]) * MM
+    x = tri(C.U / w)
+    y = (C.V / g + 1.1 * x) % 1 - 0.5
+    stitch = step(0.30 - np.abs(y) - 0.24 * np.abs(2 * x - 1) ** 2, 0.10)
+    rib = band((C.U / (6 * MM)) % 1 - 0.5, 0.30)
+    panel = step(0.115 + 0.12 * (C.V - 1.2) - np.abs(C.U), 0.01)
+    return stitch * (1 - 0.55 * panel * (1 - rib)) * (0.8 + 0.2 * panel)
+
+
+def basket(t, r):  # canes plaited aslant: each short bar goes under the next one
+    a, b = rot(r.choice([28, 40]))
+    s = r.choice([13, 17]) * MM
+    i, j, x, y = cells(s, a, b)
+    k = (i - j) % 6
+    flat = k < 3
+    n = np.where(flat, k, 5 - k)  # the place along the bar
+    p, q = np.where(flat, x, y), np.where(flat, y, x)
+    ends = np.maximum(band(p + 0.5, 0.19) * (n == 0), band(p - 0.5, 0.19) * (n == 2))
+    return np.maximum(np.maximum(band(np.abs(q) - 0.5, 0.19), ends), 0.5 * band(q, 0.09))
+
+
+def ribbons(t, r):  # two ribbons of fine lines twisted together, in rows; one is dark
+    a, b = rot(r.choice([-27, 27]))
+    long, g = r.choice([250, 300]) * MM, r.choice([165, 200]) * MM
+    j = np.floor(b / g)
+    y, w = (b / g - j - 0.5) * g, 2 * np.pi * (a / long + 0.5 * (j % 2))
     m = np.zeros_like(C.U)
-    for k, w in ((0, 0.036), (1, 0.028)):
-        i = np.floor(C.U / w + 0.5 * k)
-        x = np.abs(C.U / w + 0.5 * k - i - 0.5)
-        h = 1.06 + 0.13 * hash2(i, k, s) - 0.04 * k
-        kind = hash2(i, k + 5, s)
-        roof = np.where(
-            kind > 0.72, 0.055 * (1 - 2 * x), np.where(kind > 0.5, 0.028 * np.sqrt(np.clip(1 - 4 * x * x, 0, 1)), 0)
-        )
-        win = (np.abs((C.V / 0.014) % 1 - 0.5) < 0.22) & (np.abs((x * 5) % 1 - 0.5) < 0.22) & (C.V < h - 0.008)
-        m = np.where(C.V < h + roof, np.where(win, 0.25, 0.6 + 0.4 * k), m)
+    for side, dark in ((-1, 0), (1, 1)):
+        d = y - side * 34 * MM * np.sin(w)
+        half = (20 + 8 * np.abs(np.cos(w / 2))) * MM
+        lines = band((d / (6.5 * MM)) % 1 - 0.5, 0.40 if dark else 0.13)
+        shine = 0.55 + 0.45 * np.cos(w) if dark else 0.55
+        m = np.where(np.abs(d) < half, np.maximum(lines * shine, m * (1 - dark)), m)
     return m
+
+
+def zigwave(t, r):  # zigzag bands that run aslant and are squeezed into a sheaf of thin lines along a diagonal
+    side, g = r.choice([-1, 1]), r.choice([31, 36]) * MM
+    u, v = C.U * side, C.V - 1.33
+    s = (u - v * 0.78) / 1.27 + 0.02 * np.sin(v * 9)  # how far from the diagonal
+    tooth = 26 * MM * (tri((u + 0.25 * v) / (30 * MM)) - 0.5) * np.clip(np.abs(s) / 0.06, 0.1, 1)
+    w = (v + 0.32 * u + tooth) / g - 2.6 * np.tanh(s / 0.06)
+    return band(w % 1 - 0.5, 0.26)
+
+
+def panes(t, r):  # rounded tiles: large ones in the middle columns, small ones beside them
+    big, low = r.choice([84, 96]) * MM, r.choice([72, 84]) * MM
+    x = np.abs(C.U) % (2.5 * big)
+    wide = x < 2 * big
+    side = np.where(wide, big, big / 2)
+    x = np.where(wide, x % big, x - 2 * big)
+    k = (C.V / low) % 1.5
+    tall = k < 1
+    high = np.where(tall, low, low / 2)
+    y = np.where(tall, k, k - 1) * low
+    c = 20 * MM * np.where(wide & tall, 1, 0.7)
+    a = np.maximum(np.abs(x - side / 2) - side / 2 + c + 4 * MM, 0)
+    b = np.maximum(np.abs(y - high / 2) - high / 2 + c + 4 * MM, 0)
+    net = step(np.hypot(a, b) - c, 1.5 * MM)
+    _, _, p, q = cells(7 * MM, brick=True)
+    return np.maximum(net, 0.35 * step(0.3 - np.hypot(p, q), 0.1))
+
+
+def grain(t, r):  # level lines, one light and one less, that climb together over a hill on one side
+    g, side = r.choice([19, 23]) * MM, r.choice([-1, 1])
+    u = C.U * side - 0.075 - 0.035 * np.sin((C.V - 1.15) * 11)
+    hill = 62 * MM * np.exp(-((u / 0.05) ** 2)) - 20 * MM * np.exp(-(((u - 0.1) / 0.05) ** 2))
+    w = (C.V - hill) / g
+    return band(w % 1 - 0.5, 0.17) * np.where(np.floor(w) % 2, 1.0, 0.62)
+
+
+def weft(t, r):  # horizontal lines that thicken step by step, each column half a step from the next
+    w, high, g = r.choice([47, 60]) * MM, r.choice([130, 160]) * MM, r.choice([10, 12]) * MM
+    i, j = np.floor(C.U / w), np.floor(C.V / g)
+    f = (j * g / high + 0.5 * (i % 2)) % 1
+    return band((C.V / g) % 1 - 0.5, 0.06 + 0.42 * f)
+
+
+def shift_lines(t, r):  # fine lines that swell from one side to the edge of a great zigzag, where they stop
+    g, s = r.choice([8, 10]) * MM, int(r.integers(99))
+    j = np.floor(C.V / g)
+    edge = tri(j * g / (290 * MM)) * 300 * MM + 26 * MM * hash2(j, j, s)
+    f = ((C.U + edge) / (330 * MM)) % 1
+    return band((C.V / g) % 1 - 0.5, 0.04 + 0.42 * f**1.6)
+
+
+def arcs(t, r):  # fine arcs above and below, others on the sides; none where they would meet, along a cross
+    g = r.choice([10.5, 13]) * MM
+    u, v = np.abs(C.U), np.abs(C.V - 1.29)
+    f = np.arctan2(u, v)
+    ring = np.where(f < 0.72, np.hypot(u, v - 0.02), np.hypot(u + 0.16, v))
+    thick = 0.36 * np.clip((np.hypot(u, v) - 0.03) / 0.12, 0, 1) * np.clip(np.abs(f - 0.72) * 2.4, 0, 1)
+    return band((ring / g) % 1 - 0.5, thick) * (thick > 0.03)
+
+
+def fangs(t, r):  # slanting bands of light, a saw's teeth in their shadow, grass between them
+    a, b = rot(r.choice([-52, 52]))
+    g, p = r.choice([118, 140]) * MM, r.choice([95, 115]) * MM
+    j = np.floor(b / g)
+    y, x = b / g - j - 0.34, (a / p + 0.4 * j) % 1
+    grass = 0.35 + 0.35 * step(noise(C.U, C.V, 7 * MM, int(r.integers(999)), 2) - 0.02, 0.2)
+    return np.where(y < 0, 1.0, np.where(y < 0.52 * (1 - x), 0.0, grass))
+
+
+def halftone_fade(t, r):  # small slanting dots, dense in soft patches, gone in others
+    s = r.choice([15, 18]) * MM
+    i, j, x, y = cells(s, brick=True)
+    n = noise((i - 0.5 * (j % 2)) * s, j * s, 0.17, int(r.integers(999)), 1)
+    return step(np.clip(0.21 + 0.24 * n, 0, 0.34) - np.maximum(np.abs(x + 0.25 * y), np.abs(y)) * 0.9, 0.08)
+
+
+def squiggles(t, r):  # tall flames of liquid ink, some of them filled with a small fur
+    a, b = rot(r.choice([58, 122]))
+    s = int(r.integers(999))
+    w = noise(C.U, C.V, 0.07, s, 2)
+    n = noise(a * 0.32 + 0.02 * w, b + 0.009 * w, 16 * MM, s + 1, 1)
+    fur = step(noise(a * 0.6, b, 7 * MM, s + 2, 1), 0.2)
+    return step(n - 0.02, 0.05) * np.where(noise(C.U, C.V, 0.09, s + 3, 1) > 0.12, fur, 1)
+
+
+def scratches(t, r):  # melange yarn: short level threads of every shade
+    s = int(r.integers(999))
+    n = noise(C.U * 0.06, C.V, 2.6 * MM, s, 1) + 0.4 * noise(C.U * 0.03, C.V, 6 * MM, s + 1, 1)
+    return np.clip(0.4 + 1.6 * n, 0, 1)
+
+
+def cutouts(t, r):  # broad slanting brush strokes in three tones, torn at their ends
+    a, b = rot(r.choice([24, 36, -24, -36]))
+    s = int(r.integers(999))
+    w = noise(a * 0.5, b, 0.075, s, 2)
+    p, q = a * 0.24 + 0.012 * w, b + 0.022 * w
+    light = step(noise(p, q, 21 * MM, s + 1, 3) - 0.16, 0.04)
+    dark = step(noise(p, q, 15 * MM, s + 2, 3) - 0.14, 0.04)
+    return np.where(light > 0.5, 1.0, 0.45 * (1 - dark))
+
+
+def damask(t, r):  # lilies and thistles in turn, in a net of dashed lozenges
+    w, h = 132 * MM * r.choice([1, 1.2]), 104 * MM * r.choice([1, 1.2])
+    i, j, x, y = cells(1.0, C.U / w, C.V / h, brick=True)
+    net = band(np.abs(x) + 0.5 * np.abs(y) - 0.5, 0.017) * ((C.V / (7 * MM)) % 1 < 0.6)
+    u, v = np.abs(x) * w / h, y
+    mid = step(1 - np.hypot(u / 0.085, (v - 0.12) / 0.25), 0.1)  # the lily: a blade, two curls, a belt, a foot
+    ring = np.hypot(u - 0.17, v - 0.10)
+    curl = band(ring - 0.105, 0.042) * ((v > 0.02) | (u < 0.17))
+    foot = step(1 - np.hypot(u / 0.06, (v + 0.24) / 0.13), 0.1)
+    foot = np.maximum(foot, band(np.hypot(u - 0.13, v + 0.17) - 0.07, 0.03) * (v < -0.13))
+    lily = np.maximum(np.maximum(mid, curl), np.maximum(foot, band(v + 0.09, 0.028) * (u < 0.17)))
+    head = np.hypot(u / 0.19, (v - 0.06) / 0.17)
+    seeds = band((v * 14 + u * 14) % 1 - 0.5, 0.3) * band((v * 14 - u * 14) % 1 - 0.5, 0.3)
+    crown = (v > 0.18) * (v < 0.36 - 0.05 * tri(u * 16)) * (u < 0.6 * v + 0.02)
+    leaf = step(1 - np.hypot((u - 0.13 - 0.2 * (v + 0.2)) / 0.10, (v + 0.23) / 0.09), 0.1)
+    thistle = np.maximum(
+        np.maximum((head < 1) * (0.5 + 0.5 * seeds), crown), np.maximum(leaf, (u < 0.02) * (v < 0) * (v > -0.38))
+    )
+    return np.maximum(0.7 * net, np.where(j % 2, lily, thistle))
+
+
+# half of a front: centre, half sizes (texels from the middle and from the neck), lean
+PATCHES = (
+    (145, 112, 45, 72, -0.5),
+    (150, 275, 78, 45, -0.75),
+    (62, 388, 19, 30, 0.2),
+    (152, 425, 45, 33, 0.35),
+    (75, 432, 18, 28, -0.2),
+    (145, 530, 62, 40, -0.3),
+    (0, 90, 20, 62, 0.0),
+)
+
+
+def kaleido(t, r):  # dark patches, the left the mirror of the right, whose edges break up into rows of dashes
+    size = r.uniform(0.95, 1.2)
+    u = np.abs((C.U / size + 0.21) % 0.42 - 0.21) / MM
+    v = ((1.50 - C.V) / size / MM + r.uniform(-60, 60)) % 560
+    n = noise(u * MM, v * MM, 0.03, int(r.integers(999)), 2)
+    d = np.full_like(C.U, -9.0)
+    for x, y, a, b, turn in PATCHES:
+        for lap in (-560, 0, 560):
+            p, q = u - x, v - y - lap
+            c, s = np.cos(turn), np.sin(turn)
+            p, q = np.abs(p * c + q * s) / a, np.abs(q * c - p * s) / b
+            d = np.maximum(d, 1 - np.maximum(np.maximum(p, q), 0.68 * (p + q)))
+    d = d + 0.75 * n
+    row = v + 26 * np.cos(u / 95) + 10 * np.sin(v / 60)
+    dash = band((row / 9) % 1 - 0.5, 0.27) * band((u / 13 + 0.5 * (np.floor(row / 9) % 2)) % 1 - 0.5, 0.33)
+    return np.maximum(step(d - 0.06 + 0.07 * np.sin(row * 0.7), 0.04), dash * step(d + 0.5, 0.05) * 0.8)
+
+
+def twill(t, r):  # slanting stripes cut in lengths, a step wider or narrower at each cut
+    a, b = rot(r.choice([45, -45]))
+    g, long, s = r.choice([26, 34]) * MM, 95 * MM, r.integers(99)
+    j = np.floor(b / g)
+    k = np.floor(a / long + hash2(j, j, s))
+    y = b / g - j - 0.5
+    return band(y + 0.12 * (hash2(k, j, s + 1) - 0.5), 0.16 + 0.24 * hash2(j, k, s + 2))
+
+
+def shells(t, r):  # a net of hexagons, small on the chest, long and thick towards the hem
+    y = np.maximum((1.50 - C.V) / MM, -40) * r.choice([1, 1.15])
+    x = C.U / MM / (56 + 0.10 * y)
+    y = np.log1p(0.0062 * y) / 0.0062 / 72
+    d, e = np.full_like(C.U, 9.0), np.full_like(C.U, 9.0)
+    i0, j0 = np.floor(x), np.floor(y)
+    for i in (i0 - 1, i0, i0 + 1, i0 + 2):  # the two nearest centres of the net
+        for j in (j0 - 1, j0, j0 + 1, j0 + 2):
+            near = np.hypot((x - i) * 0.87, y - j - 0.5 * (i % 2) + 0.25)
+            e, d = np.minimum(e, np.maximum(d, near)), np.minimum(d, near)
+    edge, wide = e - d, 0.10 + 0.13 * np.clip((1.42 - C.V) / 0.3, 0, 1)
+    return np.maximum(step(wide - edge, 0.025), 0.6 * band(edge - wide - 0.07, 0.014))
+
+
+def bends(t, r):  # broad bands that sway like a flag, all together
+    side, long = r.choice([-1, 1]), r.choice([0.46, 0.55])
+    g = r.choice([72, 86]) * MM
+    x = C.U * side + 0.052 * np.sin(2 * np.pi * (C.V - 1.20) / long) - 0.12 * (C.V - 1.25)
+    return band((x / g) % 1 - 0.5, 0.20)
+
+
+def hatched_cubes(t, r):  # cubes in rows, each face hatched along one of its edges
+    w = r.choice([76, 92]) * MM
+    d, e = np.full_like(C.U, 9.0), np.full_like(C.U, 9.0)
+    for off in (0, 0.5):  # the nearest centre of a net of hexagons
+        x = C.U / w - np.round(C.U / w - off) - off
+        y = C.V / w - (np.round(C.V / w / 1.732 - off) + off) * 1.732
+        near = np.hypot(x, y) < np.hypot(d, e)
+        d, e = np.where(near, x, d), np.where(near, y, e)
+    turn = np.arctan2(d, e) / (2 * np.pi) * 3 % 3
+    a = np.floor(turn) * 2 * np.pi / 3
+    line = band(((d * np.cos(a) - e * np.sin(a)) * 11.5) % 1 - 0.5, 0.25)
+    side = np.maximum(np.abs(d), np.abs(d) * 0.5 + np.abs(e) * 0.866)
+    seam = np.abs(turn - np.round(turn)) * np.hypot(d, e) * 2.1
+    return line * step(np.minimum(0.475 - side, seam - 0.025), 0.02)
+
+
+def wave_dots(t, r):  # wavy hoops, each second one full of small dots and darker towards the hem
+    long, g = r.choice([128, 150]) * MM, r.choice([76, 90]) * MM
+    v = C.V + 6 * MM * np.sin(2 * np.pi * C.U / long) + 3 * MM * np.sin(4 * np.pi * C.U / long + 1)
+    f = (v / g) % 1
+    _, _, x, y = cells(13 * MM, brick=True)
+    dots = step(0.17 - np.hypot(x, y), 0.08)
+    return step(0.25 - np.abs(f - 0.5), 0.02) * (1 - 0.75 * dots) * np.clip(1.25 - (C.V - 1.0) * 1.7, 0.35, 1)
+
+
+def star_rings(t, r):  # rings around a sheriff's star, that keep its shape a long way out
+    u, v, size = C.U - 0.103, C.V - 1.405, 0.062
+    d = np.full_like(C.U, 9.0)
+    for i in range(5):
+        a, b, c = (np.pi / 2 + (i + k) * 2 * np.pi / 5 for k in (0, 0.5, 1))
+        p, q, z = ((k * np.cos(x), k * np.sin(x)) for k, x in ((size, a), (size * 0.45, b), (size, c)))
+        d = np.minimum(d, np.hypot(u - p[0], v - p[1]) - 0.008)
+        for m, n in ((p, q), (q, z)):
+            w = (n[0] - m[0], n[1] - m[1])
+            f = np.clip(((u - m[0]) * w[0] + (v - m[1]) * w[1]) / (w[0] ** 2 + w[1] ** 2), 0, 1)
+            d = np.minimum(d, np.hypot(u - m[0] - f * w[0], v - m[1] - f * w[1]))
+    return band((d / (r.choice([25, 32]) * MM)) % 1 - 0.62, 0.23) * (np.hypot(u, v) > size * 0.6)
+
+
+def zigzag_thin(t, r):  # one thin line that goes up and down like mountains, again and again
+    p, g = r.choice([148, 120]) * MM, r.choice([78, 60]) * MM
+    y = C.V - 0.95 * p / 2 * tri(C.U / p + 0.5)
+    return band((y / g) % 1 - 0.5, 0.055)
+
+
+def rosettes(t, r):  # tall lozenges in two shades, an embroidered rose on every light one
+    w, h = r.choice([80, 96]) * MM, r.choice([158, 180]) * MM
+    a, b = C.U / w + C.V / h, C.U / w - C.V / h
+    i, j = np.floor(a), np.floor(b)
+    x, y = (a - i + b - j - 1) / 2 * w, (a - i - b + j) / 2 * h
+    d, e = np.hypot(x, y) / (0.31 * w), np.arctan2(x, y)
+    edge = 0.86 + 0.14 * np.abs(np.cos(2.5 * e))
+    rose = band(d - edge, 0.055) + band(d - 0.62 * edge, 0.05) + step(0.24 - d, 0.05)
+    rose = rose + band((e / (2 * np.pi) * 5 + 0.5) % 1 - 0.5, 0.05) * (d > 0.3) * (d < edge)
+    light = (i + j) % 2
+    return np.where(light, 0.42 * np.clip(rose, 0, 1), 1.0)
+
+
+def trellis(t, r):  # a garden's lattice: broad laths on the slant, dark lozenges between them
+    g, half = r.choice([51, 62]) * MM, r.choice([0.36, 0.31])
+    a, b = rot(48)
+    a = C.U * np.sin(np.deg2rad(48)) - C.V * np.cos(np.deg2rad(48))
+    b = C.U * np.sin(np.deg2rad(48)) + C.V * np.cos(np.deg2rad(48))
+    return band((a / g) % 1 - 0.5, half) * band((b / g) % 1 - 0.5, half)
+
+
+def star_tiles(t, r):  # a net of hexagons with an embroidered star in each, here and there a round one
+    w, s = r.choice([48, 58]) * MM, int(r.integers(99))
+    d, e, i, j = np.full_like(C.U, 9.0), np.full_like(C.U, 9.0), 0, 0
+    for off in (0, 0.5):
+        n, m = np.round(C.U / w - off), np.round(C.V / w / 1.732 - off)
+        x, y = C.U / w - n - off, C.V / w - (m + off) * 1.732
+        near = np.hypot(x, y) < np.hypot(d, e)
+        d, e, i, j = (np.where(near, p, q) for p, q in ((x, d), (y, e), (n + 9 * off, i), (m, j)))
+    q, a = np.hypot(d, e), np.arctan2(d, e)
+    side = np.maximum(np.abs(d), np.abs(d) * 0.5 + np.abs(e) * 0.866)
+    star = step(0.40 * (0.42 + 0.58 * np.abs(np.cos(4 * a)) ** 1.5) - q, 0.04) * (q > 0.10)
+    star = np.maximum(star * (1 - 0.8 * band(np.abs(np.sin(4 * a)), 0.12) * (q > 0.16)), step(0.05 - q, 0.03))
+    disc = step(0.45 - q, 0.03) * (0.45 + 0.4 * band((q * 13) % 1 - 0.5, 0.25))
+    return np.maximum(np.where(hash2(i, j, s) < 0.14, disc, star), 0.4 * band(side - 0.5, 0.018))
+
+
+def ikat(t, r):  # woven lozenges between arrows and slanting bars, their colour melting sideways
+    w, h = r.choice([142, 165]) * MM, r.choice([100, 118]) * MM
+    x, y = np.abs(C.U / w - np.round(C.U / w)) * w / h, (C.V / h) % 1 - 0.5
+    d = np.abs(x) * 0.95 + np.abs(y + 0.02)
+    lozenge = step(0.40 - d, 0.02)
+    k = y + 0.5 - 0.75 * np.abs(x)
+    bars = band(((k + 0.5) % 1) - 0.62, 0.055) + band(((k + 0.5) % 1) - 0.80, 0.05)
+    melt = 0.55 + 0.45 * np.cos(C.U / (0.21 * w) * np.pi)
+    return np.clip(lozenge + bars * (d > 0.47), 0, 1) * np.clip(melt, 0.2, 1)
+
+
+def ridgelines(t, r):  # mountains: rows of small hatched peaks, then great arrows of thin lines
+    h, w = r.choice([245, 280]) * MM, r.choice([64, 78]) * MM
+    y = (C.V + 0.02) / h % 1 * h
+    row = np.floor(y / (17 * MM))
+    x = np.abs((C.U / w + 0.31 * row) % 1 - 0.5)
+    peak = step(1 - y / (17 * MM) % 1 - 2.1 * x, 0.06)
+    hatch = np.where(row % 2, 0.45, 0.3 + 0.7 * band(((C.U + C.V) / (4.2 * MM)) % 1 - 0.5, 0.27))
+    q = y - 0.155 * h / 0.245 + 0.085 * (np.abs(tri(C.U / 0.28 + 0.5)) - 0.5)
+    arrows = band((q / (15 * MM)) % 1 - 0.5, 0.27) * (np.abs(q - 40 * MM) < 38 * MM) * 0.6
+    return np.maximum(peak * hatch * (row < 8) * (q < 0), arrows)
+
+
+def dash_arrows(t, r):  # great arrows made of upright dashes, denser at their edges
+    g, h = r.choice([11, 14]) * MM, r.choice([210, 240]) * MM
+    i = np.floor(C.U / g)
+    q = ((C.V + 1.05 * np.abs((i + 0.5) * g)) / h + 0.03 * hash2(i, i, 5)) % 1
+    dash = band(((C.V + 1.4 * np.abs(i * g)) / (27 * MM)) % 1 - 0.5, 0.33) * band((C.U / g) % 1 - 0.5, 0.30)
+    return dash * np.where(q < 0.42, 0.5 + 0.5 * np.abs(q - 0.21) / 0.21, 0)
 
 
 PRINTS = {
@@ -835,6 +968,80 @@ PRINTS = {
         stripes_shaded,
         ridges,
         skyline,
+        lasers,
+        strokes,
+        veins,
+        dotwave,
+        linocut,
+        roses,
+        splinters,
+        flashes,
+        aztec,
+        ogives,
+        tread,
+        halftone_cloud,
+        vines,
+        comets,
+        knit,
+        basket,
+        ribbons,
+        zigwave,
+        panes,
+        grain,
+        weft,
+        shift_lines,
+        arcs,
+        fangs,
+        halftone_fade,
+        squiggles,
+        scratches,
+        cutouts,
+        damask,
+        kaleido,
+        twill,
+        shells,
+        bends,
+        hatched_cubes,
+        wave_dots,
+        star_rings,
+        zigzag_thin,
+        star_field,
+        rosettes,
+        trellis,
+        sticks,
+        star_tiles,
+        ikat,
+        ridgelines,
+        cut_paper,
+        dash_arrows,
+        burst,
+        shard_panels,
+        terraces,
+        interference,
+        moire,
+        dotted_rays,
+        folds,
+        mesh,
+        zigbands,
+        angular,
+        bent_lines,
+        needles,
+        drybrush,
+        string_net,
+        blossoms,
+        scratch_stripes,
+        sprinkle,
+        thorns,
+        tesserae,
+        long_dashes,
+        steps,
+        spearheads,
+        links,
+        scallops,
+        net,
+        wicker,
+        hourglass,
+        brushwork,
     )
 }
 # as a tone on the cloth: how often (what real shirts show most), all of them with flat, readable shapes
@@ -978,6 +1185,161 @@ BOLD |= {
     "dots_fade": 0.8,
     "zigzag": 0.4,
 }
+# third round
+TONAL |= {
+    "lasers": 0.8,
+    "strokes": 0.8,
+    "veins": 0.7,
+    "dotwave": 0.8,
+    "linocut": 0.9,
+    "roses": 0.5,
+    "splinters": 0.8,
+    "flashes": 0.5,
+    "aztec": 0.6,
+    "ogives": 0.6,
+    "tread": 0.5,
+    "halftone_cloud": 0.8,
+    "vines": 0.5,
+    "comets": 0.9,
+    "knit": 0.4,
+    "basket": 0.6,
+    "ribbons": 0.8,
+}
+BOLD |= {
+    "lasers": 0.7,
+    "strokes": 0.7,
+    "veins": 0.8,
+    "dotwave": 0.7,
+    "linocut": 0.5,
+    "roses": 0.4,
+    "splinters": 0.7,
+    "flashes": 0.4,
+    "aztec": 0.4,
+    "ogives": 0.4,
+    "halftone_cloud": 0.7,
+    "comets": 0.8,
+    "ribbons": 0.5,
+}
+# fourth round
+TONAL |= {
+    "zigwave": 1,
+    "panes": 0.7,
+    "grain": 0.8,
+    "weft": 0.9,
+    "shift_lines": 0.8,
+    "arcs": 0.9,
+    "fangs": 0.8,
+    "halftone_fade": 0.9,
+    "squiggles": 1,
+    "scratches": 0.9,
+    "cutouts": 1,
+    "damask": 1,
+    "kaleido": 0.6,
+    "twill": 0.7,
+    "shells": 0.7,
+}
+BOLD |= {
+    "zigwave": 0.9,
+    "grain": 0.4,
+    "weft": 0.4,
+    "shift_lines": 0.6,
+    "arcs": 0.6,
+    "fangs": 0.7,
+    "halftone_fade": 0.8,
+    "squiggles": 0.8,
+    "scratches": 0.7,
+    "cutouts": 0.9,
+    "damask": 0.5,
+    "kaleido": 0.4,
+    "shells": 0.4,
+}
+# variants of the ones above, as different on real shirts as another print
+TONAL |= {
+    "bends": 0.8,
+    "hatched_cubes": 0.8,
+    "wave_dots": 0.7,
+    "star_rings": 0.3,
+    "zigzag_thin": 0.7,
+    "star_field": 0.7,
+    "rosettes": 0.7,
+    "trellis": 0.7,
+    "sticks": 0.6,
+    "star_tiles": 0.6,
+    "ikat": 0.6,
+    "ridgelines": 0.6,
+    "cut_paper": 0.8,
+    "dash_arrows": 0.7,
+}
+BOLD |= {
+    "bends": 0.7,
+    "wave_dots": 0.6,
+    "star_rings": 0.3,
+    "trellis": 0.6,
+    "sticks": 0.6,
+    "star_tiles": 0.4,
+    "ikat": 0.5,
+    "cut_paper": 0.8,
+    "rosettes": 0.4,
+    "star_field": 0.5,
+}
+# traced on the shirts that stand for the largest groups of real ones without a print of theirs
+TONAL |= {
+    "burst": 0.7,
+    "shard_panels": 0.7,
+    "terraces": 0.7,
+    "interference": 0.7,
+    "moire": 0.7,
+    "dotted_rays": 0.7,
+    "folds": 0.7,
+    "mesh": 0.7,
+    "zigbands": 0.7,
+    "angular": 0.7,
+    "bent_lines": 0.7,
+    "needles": 0.7,
+    "drybrush": 0.7,
+    "string_net": 0.7,
+    "blossoms": 0.7,
+    "scratch_stripes": 0.7,
+    "sprinkle": 0.7,
+    "thorns": 0.7,
+    "tesserae": 0.7,
+    "long_dashes": 0.7,
+    "steps": 0.7,
+    "spearheads": 0.7,
+    "links": 0.7,
+    "scallops": 0.7,
+    "net": 0.7,
+    "wicker": 0.7,
+    "hourglass": 0.7,
+    "brushwork": 0.7,
+}
+BOLD |= {
+    "burst": 0.6,
+    "shard_panels": 0.6,
+    "terraces": 0.6,
+    "interference": 0.6,
+    "dotted_rays": 0.6,
+    "folds": 0.6,
+    "zigbands": 0.6,
+    "angular": 0.6,
+    "bent_lines": 0.6,
+    "needles": 0.6,
+    "drybrush": 0.6,
+    "string_net": 0.6,
+    "blossoms": 0.6,
+    "scratch_stripes": 0.6,
+    "sprinkle": 0.6,
+    "tesserae": 0.6,
+    "long_dashes": 0.6,
+    "steps": 0.6,
+    "spearheads": 0.6,
+    "links": 0.6,
+    "scallops": 0.6,
+    "net": 0.6,
+    "wicker": 0.6,
+    "hourglass": 0.6,
+    "brushwork": 0.6,
+}
 # small or thin shapes: as a tone they need more strength, and no second hue
 FINE = {
     "maze",
@@ -1011,4 +1373,42 @@ FINE = {
     "hexagons",
     "initials",
     "quilt",
+    "lasers",
+    "dotwave",
+    "linocut",
+    "splinters",
+    "aztec",
+    "ogives",
+    "tread",
+    "halftone_cloud",
+    "vines",
+    "knit",
+    "basket",
+    "roses",
+    "panes",
+    "grain",
+    "weft",
+    "arcs",
+    "halftone_fade",
+    "damask",
+    "twill",
+    "shells",
+    "hatched_cubes",
+    "zigzag_thin",
+    "star_tiles",
+    "sticks",
+    "ridgelines",
+    "dash_arrows",
+    "interference",
+    "moire",
+    "dotted_rays",
+    "mesh",
+    "string_net",
+    "scratch_stripes",
+    "sprinkle",
+    "long_dashes",
+    "links",
+    "net",
+    "hourglass",
+    "blossoms",
 }

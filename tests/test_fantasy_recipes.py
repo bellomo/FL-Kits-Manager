@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from fake_cloth import team, wear
 
+from flkm.fantasy import cloth as C
 from flkm.fantasy import recipes as R
 from flkm.fantasy.colour import hexrgb
 from flkm.fantasy.run import Run
@@ -34,10 +35,37 @@ def test_the_tables_name_recipes_that_exist():
     assert not R.CROSSING & R.CALM
 
 
+LEARNED = """chevrons_all diagonal_bars wedges deep_v stripes_raster stripes_hatched stripes_shift checks_low serrated
+    medallion body_map horizon angles diagonal_lines plume lightning mosaic
+    wide_band stripes_panel hoops_grow hoops_fade chest_waves belt funnel side_shields side_track
+    halves_bolt spatter cut_sash discs hoops_brush pins_glow speed_bars stripes_arrow""".split()
+
+
+@pytest.mark.parametrize("name", LEARNED)
+def test_a_design_of_the_real_shirts_shows_on_the_front(name, tmp_path, monkeypatch):
+    """each marks the front it is on, and never fills it"""
+    wear(monkeypatch)
+    assert sum(R.W[name]) > 0
+    for seed in range(12):
+        k = shirt(team(tmp_path), seed)
+        R.RECIPES[name](k)
+        share = (np.abs(k.img - RED).sum(-1) > 12)[R.C.FRONT].mean()
+        assert 0.005 < share < 0.95, (seed, share)
+
+
 def test_a_team_without_a_motif_gets_no_town(tmp_path, monkeypatch):
     wear(monkeypatch)
     k = shirt(team(tmp_path, motif=None), 1)
     assert k.known({"city": 1, "maze": 2}) == {"maze": 2} and k.known({"city": 1}) == {"dots_fade": 1}
+
+
+def test_the_towns_shirt_always_shows_its_motif(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    for recipe in R.CITY_RECIPES:
+        for seed in range(4):
+            k = shirt(team(tmp_path), seed, print="city")
+            R.RECIPES[recipe](k)
+            assert k.print_name == "city", recipe
 
 
 def test_two_far_hues_in_a_small_print_become_shades(tmp_path, monkeypatch):
@@ -63,3 +91,17 @@ def test_side_panels_with_a_line(tmp_path, monkeypatch):
     k.side(line=BLACK)
     colours = {tuple(c) for c in k.img.reshape(-1, 3)[::3]}
     assert {tuple(RED), tuple(WHITE), tuple(BLACK)} <= colours
+
+
+@pytest.mark.parametrize("name", ["stripes", "hoops", "sash", "checks", "big_v", "stripes_raster", "wide_band"])
+def test_a_design_follows_the_cloth_not_the_bend_of_the_body(name, tmp_path, monkeypatch):
+    """so its lines are as straight as on the textures of real kits"""
+    wear(monkeypatch)
+    drawn = []
+    for bend in (0, 0.3):
+        for key, value in {"X": C.X * (1 - bend * C.Y), "Y": C.Y + bend * C.X**2}.items():
+            monkeypatch.setitem(C.__dict__, key, value.astype(np.float32))
+        k = shirt(team(tmp_path), 3, print="shadow_hoops")
+        R.RECIPES[name](k)
+        drawn.append(k.img[C.BODY])
+    assert np.array_equal(*drawn)

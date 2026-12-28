@@ -8,8 +8,24 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   Wikipedia page, by its other names and initials on Commons, and for companies of which only the name is known. Only a
   file with a name of the company is taken: a page also shows the logos of its partners.
 - `fantasy`: a company without a logo gives way to the next one; the name in letters comes after five without one.
-- `fantasy`: **never the same company on two teams of a league**, front or back. When the country's are not enough they
+- `fantasy`: **never the same company on two teams of a league**, wherever it is on the shirt. When the country's are not enough they
   come from the neighbouring countries, then from the rest of the continent.
+- `fantasy`: **sponsors on the back and on a sleeve as often as on real shirts**: under the number, over it, both or
+  none, and on about half of the teams one sign on the left sleeve, never a name in letters. Every place has another
+  company, and the chests of a league are served first. Before, every team had one under the number and nothing else.
+- `fantasy`: **away shirts in as many colours as the real ones**: four in ten are neither white nor black (before, two),
+  in a club colour or in one of their own with the club's on it.
+- `fantasy`: the shirt with the town's motif is also in halves, quarters, stripes or with a sash. Before it was nearly
+  always tone on tone, and home shirts of two strong colours were fewer than on real teams.
+- `fantasy`: **34 more recipes and 74 more prints** (130 and 157 in all), and **38 of the older prints drawn anew**, each
+  traced on the texture of one real shirt: shapes, sizes and distances are measured there. The designs that recur on
+  real kits and had nothing like them here were found by comparing 26,447 real shirts of the game and of Football
+  Manager 3D packs. Among them: a block of colour behind the sponsor, stripes that stop at the sponsor, halves divided
+  by a flash, stripes that crumble into drops, hoops torn like a brush stroke, bars that end in a comb; roses, veins, a
+  shattered pane, rings that keep the shape of a star, a dream catcher, palm branches, a leopard's coat, a winding
+  labyrinth, dunes. The flash instead of the sash is broad, as on real shirts.
+- `fantasy`: **stripes, hoops and prints run straight on the cloth**, as on the textures of real kits. Before, they
+  followed the bend of the body and came out wavy.
 - `fantasy`: **each maker's kits look like its real ones**. Its own signs are on the shoulders or the sides, the shorts
   and the socks: adidas's three stripes and rings (now nobody else's), the mark of Puma, Macron, Kappa and Mizuno on
   each shoulder, hummel's three chevrons, Givova's symbol repeated, Jako's six shrinking discs, Select's dashes, Umbro's
@@ -18,7 +34,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   shirts. Puma no longer has a band down the side.
 - `fantasy`: the true marks of Macron, Jako, Lotto, New Balance, Select, Airness and Mizuno instead of their names in
   letters, and today's marks of adidas, Puma, Kappa and Le Coq Sportif.
-- `fantasy`: teams prepared before keep the maker's signs they had: their kits painted again are the same.
+- `fantasy`: teams prepared before keep the maker's signs they had. Painted again, their away shirt and the one with the
+  town's motif may come out with other colours or another design; kits not painted again stay as they are.
 - `fantasy`: a wide logo is written in letters only when it is more than seven times as wide as high (before, five).
 
 ## 0.8.0

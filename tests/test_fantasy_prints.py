@@ -29,6 +29,10 @@ def test_every_family_names_prints_that_exist():
         assert set(names) <= set(P.PRINTS)
 
 
+def test_every_print_may_be_drawn():
+    assert set(P.PRINTS) == set(P.TONAL) and len(P.PRINTS) == 157
+
+
 def test_noise_has_no_seam():
     x = np.linspace(-1, 1, 4001, dtype=np.float32)
     n = P.noise(x, np.zeros_like(x), 0.02)

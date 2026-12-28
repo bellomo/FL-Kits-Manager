@@ -3,7 +3,7 @@ import pytest
 from fake_cloth import team
 
 from flkm.fantasy import plan as N
-from flkm.fantasy.colour import cdist, lum
+from flkm.fantasy.colour import cdist, hue, lum
 from flkm.fantasy.recipes import CALM, CROSSING, FAMILY
 from flkm.fantasy.run import Run
 
@@ -70,6 +70,23 @@ def test_the_town_is_on_one_shirt(tmp_path):
     slot = N.city_slot(run, t)
     assert slot in N.SHIRTS and N.plan(run, t, slot)["opts"]["print"] == "city"
     assert N.city_slot(run, team(tmp_path, motif={"kind": "castle"})) is None  # no reason given: no motif of the town
+
+
+def test_a_town_on_the_home_shirt_does_not_always_mean_one_colour(tmp_path):
+    """as many shirts of two strong colours as the others and the real ones have: a quarter"""
+    two = "halves quarters slant split_level halves_fade stripes_print sash".split()
+    drawn = ((Run(), team(tmp_path, i + 1)) for i in range(400))
+    bold = [N.plan(run, t, "p1")["recipe"] in two for run, t in drawn if N.city_slot(run, t) == "p1"]
+    assert 0.17 < np.mean(bold) < 0.35
+
+
+def test_away_shirts_have_as_many_colours_as_real_ones(tmp_path):
+    """on real ones 43% are white, 17% black: not nearly all of them"""
+    away = [p[1]["base"] for p in plans(tmp_path, 120)]
+    white, black = (
+        np.mean([hue(b) is None and f(lum(b)) for b in away]) for f in (lambda v: v > 200, lambda v: v < 60)
+    )
+    assert 0.3 < white < 0.6 and 0.05 < black < 0.3 and 0.25 < 1 - white - black
 
 
 def test_a_teams_own_choices_win(tmp_path):

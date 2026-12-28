@@ -27,9 +27,10 @@ from flkm.fantasy.recipes import CALM, CITY_RECIPES, CROSSING, FAMILY, KEEPER_W,
 from flkm.fantasy.run import pick
 
 SHIRTS = ("p1", "p2", "p3")
+REAL = 0.7  # away shirts in the colours of a real one; the others in the club's that is farthest from the home shirt
 # recipes that cover much of the shirt with the second colour: not away when that is the home shirt's colour
 COVERING = """art_all art_body diagonal_all halves_print stripes_fade stripes_torn hoops_soft hoops_shrink v_yoke yoke
-    grade_top glow_sides spotlight raglan""".split()
+    grade_top glow_sides spotlight raglan chevrons_all wedges deep_v stripes_hatched""".split()
 # shorts and socks as real kits pair them: all in one colour, other shorts, both other, neutral shorts, other socks
 PAIRS = {
     "p1": (5, 2, 1.8, 0.7, 0.6),
@@ -105,7 +106,7 @@ def _away(run, team, r, club, own, fixed):
     if abs(lum(c1) - lum(base)) < 45:
         c1 = hexrgb(contrast(base))
     source = None
-    if "base" not in fixed and r.random() < 0.45:
+    if "base" not in fixed and r.random() < REAL:
         base, c1, source = away_pair(run, r, own, shown) or (base, c1, None)
     w = {n: v[1] for n, v in W.items()}
     if min(cdist(c1, h) for h in shown) < 60:  # the home colour may trim the away shirt, not cover half of it

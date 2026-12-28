@@ -71,3 +71,28 @@ def test_front_back_and_sides(monkeypatch):
     assert not (cloth.FRONT & cloth.BACK).any() and not (cloth.BODY & cloth.SLEEVE).any()
     assert set(cloth.SIDES) == {"gusset", "curve", "flare", "straight"}
     assert (cloth.REL[cloth.SIDES["straight"]] > 0.8).all()
+
+
+def test_a_level_line_is_straight_on_the_cloth_as_on_the_textures_of_real_kits(monkeypatch):
+    pos, used, collars = points()
+    pos[..., 1] += 0.4 * pos[..., 0] ** 2  # the cloth climbs towards the sides of the body
+    for name in cloth.NAMES:
+        monkeypatch.setitem(cloth.__dict__, name, None)
+    cloth.use(pos, used, collars)
+    for row in (300, 1300, 1600):
+        v = cloth.V[row][cloth.BODY[row]]
+        assert np.ptp(v) < 1e-5 and v[0] == pytest.approx(cloth.Y[row, 1024], abs=1e-3)
+    assert np.ptp(cloth.Y[1300][cloth.BODY[1300]]) > 0.01
+
+
+def test_the_flat_point_is_straight_on_the_body_and_the_bodys_own_on_the_sleeves(monkeypatch):
+    pos, used, collars = points()
+    pos[..., 0] *= 0.8  # the body turns away at the sides
+    for name in cloth.NAMES:
+        monkeypatch.setitem(cloth.__dict__, name, None)
+    cloth.use(pos, used, collars)
+    assert np.array_equal(cloth.FX[cloth.BODY], cloth.U[cloth.BODY])
+    assert np.array_equal(cloth.FY[cloth.BODY], cloth.V[cloth.BODY])
+    assert np.array_equal(cloth.FX[cloth.SLEEVE], cloth.X[cloth.SLEEVE])
+    assert np.array_equal(cloth.FY[cloth.SLEEVE], cloth.Y[cloth.SLEEVE])
+    assert np.array_equal(cloth.FAX, np.abs(cloth.FX))
