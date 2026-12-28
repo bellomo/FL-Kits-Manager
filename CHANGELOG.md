@@ -17,13 +17,14 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   in a club colour or in one of their own with the club's on it.
 - `fantasy`: the shirt with the town's motif is also in halves, quarters, stripes or with a sash. Before it was nearly
   always tone on tone, and home shirts of two strong colours were fewer than on real teams.
-- `fantasy`: **34 more recipes and 74 more prints** (130 and 157 in all), and **38 of the older prints drawn anew**, each
+- `fantasy`: **45 more recipes and 91 more prints** (141 and 174 in all), and **39 of the older prints drawn anew**, each
   traced on the texture of one real shirt: shapes, sizes and distances are measured there. The designs that recur on
   real kits and had nothing like them here were found by comparing 26,447 real shirts of the game and of Football
   Manager 3D packs. Among them: a block of colour behind the sponsor, stripes that stop at the sponsor, halves divided
   by a flash, stripes that crumble into drops, hoops torn like a brush stroke, bars that end in a comb; roses, veins, a
   shattered pane, rings that keep the shape of a star, a dream catcher, palm branches, a leopard's coat, a winding
-  labyrinth, dunes. The flash instead of the sash is broad, as on real shirts.
+  labyrinth, dunes; a plain shield with the print all round it, a front shaped like a vase, wedges at the waist, an
+  embroidered ribbon cut at the sponsor, a mountain chain, a flight of stars. The flash instead of the sash is broad, as on real shirts.
 - `fantasy`: **stripes, hoops and prints run straight on the cloth**, as on the textures of real kits. Before, they
   followed the bend of the body and came out wavy.
 - `fantasy`: **each maker's kits look like its real ones**. Its own signs are on the shoulders or the sides, the shorts

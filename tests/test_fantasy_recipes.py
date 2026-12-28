@@ -38,7 +38,9 @@ def test_the_tables_name_recipes_that_exist():
 LEARNED = """chevrons_all diagonal_bars wedges deep_v stripes_raster stripes_hatched stripes_shift checks_low serrated
     medallion body_map horizon angles diagonal_lines plume lightning mosaic
     wide_band stripes_panel hoops_grow hoops_fade chest_waves belt funnel side_shields side_track
-    halves_bolt spatter cut_sash discs hoops_brush pins_glow speed_bars stripes_arrow""".split()
+    halves_bolt spatter cut_sash discs hoops_brush pins_glow speed_bars stripes_arrow
+    keeper_shield vase side_blades star_drift folk_band smear peaks
+    sash_scratched ribbon_cut lozenge_column stripes_under""".split()
 
 
 @pytest.mark.parametrize("name", LEARNED)

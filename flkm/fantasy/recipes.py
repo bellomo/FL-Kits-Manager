@@ -1667,6 +1667,143 @@ def stripes_arrow(k):  # broad stripes cut to a point above and below the sponso
     _trims(k, 0.35)
 
 
+def _mirror(points):
+    """the outline whose left half this is, from the top down"""
+    return [*points, *((-x, y) for x, y in points[::-1])]
+
+
+def keeper_shield(k):  # a plain shield down the front, a print all round it and on the sleeves
+    low = k.pick(1019, 1019, 1075)
+    m = _cut([_mirror([(-232, 1440), (-222, 1380), (-150, low + 60), (-112, low + 6), (-98, low)])])
+    if k.chance(0.7):
+        k.tonal(s=1.5, names={"nested_cells": 3, "angular": 1, "facets": 1, "labyrinth": 1, "bent_lines": 1})
+    else:
+        k.bold(shade(k.base, 3), names={"nested_cells": 1, "shard_panels": 1})
+    k.put(m, k.base, C.FRONT)
+    k.put(1.0, k.base, C.BODY & (C.FY > 1.44))
+    k.cover, k.trim, k.cuff = 0.1, k.base, k.pick(k.base, k.c1)
+
+
+def vase(k):  # the front a vase in the second colour: narrow at the neck, wide under the arms, narrow at the hem
+    v = [1.60, 1.499, 1.455, 1.40, 1.330, 1.23, 1.121, 1.02, 0.933, 0.80]
+    u = [0.10, 0.125, 0.175, 0.225, 0.242, 0.222, 0.169, 0.135, 0.110, 0.105]
+    k.put(1.0, k.c1)
+    d = np.interp(C.V, v[::-1], u[::-1]) - np.abs(C.U)
+    k.put(step(d), k.base, C.FRONT)
+    k.tonal(C.FRONT & (d > 0), s=0.8)
+    if k.chance(0.5):
+        k.put(band(d, 0.0022), _second(k), C.FRONT)
+    k.trim, k.cuff, k.cover = k.pick(k.base, k.c1), k.c1, 0.45
+
+
+def side_blades(k):  # a wedge that comes in at the waist from each side, a bright blade under it
+    wedge = [(-262, 1410), (-133, 1172), (-262, 960)]
+    blade = [(-178, 1096), (-133, 1172), (-262, 930), (-262, 1010)]
+    k.tonal(s=0.4)
+    under, over = k.pick((shade(k.base, 2.2), k.c1), (k.c1, _second(k)))
+    k.put(_cut([wedge, _flip(wedge)]), under, C.FRONT)
+    k.put(_cut([blade, _flip(blade)]), over, C.FRONT)
+    _trims(k, 0.15)
+
+
+def star_drift(k):  # a flight of stars, small at the shoulder and larger towards the opposite side of the hem
+    side, stars = k.pick(-1, 1), []
+    for i in range(9):
+        for j in range(int(1.6 + i * 0.75)):
+            x = -205 + j * 58 + k.r.uniform(-14, 14)
+            y = 1375 - i * 52 + k.r.uniform(-14, 14)
+            size, a = 15 + 1.7 * i + k.r.uniform(0, 7), k.r.uniform(0, 1.2)
+            t = a + np.arange(10) * np.pi / 5
+            q = size * np.where(np.arange(10) % 2, 0.38, 1.0)
+            stars.append(list(zip(x + 1.15 * q * np.cos(t), y + q * np.sin(t), strict=True)))
+    m = _cut(stars, side)
+    k.put(m, k.pick(k.c1, shade(k.base, 2.2), shade(k.base, 2.2)), C.FRONT)
+    _trims(k, 0.15)
+
+
+def folk_band(k):  # a band over the chest between two woven ribbons, a print in the yoke above it
+    dark, bright = k.c1 * 0.25, _second(k) if lum(_second(k)) > 90 else as_cloth(hexrgb("#f0f0f0"))
+    k.tonal(C.SHIRT & (C.FY > 1.44), s=1.2, names={"greek": 1, "bogolan": 1, "kente": 1, "nordic": 1, "zigbands": 1})
+    k.put(band(C.FY - 1.385, 0.052), k.c1, C.BODY)
+    for y in (1.445, 1.325):
+        k.put(band(C.FY - y, 0.013), dark, C.BODY)
+        x = np.abs((C.FX / 0.030) % 1 - 0.5) * 0.030
+        k.put(step(0.0085 - x - np.abs(C.FY - y)), bright, C.BODY)
+        k.put(band(np.abs(C.FY - y) - 0.0115, 0.0012), bright, C.BODY)
+    _trims(k, 0.25)
+
+
+def smear(k):  # two smears of light blown in from one side, one colour over the other
+    side, s = k.pick(-1, 1), int(k.r.integers(999))
+    x = C.FX * side
+    blow = 0.05 * noise(C.FX * 0.12, C.FY, 0.011, s, 2) + 0.05 * noise(C.FX, C.FY, 0.06, s + 1, 2)
+    k.tonal(s=0.4)
+    for y, high, reach, colour in ((1.375, 0.085, 0.02, k.c1), (1.21, 0.10, 0.05, _second(k))):
+        away = np.maximum(np.abs(C.FY - y - 0.25 * (x - 0.2)) - high, 0)
+        k.put(np.clip((x - reach + blow - 1.6 * away) / 0.13, 0, 1) ** 1.2, colour, C.FRONT)
+    _trims(k, 0.2)
+
+
+def peaks(k):  # the line of a mountain chain across the front, snow on one side of each top
+    top = [(-262, 1318), (-223, 1322), (-185, 1300), (-140, 1290), (-92, 1306), (-52, 1346), (-25, 1357), (38, 1342)]
+    top += [(72, 1312), (110, 1279), (163, 1300), (200, 1312), (225, 1332), (262, 1322)]
+    snow = [6, 9, 8, 5, 9, 38, 5, 4, 4, 5, 9, 8, 7, 6]
+    side, down = k.pick(-1, 1), k.pick(0, 0.20, 0.25)
+    k.tonal(s=0.5)
+    jag = k.r.uniform(0.7, 1.3, len(top))
+    low = [(x - 5, y - h * j) for (x, y), h, j in zip(top, snow, jag, strict=True)]
+    if k.chance(0.5):  # and the mountain itself, a shade away
+        k.put(_cut([[*top, (262, 700), (-262, 700)]], side, down), shade(k.base, 1.4), C.FRONT)
+    k.put(_cut([[*top, *low[::-1]]], side, down), k.c1, C.FRONT)
+    _trims(k, 0.08)
+
+
+def sash_scratched(k):  # a sash scraped along its way: loose scratches beside it, folds of shade behind
+    side = k.pick(-1, 1)
+    x, y = 0.86 * C.FX * side - 0.51 * (C.FY - 1.25), 0.51 * C.FX * side + 0.86 * (C.FY - 1.25)
+    k.put(np.clip(np.sin(x / 0.013 + 2.5 * np.sin(y * 7)) - 0.35, 0, 1) * 0.8, shade(k.base, 1.2), C.FRONT)
+    k.put(step(0.043 - np.abs(x)), k.c1, C.BODY)
+    k.put(band(x - 0.018 + 0.02 * y, 0.0035 * np.clip(1.2 - np.abs(y) * 4, 0, 1)), shade(k.c1, 2), C.BODY)
+    for at, middle, long in ((-0.062, 0.12, 0.10), (-0.085, -0.02, 0.14), (0.060, -0.12, 0.11), (0.082, 0.03, 0.08)):
+        q = np.clip(1 - ((y - middle - k.r.uniform(-0.03, 0.03)) / long) ** 2, 0, 1)
+        k.put(band(x - at, 0.0045 * q) * (q > 0), k.c1, C.FRONT)
+    k.flat_back(0.4)
+    _trims(k, 0.25)
+
+
+def ribbon_cut(k):  # an embroidered ribbon down the middle, cut to a point above and below the sponsor
+    x = np.abs(C.FX)
+    m = (C.FY > 1.375 + 0.5 * x) | (C.FY < 1.075 - 0.5 * x)
+    k.put(step(0.042 - x) * m, k.base, C.FRONT)
+    k.put(step(0.030 - x) * m, k.c1, C.FRONT)
+    k.put(band(x - 0.036, 0.0045) * (tri(C.FY / 0.0085) > 0.35) * m, _second(k), C.FRONT)
+    y = (C.FY / 0.046) % 1 * 0.046 - 0.023
+    d, a = np.hypot(C.FX, y), np.arctan2(C.FX, y)
+    wheel = np.maximum(band(d - 0.0145, 0.0018), step(0.013 - d) * (np.cos(6 * a) > 0.45) * (d > 0.003))
+    k.put(wheel * m, k.base, C.FRONT)
+    _trims(k, 0.15)
+
+
+def lozenge_column(k):  # lozenges one and two in turn down the middle, that leave the sponsor its place
+    g = 0.0385
+    j = np.floor((C.FY - 1.42) / g)
+    x = C.FX - np.where(j % 2, 0.0185 * np.sign(C.FX), 0)
+    y = C.FY - 1.42 - (j + 0.5) * g
+    one = step(1 - np.abs(x) / 0.0135 - np.abs(y) / 0.0175, 0.08)
+    row = 1.42 + (j + 0.5) * g
+    k.tonal(s=0.4)
+    k.put(one * ((row > 1.355) | (row < 1.10)) * (row < 1.44), k.c1, C.FRONT)
+    _trims(k, 0.05)
+
+
+def stripes_under(k):  # three stripes from under the sponsor to the hem, two wings of the same colour at the neck
+    wing = [(-205, 1560), (-117, 1350), (-36, 1350), (-36, 1420), (-62, 1450), (-75, 1560)]
+    k.put(_cut([wing, _flip(wing)]), k.c1, C.FRONT)
+    x = np.abs((C.FX + 0.057) % 0.114 - 0.057)
+    k.put(step(0.029 - x) * (C.FY < k.pick(1.154, 1.13)) * (np.abs(C.FX) < 0.16), k.c1, C.FRONT)
+    _trims(k, 0.25)
+
+
 RECIPES = {
     f.__name__: f
     for f in (
@@ -1800,6 +1937,17 @@ RECIPES = {
         pins_glow,
         speed_bars,
         stripes_arrow,
+        keeper_shield,
+        vase,
+        side_blades,
+        star_drift,
+        folk_band,
+        smear,
+        peaks,
+        sash_scratched,
+        ribbon_cut,
+        lozenge_column,
+        stripes_under,
     )
 }
 # how often, home / away / third: from the real shirts, with the showy ones a little more often than there
@@ -1938,6 +2086,17 @@ W |= {
     "pins_glow": (0.5, 0.6, 0.5),
     "speed_bars": (0.2, 0.6, 0.6),
     "stripes_arrow": (0.8, 0, 0.3),
+    "keeper_shield": (0.5, 0.7, 0.8),
+    "vase": (0.5, 0.6, 0.6),
+    "side_blades": (0.6, 0.8, 0.7),
+    "star_drift": (0.2, 0.4, 0.5),
+    "folk_band": (0.3, 0.4, 0.5),
+    "smear": (0.2, 0.5, 0.8),
+    "peaks": (0.2, 0.4, 0.5),
+    "sash_scratched": (0.6, 0.6, 0.4),
+    "ribbon_cut": (0.4, 0.5, 0.4),
+    "lozenge_column": (0.4, 0.5, 0.4),
+    "stripes_under": (0.7, 0, 0.3),
 }
 # a club's own tradition ("tradition" in the json): the recipes that keep to it
 FAMILY = {
@@ -1957,9 +2116,10 @@ FAMILY = {
         "stripes_shift",
         "stripes_panel",
         "stripes_arrow",
+        "stripes_under",
     ),
     "hoops": ("hoops", "hoops_shrink", "hoops_soft", "hoops_brush"),
-    "sash": ("sash", "sash_many", "sash_fade"),
+    "sash": ("sash", "sash_many", "sash_fade", "sash_scratched"),
     "halves": ("halves", "halves_bolt", "halves_fade", "quarters"),
     "pinstripes": ("pinstripes", "pinstripes_duo", "pins_v", "pins_fade"),
     "sleeves": ("raglan", "set_in", "sleeve_ends"),
@@ -2046,6 +2206,10 @@ CROSSING = {
     "cut_sash",
     "hoops_brush",
     "speed_bars",
+    "folk_band",
+    "smear",
+    "peaks",
+    "sash_scratched",
 }
 CALM = {
     "tone_all",
@@ -2080,6 +2244,10 @@ CALM = {
     "wide_band",
     "stripes_panel",
     "stripes_arrow",
+    "keeper_shield",
+    "vase",
+    "side_blades",
+    "stripes_under",
 }
 
 KEEPER_W = {
@@ -2124,4 +2292,8 @@ KEEPER_W = {
     "funnel": 1.5,
     "hoops_grow": 0.8,
     "side_shields": 0.8,
+    "keeper_shield": 2,
+    "vase": 1,
+    "side_blades": 0.8,
+    "smear": 0.7,
 }

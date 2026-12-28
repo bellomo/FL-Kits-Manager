@@ -30,7 +30,7 @@ def test_every_family_names_prints_that_exist():
 
 
 def test_every_print_may_be_drawn():
-    assert set(P.PRINTS) == set(P.TONAL) and len(P.PRINTS) == 157
+    assert set(P.PRINTS) == set(P.TONAL) and len(P.PRINTS) == 174
 
 
 def test_noise_has_no_seam():

@@ -29,6 +29,26 @@ from flkm.fantasy.drawn import (
     vines,
 )
 from flkm.fantasy.masks import band, cells, hash2, noise, rot, step, tri
+from flkm.fantasy.patterns import (
+    beads,
+    bubbles,
+    fans,
+    foliage,
+    honeycomb,
+    isobars,
+    labyrinth,
+    lozenge_fade,
+    nested_cells,
+    pinhoops,
+    pixel_spine,
+    scaffold,
+    shoals,
+    sketch,
+    slats,
+    sparks,
+    totem,
+    zigwarp,
+)
 from flkm.fantasy.traced import (
     angular,
     arrows,
@@ -98,13 +118,6 @@ from flkm.fantasy.traced import (
     zigzag,
 )
 from flkm.photokit import texture
-
-
-def foliage(t, r):  # curling leaves and petals
-    s, k = int(r.integers(999)), r.choice([0.05, 0.075])
-    w1, w2 = noise(C.U, C.V, k, s, 2), noise(C.U, C.V, k, s + 1, 2)
-    n = noise(C.U + 0.05 * w1, C.V + 0.05 * w2, k * 0.9, s + 2, 1)
-    return step(np.sin(n * 17 + w1 * 5) - 0.1, 0.25)
 
 
 def chevrons(t, r):  # stripes made of stacked chevrons
@@ -1042,6 +1055,23 @@ PRINTS = {
         wicker,
         hourglass,
         brushwork,
+        labyrinth,
+        honeycomb,
+        isobars,
+        slats,
+        fans,
+        zigwarp,
+        sketch,
+        shoals,
+        scaffold,
+        bubbles,
+        pinhoops,
+        beads,
+        sparks,
+        nested_cells,
+        lozenge_fade,
+        pixel_spine,
+        totem,
     )
 }
 # as a tone on the cloth: how often (what real shirts show most), all of them with flat, readable shapes
@@ -1312,6 +1342,23 @@ TONAL |= {
     "wicker": 0.7,
     "hourglass": 0.7,
     "brushwork": 0.7,
+    "labyrinth": 1.2,
+    "honeycomb": 0.7,
+    "isobars": 0.7,
+    "slats": 0.7,
+    "fans": 0.7,
+    "zigwarp": 1.3,
+    "sketch": 1.1,
+    "shoals": 1.1,
+    "scaffold": 0.7,
+    "bubbles": 0.7,
+    "pinhoops": 0.7,
+    "beads": 0.7,
+    "sparks": 0.7,
+    "nested_cells": 1.2,
+    "lozenge_fade": 0.7,
+    "pixel_spine": 0.7,
+    "totem": 0.7,
 }
 BOLD |= {
     "burst": 0.6,
@@ -1339,6 +1386,19 @@ BOLD |= {
     "wicker": 0.6,
     "hourglass": 0.6,
     "brushwork": 0.6,
+    "labyrinth": 0.6,
+    "honeycomb": 0.6,
+    "isobars": 0.6,
+    "slats": 0.6,
+    "fans": 0.6,
+    "zigwarp": 0.6,
+    "sketch": 0.6,
+    "shoals": 0.6,
+    "scaffold": 0.6,
+    "pinhoops": 0.6,
+    "nested_cells": 0.6,
+    "lozenge_fade": 0.6,
+    "totem": 0.6,
 }
 # small or thin shapes: as a tone they need more strength, and no second hue
 FINE = {
@@ -1410,5 +1470,12 @@ FINE = {
     "links",
     "net",
     "hourglass",
+    "labyrinth",
+    "fans",
+    "scaffold",
+    "pinhoops",
+    "beads",
+    "sparks",
+    "nested_cells",
     "blossoms",
 }

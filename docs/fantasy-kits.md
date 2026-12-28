@@ -70,9 +70,9 @@ in the corrections. The fantasy kits already installed are not counted.
 
 ### What `paint` keeps to
 
-- 130 recipes and 157 prints, learned from 9702 real kits and 16745 Football Manager 3D kits; colours of real cloth
-  (`data/palettes.json`: 526 kits without maker and sponsor were left out). The newest recipes, `drawn.py` and
-  `traced.py` are traced: shapes and measures taken on the texture of one real shirt, drawn in code (no picture of it
+- 141 recipes and 174 prints, learned from 9702 real kits and 16745 Football Manager 3D kits; colours of real cloth
+  (`data/palettes.json`: 526 kits without maker and sponsor were left out). The newest recipes, `drawn.py`,
+  `traced.py` and `patterns.py` are traced: shapes and measures taken on the texture of one real shirt, drawn in code (no picture of it
   is kept). Plain geometry and craft patterns (greek, kente, wax, nordic, tartan...) stay as they were in `prints.py`.
   Designs are laid on the flat cloth (`FX`, `FY`, `U`, `V` of `cloth.py`), so their lines are straight, as on real textures.
 - The away kit is as often white, black or coloured as the real ones (`palettes.json`): in a club colour, or in another
