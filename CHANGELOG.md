@@ -20,7 +20,7 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - **Poster**, beside Mannequin and Texture (team page and Kits from photos): the shirt as on the league posters, with the shorts
   and the socks beside it. The mannequin is on the posters' stadium too.
 - **Posters in the window**: a menu of their own, beside Fantasy. The teams are chosen in the same way (right click, or check boxes);
-  a page asks what is shown (shirt, shorts, socks), from the front, from behind or both, straight or turned a little, and follows
+  a page asks whether national teams are wanted too, or only them, what is shown (shirt, shorts, socks), from the front, from behind or both, straight or turned a little, and follows
   the work. The posters are shown in the page as soon as they are done, and all those of the folder can be gone through: back,
   forward, play (3 seconds each) and pause. The files can be PNG, WebP (about six times smaller) or JPEG (`--format`), and
   the poster of a league takes less than half the time. The command has the same options: `--wear`, `--side`, `--turned`.

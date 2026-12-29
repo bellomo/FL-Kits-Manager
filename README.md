@@ -348,6 +348,7 @@ game is only read.
 
    | Option | Choices |
    |---|---|
+   | Teams | when both clubs and national teams were chosen, as with a whole country: all, without the national teams, or only them |
    | What | the shirt only; shirt and shorts; shirt, shorts and socks, as they are worn |
    | Seen from | the front, the back, or both |
    | Turned a little | towards the left sleeve, to show its sponsor too; else straight |

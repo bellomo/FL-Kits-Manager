@@ -35,9 +35,15 @@ from PySide6.QtWidgets import (
 from flkm.make_poster import Poster
 from flkm.poster_view import PosterView
 from flkm.posters.shirts import View
+from flkm.posters.sources import NATIONS
 from flkm.team_page import open_folder
 
-WEAR = {  # View.wear -> what the choice says, and its tooltip
+TEAMS = {  # which of the teams chosen -> what the choice says, and its tooltip
+    "all": ("All", "A poster for each league, and one for each zone of the world of the national teams"),
+    "clubs": ("Without national teams", "Only the posters of the leagues"),
+    "nationals": ("Only national teams", "Only the posters of the national teams, by zone of the world"),
+}
+WEAR = {  # View.wear -> the same
     "shirt": ("Shirt only", "The shirts of each team, one over the other"),
     "shorts": ("Shirt and shorts", "The kits as they are worn, without the socks"),
     "socks": ("Shirt, shorts and socks", "The whole kits as they are worn"),
@@ -80,7 +86,8 @@ class PosterWindow(QDialog):
         self.setModal(False)
         self.work = work
         self.stage = "empty"  # empty, choice, running, over
-        self.leagues: dict = {}  # (country, league) -> its teams
+        self.asked: dict = {}  # (country, league) -> its teams: all those chosen
+        self.leagues: dict = {}  # the same, of the posters to make
         self.states: dict = {}  # the same -> how its poster is going
         self.items: dict = {}
         self.stop = threading.Event()
@@ -112,6 +119,10 @@ class PosterWindow(QDialog):
         row.addWidget(self.folder_edit, 1)
         row.addWidget(self.folder_button)
         self.posters = PosterView()
+        self.teams_buttons = self._radios(grid, 4, "Teams", TEAMS)
+        self.teams_row = [grid.itemAtPosition(4, column).widget() for column in range(len(TEAMS) + 1)]
+        for button in self.teams_buttons.values():
+            button.clicked.connect(lambda: self.choose(self.asked))
 
         self.overall = QProgressBar()
         self.tree = QTreeWidget()
@@ -155,7 +166,7 @@ class PosterWindow(QDialog):
         self.start_button.clicked.connect(self.start)
         self.cancel_button.clicked.connect(self._cancel)
         self.open_button.clicked.connect(lambda: open_folder(self.folder()))
-        self.again_button.clicked.connect(lambda: self.choose(self.leagues))
+        self.again_button.clicked.connect(lambda: self.choose(self.asked))
         self.close_button.clicked.connect(self.close)
         self._folder_changed()
 
@@ -173,7 +184,14 @@ class PosterWindow(QDialog):
 
     def choose(self, leagues: dict) -> None:
         """what was chosen: (country, league) -> its teams, a poster each"""
-        self.leagues, self.stage = leagues, "choice"
+        nationals = {key: teams for key, teams in leagues.items() if key[0] == NATIONS}
+        clubs = {key: teams for key, teams in leagues.items() if key not in nationals}
+        both = bool(nationals and clubs)
+        for w in self.teams_row:
+            w.setVisible(both)
+        which = next(k for k, b in self.teams_buttons.items() if b.isChecked()) if both else "all"
+        self.asked, self.stage = leagues, "choice"
+        self.leagues = leagues = {"all": leagues, "clubs": clubs, "nationals": nationals}[which]
         self.states = {key: Poster(key, "waiting") for key in leagues}
         self.tree.clear()
         self.items = {}

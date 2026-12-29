@@ -72,6 +72,29 @@ def test_the_choice_is_summed_up(page):
     assert not w.isVisible() and w.work.asked == []
 
 
+ZONE = ("National teams", "Southern Europe")
+
+
+def test_with_or_without_the_national_teams(qtbot, page):
+    w = page(Work())
+    assert not w.teams_buttons["clubs"].isVisible()  # there are none: nothing to choose
+    w.choose(LEAGUES | {ZONE: [Team(5, "Italy", "", "National Team", "Italy", None)]})
+    assert w.teams_buttons["all"].isVisible() and list(w.items) == [ITALY, OTHER, ZONE]
+    w.teams_buttons["clubs"].click()
+    assert list(w.items) == [ITALY, OTHER] and w.title.text().startswith("2 posters of 3 teams")
+    w.teams_buttons["nationals"].click()
+    assert list(w.items) == [ZONE] and w.title.text().startswith("1 poster of 1 team,")
+    w.start_button.click()
+    over(qtbot, w)
+    assert w.work.asked[0][0] == [5]
+    w.again_button.click()  # the others are still there to choose
+    w.teams_buttons["all"].click()
+    assert len(w.items) == 3
+    w.teams_buttons["nationals"].click()
+    w.choose(LEAGUES)  # other teams, and none is national
+    assert list(w.items) == [ITALY, OTHER] and not w.teams_buttons["all"].isVisible()
+
+
 def test_the_folder_is_chosen(page, monkeypatch, tmp_path):
     w = page(Work(), "")
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: "")
