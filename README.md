@@ -367,7 +367,7 @@ game is only read.
    **Posters…** opens it again. `Other options` goes back to the choices, for the same teams.
 4. **Look at them** on the right of the page: each poster is shown as soon as it is done, and so is the one of the row you
    click. `Back` and `Forward` go through all the posters of the folder, also the ones made before; `Play` shows them one after
-   the other, 3 seconds each, until `Pause`. Without choosing teams: Poster → **Posters…**. The folder and the format are remembered.
+   the other, 3 seconds each, until `Pause`. Maximise the window, as the app's, to see them larger. Without choosing teams: Poster → **Posters…**. The folder and the format are remembered.
 
 The options are in the name of the file, so posters of different kinds stay side by side; with only some teams of a league,
 so is their number. The first posters of a kind take longer: the game's collars are measured, once.

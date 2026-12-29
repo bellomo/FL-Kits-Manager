@@ -1519,8 +1519,8 @@ class MainWindow(QMainWindow):
 
     def _poster_page(self) -> PosterWindow:
         if self.poster_window is None:
-            self.poster_window = PosterWindow(
-                self._do_posters, self, self.settings.poster_folder or "", self.settings.poster_format
+            self.poster_window = PosterWindow(  # no parent: a window as this one, not kept in front of it
+                self._do_posters, None, self.settings.poster_folder or "", self.settings.poster_format
             )
             self.poster_window.folder_used.connect(lambda folder: self._save(poster_folder=folder))
             self.poster_window.kind_used.connect(lambda kind: self._save(poster_format=kind))
@@ -1528,8 +1528,11 @@ class MainWindow(QMainWindow):
         return self.poster_window
 
     def _show_poster_window(self) -> None:
-        self._poster_page().show()
-        self.poster_window.raise_()
+        w = self._poster_page()
+        w.setWindowState(w.windowState() & ~Qt.WindowMinimized)
+        w.show()
+        w.raise_()
+        w.activateWindow()
 
     def make_posters(self, team_ids: list[int]) -> None:
         """the page of the posters, with the teams chosen and how the posters are to be"""
@@ -1573,6 +1576,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             posters.stop.set()
+        if posters:
+            posters.close()
         super().closeEvent(event)
 
     def check_limits(self) -> None:

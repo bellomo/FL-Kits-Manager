@@ -2196,6 +2196,18 @@ def test_the_posters_made_before_can_be_looked_at(qtbot, game, dialogs, tmp_path
     assert w.poster_window.kind() == "jpg"
 
 
+def test_the_posters_have_a_window_of_their_own(qtbot, dialogs):
+    w = make_window(qtbot)
+    w.posters_action.trigger()
+    page = w.poster_window
+    assert page.parent() is None
+    page.showMaximized()
+    page.setWindowState(page.windowState() | Qt.WindowMinimized)
+    w.posters_action.trigger()  # as large as it was
+    assert page.isVisible() and not page.isMinimized() and page.isMaximized()
+    assert w.close() and not page.isVisible()  # it goes with the app
+
+
 def test_closing_the_app_stops_the_posters(qtbot, game, dialogs, tmp_path, monkeypatch):
     stopped = []
     monkeypatch.setattr(main_window.make_poster, "make_chosen", lambda *a: stopped.append(a[6].wait(5)))

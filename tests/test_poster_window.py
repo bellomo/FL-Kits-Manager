@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog
 
@@ -70,6 +71,14 @@ def test_the_choice_is_summed_up(page):
     assert w.items[ITALY].isExpanded() is False and "No posters" in w.posters.name.text()
     w.cancel_button.click()
     assert not w.isVisible() and w.work.asked == []
+
+
+def test_the_window_can_be_minimised_and_maximised(page):
+    w = page(Work())
+    flags = w.windowFlags()
+    assert w.windowType() == Qt.Window  # not a dialog of the app: Windows has a place for it in the taskbar
+    for button in (Qt.WindowMinimizeButtonHint, Qt.WindowMaximizeButtonHint, Qt.WindowCloseButtonHint):
+        assert flags & button
 
 
 ZONE = ("National teams", "Southern Europe")

@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -84,6 +84,7 @@ class PosterWindow(QDialog):
         self.setMinimumSize(1100, 560)
         self.resize(1360, 700)
         self.setModal(False)
+        self.setWindowFlags(Qt.Window)  # as the app's: minimised, maximised (the poster takes the room), in the taskbar
         self.work = work
         self.stage = "empty"  # empty, choice, running, over
         self.asked: dict = {}  # (country, league) -> its teams: all those chosen
