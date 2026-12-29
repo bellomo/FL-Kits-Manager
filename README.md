@@ -355,7 +355,7 @@ game is only read.
    | Files | PNG (nothing is lost, about 4 MB a league), WebP (about six times smaller, no difference to the eye) or JPEG (about three times smaller, every program opens it) |
    | Folder | where the posters are saved; one of the same teams, options and format made there before is replaced |
 
-3. `Start` turns the page into the progress: each poster done, or failed and why, and the teams left out because they have no kits.
+3. `Start` turns the page into the progress, with a bar that goes on team by team: each poster done, or failed and why, and the teams left out because they have no kits.
    `Cancel` finishes the posters begun and makes no other. Closing the page does not stop the work: Poster →
    **Posters…** opens it again. `Other options` goes back to the choices, for the same teams.
 4. **Look at them** on the right of the page: each poster is shown as soon as it is done, and so is the one of the row you

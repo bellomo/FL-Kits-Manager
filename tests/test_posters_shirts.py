@@ -170,6 +170,14 @@ def test_a_small_picture_is_drawn_from_a_smaller_texture(monkeypatch, mips, heig
     assert picture.getpixel((5, 5))[:3] == colour
 
 
+def test_the_kits_drawn_are_counted(drawn):
+    data, seen = build_ftex(2, 8, 8, [dxt1_block(0xF800) * 4]), []
+    kits = [Kit(i, "p1", "", found=SimpleNamespace(read=lambda: data)) for i in (1, 2, 3)]
+    with shirts.Shirts(files(), 2) as s:
+        s.make(kits, 50, seen.append)
+    assert seen == [1, 2, 3]
+
+
 def test_shirts_are_drawn_at_the_same_time(monkeypatch, drawn):
     both = threading.Barrier(2)
     monkeypatch.setattr(shirt, "shirt", lambda im, collar, step: both.wait(5) and im or im)

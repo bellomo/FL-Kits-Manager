@@ -252,7 +252,7 @@ class PosterWindow(QDialog):
 
     def start(self) -> None:
         self.stage, self.stop = "running", threading.Event()
-        self.overall.setRange(0, len(self.leagues))
+        self.overall.setRange(0, sum(map(len, self.leagues.values())))  # the teams
         self.overall.setValue(0)
         for key in self.leagues:
             self._row(Poster(key, "waiting"))
@@ -284,7 +284,8 @@ class PosterWindow(QDialog):
     def _row(self, poster: Poster) -> None:
         self.states[poster.key] = poster
         item = self.items[poster.key]
-        item.setText(2, ": ".join(filter(None, (poster.state, poster.text))))
+        text = f"{poster.teams} of {_count(len(self.leagues[poster.key]), 'team')}" if poster.teams else poster.text
+        item.setText(2, ": ".join(filter(None, (poster.state, text))))
         item.setToolTip(2, poster.text)
         item.setForeground(2, QBrush(QColor(COLOURS[poster.state])) if poster.state in COLOURS else QBrush())
 
@@ -292,8 +293,13 @@ class PosterWindow(QDialog):
         self._row(poster)
         if poster.file:  # it is shown, unless the user is watching the others go by
             self.posters.show_folder(self.folder(), None if self.posters.playing else poster.file)
-        self.overall.setValue(sum(p.state not in ("waiting", "working") for p in self.states.values()))
+        self.overall.setValue(sum(map(self._teams_done, self.states.values())))
         self._show_state()
+
+    def _teams_done(self, poster: Poster) -> int:
+        """all of them only when the poster is over: after the last one is drawn it is still to be saved"""
+        teams = len(self.leagues[poster.key])
+        return min(poster.teams, teams - 1) if poster.state in ("waiting", "working") else teams
 
     def _ended(self, why: str) -> None:
         for key, p in list(self.states.items()):
@@ -303,5 +309,5 @@ class PosterWindow(QDialog):
         states = [p.state for p in self.states.values()]
         counts = [f"{n} {s}" for s in ("done", "failed", "cancelled") if (n := states.count(s))]
         self.title.setText(f"Posters: {', '.join(counts)}")
-        self.overall.setValue(len(states))
+        self.overall.setValue(self.overall.maximum())
         self._show_state()

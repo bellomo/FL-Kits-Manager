@@ -124,7 +124,7 @@ def test_the_options_reach_the_work_and_the_page_follows_it(qtbot, page, tmp_pat
     qtbot.waitUntil(lambda: w.items[OTHER].text(2) == "working")
     assert w.work.asked == [([1, 2, 9], View("socks", ("front", "back"), True), tmp_path, "webp")] and begun == [1]
     assert used == ["webp"]
-    assert w.items[ITALY].text(2) == f"done: {left_out}" and w.overall.value() == 1 and not w.choice.isVisible()
+    assert w.items[ITALY].text(2) == f"done: {left_out}" and w.overall.value() == 2 and not w.choice.isVisible()
     opened = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile())))
     w.open_button.click()
@@ -158,10 +158,25 @@ def test_a_poster_is_shown_when_it_is_done(qtbot, page, tmp_path):
     assert w.folder_row.isEnabled()
 
 
+def test_the_bar_goes_on_team_by_team(qtbot, page):
+    w = page(Work())
+    w.start_button.click()
+    assert (w.overall.value(), w.overall.maximum(), w.overall.text()) == (0, 3, "0%")
+    w._said(Poster(ITALY, "working", teams=1))
+    assert w.overall.text() == "33%" and w.items[ITALY].text(2) == "working: 1 of 2 teams"
+    w._said(Poster(ITALY, "working", teams=2))
+    assert w.overall.text() == "33%"  # its last team counts when the file is there
+    w._said(Poster(ITALY, "done", "a.png"))
+    assert w.overall.text() == "66%" and w.items[ITALY].text(2) == "done: a.png"
+    w._said(Poster(OTHER, "done", "b.png"))
+    assert w.overall.text() == "100%"
+    over(qtbot, w)
+
+
 def test_cancel_finishes_only_the_posters_begun(qtbot, page):
     w = page(Work(Poster(ITALY, "done", "a.png")))
     w.start_button.click()
-    qtbot.waitUntil(lambda: w.overall.value() == 1)
+    qtbot.waitUntil(lambda: w.overall.value() == 2)
     w.cancel_button.click()
     assert w.stop.is_set() and not w.cancel_button.isEnabled() and "Finishing" in w.title.text()
     assert over(qtbot, w) == {ITALY: "done: a.png", OTHER: "cancelled"}

@@ -131,7 +131,8 @@ class Shirts:
     def __exit__(self, *_) -> None:
         self.pool.shutdown(cancel_futures=True)
 
-    def make(self, kits: list[Kit], height: int) -> list[Image.Image]:
+    def make(self, kits: list[Kit], height: int, drawn=lambda n: None) -> list[Image.Image]:
+        """the kits, that high; drawn(how many are) as they come"""
         run = self.pool.map
         collars = [collar_of(k, self.own) for k in kits]
         with self.lock:
@@ -146,4 +147,8 @@ class Shirts:
                     views.append(functools.partial(turned.shirt, **how))
         data = [k.file.read_bytes() if k.file else k.found.read() for k in kits]
         jobs = [(d, real[c], height, views) for d, c in zip(data, collars)]
-        return list(run(draw, jobs))
+        made = []
+        for picture in run(draw, jobs):
+            made.append(picture)
+            drawn(len(made))
+        return made

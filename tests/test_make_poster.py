@@ -128,6 +128,15 @@ def test_the_posters_of_the_teams_chosen(game, made, shirts, tmp_path, monkeypat
     assert chosen(game, out, [1])[-1] == ("Italy D1", "failed", "broken texture")
 
 
+def test_the_teams_drawn_are_told_one_by_one(game, made, shirts, tmp_path):
+    small_game(game)
+    said = []
+    make_poster.make_chosen(
+        game, [1, 2], View(), tmp_path / "out", "png", lambda p: said.append((p.state, p.teams)), threading.Event(), 1
+    )
+    assert said == [("working", 0), ("working", 1), ("working", 2), ("done", 0)]
+
+
 def test_national_teams_chosen_are_called_teams(game, made, shirts, tmp_path, monkeypatch):
     small_game(game)
     write_kits(game / "SiderAddons" / "content" / "kits" / "I", 5)

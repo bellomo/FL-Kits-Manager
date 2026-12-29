@@ -19,9 +19,11 @@ class FakeShirts:
     def __exit__(self, *_):
         return None
 
-    def make(self, kits, height):
+    def make(self, kits, height, drawn=lambda n: None):
         self.asked.append(list(kits))
         size = (round(height * (0.9 if self.view.fan else self.view.shape)), height)
+        for n in range(1, len(kits) + 1):
+            drawn(n)
         return [Image.new("RGBA", size, (*self.colours.get(k.slot, (200, 30, 40)), 255)) for k in kits]
 
 

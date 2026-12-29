@@ -327,6 +327,21 @@ class Poster:
     state: str  # working, done, failed, cancelled
     text: str = ""  # its file, and the teams left out; or why
     file: Path | None = None  # done: the picture
+    teams: int = 0  # working: how many have their kits drawn
+
+
+class _Counting:
+    """Shirts that tells how many teams are drawn; a team's kits are one after the other"""
+
+    def __init__(self, shirts: Shirts, tell):
+        self.shirts, self.view, self.tell = shirts, shirts.view, tell
+
+    def make(self, kits, height: int):
+        def drawn(n: int) -> None:
+            if n == len(kits) or kits[n].team_id != kits[n - 1].team_id:
+                self.tell(len({k.team_id for k in kits[:n]}))
+
+        return self.shirts.make(kits, height, drawn)
 
 
 def make_chosen(game, teams, view: View, out: Path, kind: str, tell, stop, jobs: int = JOBS) -> None:
@@ -343,7 +358,8 @@ def make_chosen(game, teams, view: View, out: Path, kind: str, tell, stop, jobs:
         tell(Poster(key, "working"))
         said = []
         try:
-            file = Maker(args, source, shirts, said.append)._league(key, source.leagues[key], source.part(key))
+            counting = _Counting(shirts, lambda n: tell(Poster(key, "working", teams=n)))
+            file = Maker(args, source, counting, said.append)._league(key, source.leagues[key], source.part(key))
         except Exception as e:  # noqa: BLE001 (one's trouble does not stop the others)
             return tell(Poster(key, "failed", str(e) or type(e).__name__))
         return tell(Poster(key, "done" if file else "failed", " · ".join(said), file))
