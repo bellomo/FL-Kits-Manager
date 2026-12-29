@@ -71,6 +71,22 @@ class Game:
         return all(found and all(self.invented(t, k) for k in found) for t, found in worn)
 
 
+class New(Game):
+    """the game, but some teams with their new fantasy kits (fantasy/job.py), not in it yet: team id -> Made"""
+
+    def __init__(self, cat: Catalog, made: dict):
+        super().__init__(cat)
+        self.made = made
+
+    def kits(self, team: Team) -> list[Kit]:
+        new = self.made.get(team.id)
+        return kits.folder_kits(team.id, new.built, "") if new else super().kits(team)
+
+    def invented(self, team: Team, kit: Kit) -> bool:
+        new = self.made.get(team.id)
+        return kit.slot in new.slots if new else super().invented(team, kit)
+
+
 class Folder:
     def __init__(self, folder, cat: Catalog, invented: bool = False, listed=None):
         self.folder, self.game, self.files = Path(folder).resolve(), Game(cat), cat.files

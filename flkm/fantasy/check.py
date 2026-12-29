@@ -233,6 +233,34 @@ def correction(made: Made, fix: dict) -> tuple[str, str, object] | str:
     return kind, m["logo"], "seen by Claude"
 
 
+def _holds(made: Made, entry: tuple[str, str, object]) -> bool:
+    """does a correction made for another team concern this one too?"""
+    name, key, value = entry
+    for m in marks_of(made).values():
+        if (
+            name in ("no_logo", "in_colour")
+            and m.get("logo") == key
+            or name == "names"
+            and m["company"] == key
+            and "letters" in m
+        ):
+            return True
+        if name == "no_sponsor" and m["company"] == value and made.team["brand_info"].get("iso") == key:
+            return True
+    return False
+
+
+def _in_words(entry: tuple[str, str, object]) -> str:
+    name, key, value = entry
+    return {
+        "no_logo": f"logo {key} not used",
+        "in_colour": f"logo {key} in its colours",
+        "no_sponsor": f"{value} is no sponsor",
+        "names": f"{key} is {value}",
+        "teams": "the club's colours",
+    }[name]
+
+
 def write(data: Path, entries: list[tuple[str, str, object]]) -> None:
     """into the user's own corrections; what they and the app had for the same key stays, unless it is said anew"""
     use_own(data)
@@ -281,12 +309,16 @@ class Check:
                     notes[team_id].append(f"correction refused, {entry}")
                 else:
                     entries.setdefault(team_id, []).append(entry)
+        every = [e for its in entries.values() for e in its]
+        for team_id, m in made.items():  # what holds for all: the other teams with that logo, or that company
+            if team_id not in entries and any(_holds(m, e) for e in every):
+                entries[team_id] = []
         for team_id, its in notes.items():
             if team_id not in entries:
                 self._said(team_id, "noted" if its else "right", its)
         if not entries:
             return made
-        write(self.data, [e for its in entries.values() for e in its])
+        write(self.data, every)
         self.tell(Step(f"Making again the kits of {len(entries)} team{'' if len(entries) == 1 else 's'}, corrected"))
         new = self.again([made[i].look for i in entries])
         for team_id in entries:
@@ -295,7 +327,8 @@ class Check:
         self.why = ""
         done = self._look(new, fix=False, unsaid="corrected, not checked again")
         for team_id, verdict in done.items():
-            self._said(team_id, "corrected", verdict.problems)
+            what = ", ".join(_in_words(e) for e in entries[team_id]) or "a logo or a sponsor corrected on another team"
+            self.tell(Checked(team_id, "corrected", what, tuple(verdict.problems)))
         return made
 
     def _said(self, team_id: int, state: str, notes) -> None:

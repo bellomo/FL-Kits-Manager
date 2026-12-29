@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QDialog, QLabel
 
 from conftest import build_ftex, buttons_without_tooltip, dxt5_block
+from flkm import fantasy_window
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy.check import Checked
 from flkm.claude_run import Done, Limits, Window
@@ -403,6 +404,7 @@ def test_what_the_check_should_use_is_said_before(page):
     assert "5-hour: 90% used" in text and "this run could reach it" in text
     w = page(claude=Looks().app(), checks=(True, "opus"))  # as the user left it
     assert w.claude_box.isChecked() and w.model_box.currentData() == "opus"
+    assert not page(looks=(REAL,), claude=Looks().app(), checks=(True, "opus")).claude_label.isVisible()  # none to make
     assert "60,000" in w.claude_label.text() and "used" not in w.claude_label.text()
 
 
@@ -502,3 +504,39 @@ def test_no_check_when_the_work_is_cancelled(page, qtbot):
     w.cancel_button.click()
     finish(qtbot, w)
     assert looks.asked == []
+
+
+# ---------------------------------------------------------------- by hand, and the posters
+
+
+def test_a_team_changed_by_hand_is_made_again(page, qtbot, monkeypatch):
+    saved, answer = [], [QDialog.Rejected]
+    monkeypatch.setattr(fantasy_window.EditDialog, "__init__", lambda self, made, parent: None)
+    monkeypatch.setattr(fantasy_window.EditDialog, "exec", lambda self: answer[0])
+    monkeypatch.setattr(fantasy_window.EditDialog, "entry", lambda self: {"motif": None})
+    monkeypatch.setattr(fantasy_window.edit, "save", lambda made, fixed: saved.append((made.look.id, fixed)))
+    w = page()
+    w.start_button.click()
+    finish(qtbot, w)
+    w.tree.setCurrentItem(w.items[1])
+    w.change_button.click()
+    assert saved == [] and w.stage == "over"
+    answer[0] = QDialog.Accepted
+    w.change_button.click()
+    finish(qtbot, w)
+    assert saved == [(1, {"motif": None})] and w.fake_work.asked[-1][0] == [1]
+
+
+def test_the_posters_are_of_the_kits_kept(page, qtbot):
+    w = page()
+    wanted = []
+    w.poster_wanted.connect(lambda made: wanted.append(sorted(made)))
+    w.start_button.click()
+    assert not w.poster_button.isVisible()
+    finish(qtbot, w)
+    w.poster_button.click()
+    w.tree.setCurrentItem(w.items[1])
+    w.discard_button.click()
+    w.accept_button.click()
+    w.poster_button.click()
+    assert wanted == [[1, 2], [2]]

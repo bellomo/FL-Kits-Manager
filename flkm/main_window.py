@@ -46,6 +46,7 @@ from flkm import (
     kit_sources,
     kit_versions,
     logo_pack,
+    make_poster,
     mannequin,
     pack,
     settings,
@@ -59,6 +60,7 @@ from flkm.history_dialog import DeployHistoryDialog, describe
 from flkm.export_dialog import ExportDialog
 from flkm.fantasy import accept, check
 from flkm.fantasy import job as fantasy_job
+from flkm.fantasy_edit_dialog import CorrectionsDialog
 from flkm.fantasy_window import Claude, FantasyWindow
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
@@ -281,6 +283,12 @@ class MainWindow(QMainWindow):
         )
         fantasy_menu.addAction(self.choose_teams_action)
         fantasy_menu.addAction(self.fantasy_progress_action)
+        self.fantasy_corrections_action = QAction("&My corrections…", self)
+        self.fantasy_corrections_action.setStatusTip(
+            "What you or Claude corrected for the fantasy kits, to take some of it away"
+        )
+        self.fantasy_corrections_action.triggered.connect(self._show_corrections)
+        fantasy_menu.addAction(self.fantasy_corrections_action)
         view = self.menuBar().addMenu("&View")
         self.larger_text_action = QAction("&Larger text", self, shortcuts=[QKeySequence("Ctrl++"), "Ctrl+="])
         self.smaller_text_action = QAction("&Smaller text", self, shortcut=QKeySequence("Ctrl+-"))
@@ -1314,6 +1322,7 @@ class MainWindow(QMainWindow):
             self.fantasy_window.open_team.connect(self._open_team)
             self.fantasy_window.begun.connect(lambda: self.tree.choose(False))
             self.fantasy_window.changed.connect(self._fantasy_progress)
+            self.fantasy_window.poster_wanted.connect(self._make_posters)
         return self.fantasy_window
 
     def _show_fantasy_window(self) -> None:
@@ -1383,6 +1392,35 @@ class MainWindow(QMainWindow):
             self.show_team(self.team_id)
         self.statusBar().showMessage(f"The new kits of {_teams(len(made) - len(wrong))} wait for Deploy.")
         return wrong
+
+    def _show_corrections(self) -> None:
+        def name(team_id: int) -> str:
+            team = self.catalog.get(team_id) if self.catalog else None
+            return team.name if team else str(team_id)
+
+        CorrectionsDialog(settings.home() / "fantasy", name, self).exec()
+
+    def _make_posters(self, made: dict) -> None:
+        """a poster of each league of the new kits, in a folder the user chooses"""
+        folder = QFileDialog.getExistingDirectory(self, "Folder for the posters", "")
+        if not folder:
+            return
+        button, said, game = self.fantasy_window.poster_button, [], self.game_dir
+        button.setEnabled(False)
+        self.statusBar().showMessage("Making the posters…")
+
+        def done(wrong: int) -> None:
+            button.setEnabled(True)
+            self.statusBar().showMessage(f"Posters in {folder}")
+            if wrong:
+                QMessageBox.warning(self, APP_NAME, "\n".join(s for s in said if s.startswith("error")))
+
+        def failed(message: str) -> None:
+            button.setEnabled(True)
+            self.statusBar().showMessage("The posters were not made.")
+            QMessageBox.warning(self, APP_NAME, message)
+
+        run_in_thread(lambda: make_poster.make_new(game, made, Path(folder), said.append, _workers()), done, failed)
 
     def _fantasy_progress(self) -> None:
         w = self.fantasy_window

@@ -78,6 +78,12 @@ def true_logos(teams: list[dict], prepared) -> None:
 
 
 def by_team(teams: list[dict]) -> None:
-    """what was chosen by hand for one team wins over all the rest"""
+    """what was chosen by hand for one team wins over all the rest; null: it has none (no sponsor there, no motif)"""
     for t in teams:
-        t.update(table("corrections")["teams"].get(str(t["id"]), {}))
+        fixed = table("corrections")["teams"].get(str(t["id"]), {})
+        t.update(fixed)
+        for k in fixed:
+            if k in MARKS:
+                t.get("brand_info", {}).pop(k, None)  # of the company it takes the place of
+            if fixed[k] is None:
+                del t[k]

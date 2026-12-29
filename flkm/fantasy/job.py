@@ -315,8 +315,8 @@ class Job:
 
     def _letters(self, team: dict, unknown: dict) -> None:
         for mark in corrections.MARKS:
-            if "text" in team.get(mark, {}):
-                name = team["brand_info"].get(mark, {}).get("name", team[mark]["text"])
+            if "text" in team.get(mark, {}) and mark in team["brand_info"]:  # not the ones written by hand
+                name = team["brand_info"][mark]["name"]
                 why = "no site answered about its logo" if name in unknown else "no logo found"
                 self.tell(Problem(team["id"], "letters", f"{PLACES[mark]}: {name} in letters, {why}"))
 

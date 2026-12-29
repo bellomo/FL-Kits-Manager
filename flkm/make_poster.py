@@ -256,6 +256,18 @@ class Maker:
         return self.save(picture, file, f"{len(rows)} leagues")
 
 
+def make_new(game, made: dict, out: Path, say, jobs: int = JOBS) -> int:
+    """a poster for each league of some new fantasy kits (fantasy/job.py: team id -> Made), with the kits the other
+    teams wear in the game; how many were not made"""
+    cat = catalog.load(game)
+    ids = ",".join(str(i) for i in made)
+    args = parse_args(
+        ["leagues", "--out", str(out), "--team", ids, "--badge", "WITH NEW|FANTASY KITS", "--jobs", str(jobs)]
+    )
+    with Shirts(cat.files, jobs) as shirts:
+        return run(Maker(args, sources.New(cat, made), shirts, say).leagues(), say)
+
+
 def run(works: list, say) -> int:
     """how many posters were not made; one's trouble does not stop the others"""
     wrong = 0

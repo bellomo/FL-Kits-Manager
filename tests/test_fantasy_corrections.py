@@ -47,6 +47,16 @@ def test_choices_for_one_team():
     assert corrections.coherent(9) == {"none": 1} and corrections.coherent(8) == {}
 
 
+def test_a_team_can_be_given_none(monkeypatch):
+    fixed = {"sponsor": None, "back_sponsor": {"text": "ACME"}, "motif": None}
+    monkeypatch.setitem(TABLE["teams"], "3", fixed)
+    t = team(3, "a") | {"back_sponsor": {"logo": "x"}, "motif": {"kind": "castle"}}
+    t["brand_info"]["back_sponsor"] = {"name": "X"}
+    corrections.by_team([t])
+    assert "sponsor" not in t and "motif" not in t and t["back_sponsor"] == {"text": "ACME"}
+    assert t["brand_info"] == {}  # the companies whose place they take
+
+
 def test_the_apps_own_table_is_whole():
     """every key the docstring explains, and no other; every logo name a file could have"""
     table = tables._app("corrections") if hasattr(tables, "_app") else tables.table("corrections")

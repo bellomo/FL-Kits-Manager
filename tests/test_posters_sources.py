@@ -1,6 +1,7 @@
 """Which leagues, teams and kits the posters show: of the game, or of a kit pack's folder."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,6 +31,16 @@ def small_game(game, lines=MAP):
 @pytest.fixture
 def cat(game):
     return small_game(game)
+
+
+def test_the_new_kits_of_a_team_in_place_of_those_it_wears(cat, tmp_path):
+    built = write_kits(tmp_path / "new", 3)
+    source = sources.New(cat, {3: SimpleNamespace(built=built, slots=("p1", "p2"))})
+    new = {k.slot: k for k in source.kits(cat.get(3))}
+    assert new["p1"].file.is_relative_to(built) and source.leagues.keys() == {ITALY}
+    assert source.invented(cat.get(3), new["p1"]) and not source.invented(cat.get(3), new["p3"])
+    old = source.kits(cat.get(1))[0]
+    assert not old.file.is_relative_to(built) and source.invented(cat.get(1), old)
 
 
 def test_the_leagues_and_the_national_teams_of_the_game(cat):

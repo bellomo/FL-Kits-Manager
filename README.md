@@ -308,7 +308,9 @@ sponsors: for your own game only, never in a published pack.**
    sponsor is written in letters), what to look at. A team that fails does not stop the others (`Retry failed`). Closing the page does
    not stop the work: the button in the status bar opens it again. `Cancel` keeps the teams finished.
 4. **Look at them**: click a team that is done to see its new kits beside the ones it has. `Another one` makes that team's
-   kits again with other designs, `Discard` leaves them out.
+   kits again with other designs, `Discard` leaves them out. `Change…` sets by hand the club's colours,
+   its sponsors (a name in letters, a logo from a picture of yours, none), the motif of the town and the design of each shirt; the
+   choices are kept for the next times. `Make poster…` saves a picture of each league with the new kits.
 5. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away.
 
 The first time in a country the makers, sponsors and logos are looked for on the web (Wikidata, Wikimedia Commons), and it takes a
@@ -321,6 +323,8 @@ app looks at each value, writes it in your own `corrections.json` in that folder
 looked at once more. What stays wrong is said on the team. If a limit is reached the kits are good all the same, the teams
 left say `not checked`, and `Check the others…` goes on later. `Check with Claude…` does it for one team. Kits made
 like a team's real shirts are only looked at, not corrected.
+
+**Fantasy → My corrections…** lists what you, or Claude, corrected: `Remove` takes one away, for the kits made from then on.
 
 <a id="export"></a>
 
@@ -698,6 +702,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
 | `flkm/fantasy/job.py` | Fantasy kits for the teams chosen, from what they wear to the folders ready: progress, problems, stop |
 | `flkm/fantasy/check.py` | Fantasy kits just made, looked at by Claude: what it may correct, the user's `corrections.json`, the teams made again |
+| `flkm/fantasy/edit.py` | Fantasy kits: what the user sets by hand for a team, and the list of the user's own corrections |
 | `flkm/fantasy/accept.py` | Fantasy kits kept: staged like any other change, each with its mark (`fantasy.txt`) |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
@@ -728,6 +733,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude_run.py` | A Claude run (`claude -p`, stream-json): answer, tokens, usage limits; the run log and estimates |
 | `flkm/claude_dialog.py` | The window before every Claude run: model, estimate, usage, limits, Run |
 | `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
+| `flkm/fantasy_edit_dialog.py` | The windows of a team's choices by hand (`Change…`) and of the user's own corrections |
 | `flkm/fantasy_window.py` | The page of the fantasy kits: what will be made, the progress, the kits to accept |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
 | `flkm/render.py` | Kit pictures from a texture in the two views: mannequin and texture |

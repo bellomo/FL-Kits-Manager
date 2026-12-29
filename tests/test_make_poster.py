@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -19,7 +20,7 @@ TAG = make_poster.TAG
 def shirts(monkeypatch):
     s = FakeShirts()
 
-    def made(files, jobs, turned):
+    def made(files, jobs, turned=False):
         s.turned = turned
         return s
 
@@ -83,6 +84,16 @@ def test_the_posters_of_a_pack(run, made, pack, shirts):
     assert made() == ["Italy - Italy D1.png", "Kenya - NSL.png"]
     assert "Kenya - NSL: no kits, left out: Equity" in said
     assert all(k.file.is_relative_to(pack) for kits in shirts.asked for k in kits)
+
+
+def test_the_leagues_of_new_fantasy_kits(game, made, shirts, tmp_path):
+    small_game(game)
+    built = write_kits(tmp_path / "new", 3)
+    said = []
+    new = {3: SimpleNamespace(built=built, slots=("p1", "p2", "p3", "g1"))}
+    assert make_poster.make_new(game, new, tmp_path / "out", said.append, 1) == 0
+    assert made() == ["Italy - Italy D1.png"] and said == ["Italy - Italy D1.png: 3 teams"]
+    assert {k.team_id for k in shirts.asked[0] if k.file.is_relative_to(built)} == {3}
 
 
 def test_an_invented_pack_says_so_for_whole_leagues(run, made, pack):

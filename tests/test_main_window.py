@@ -2128,6 +2128,46 @@ def test_claude_looks_at_the_fantasy_kits(qtbot, game, dialogs, fantasy, home, m
     assert len(fake.runs) == 3 and "not checked" in page.items[186].text(2)
 
 
+def test_posters_of_the_new_fantasy_kits(qtbot, game, dialogs, fantasy, tmp_path, monkeypatch):
+    asked, answers = [], [0, 1, ValueError("no room")]
+
+    def make_new(folder, made, out, say, jobs):
+        asked.append((folder, list(made), out))
+        say("error: a poster was not made: disk")
+        if isinstance(what := answers.pop(0), Exception):
+            raise what
+        return what
+
+    monkeypatch.setattr(main_window.make_poster, "make_new", make_new)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: "")
+    w = bologna(qtbot, game)
+    w.make_fantasy_kits([186])
+    until(qtbot, w, "choice")
+    button = w.fantasy_window.poster_button
+    w.fantasy_window.start_button.click()
+    until(qtbot, w, "over")
+    button.click()
+    assert asked == []  # no folder chosen
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path / "posters"))
+    button.click()
+    assert button.isEnabled() and asked == [(game, [186], tmp_path / "posters")] and dialogs.warnings == []
+    assert "posters" in w.statusBar().currentMessage()
+    for text in ("error: a poster was not made: disk", "no room"):
+        button.click()
+        assert button.isEnabled() and dialogs.warnings[-1] == text
+
+
+def test_the_corrections_of_the_fantasy_kits(qtbot, game, home, monkeypatch):
+    shown = []
+    monkeypatch.setattr(main_window.CorrectionsDialog, "exec", lambda self: shown.append(self))
+    w = make_window(qtbot)
+    w.fantasy_corrections_action.trigger()
+    assert shown[0].data == home / "fantasy" and shown[0].name(186) == "186"
+    w.open_game(kit_game(game))
+    w.fantasy_corrections_action.trigger()
+    assert shown[1].name(186) == "Bologna FC" and shown[1].name(1) == "1"
+
+
 def test_a_choice_cancelled_while_the_kits_are_looked_at(qtbot, game, fantasy, monkeypatch):
     later = []
     w = bologna(qtbot, game)

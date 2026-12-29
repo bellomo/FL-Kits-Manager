@@ -44,7 +44,7 @@ def made(tmp_path):
 def checking(made, tmp_path, monkeypatch):
     """a check with a fake Claude: answers, one for each run"""
 
-    def run(ids, *answers, stop=None, **claude):
+    def run(ids, *answers, stop=None, more=None, **claude):
         left = list(answers)
         fake = FakeClaude(answer=lambda prompt, folder: left.pop(0), **claude)
         use_fake_claude(monkeypatch, fake)
@@ -59,7 +59,7 @@ def checking(made, tmp_path, monkeypatch):
             return {look.id: made(look.id, new=True) for look in looks}
 
         work = check.Check(tmp_path / "data", ask, make_again, said.append, stop, "opus")
-        out = work.run({i: made(i) for i in ids})
+        out = work.run({i: made(i, **(more or {}).get(i, {})) for i in ids})
         return out, said, again, fake
 
     return run
@@ -102,15 +102,34 @@ def test_what_claude_is_shown_and_asked(checking, tmp_path):
 def test_the_teams_corrected_are_made_again_and_looked_at_once_more(checking, tmp_path):
     fixes = [{"fix": "in_colour", "mark": "sponsor"}, {"fix": "names", "mark": "back_sponsor", "name": "RTS"}]
     first = answer(t1={"problems": ["a red disc"], "fixes": fixes}, t2=RIGHT)
-    out, said, again, fake = checking([1, 2], first, answer(t1={"problems": ["pale"], "fixes": fixes}))
+    other = {"sponsor": {"logo": "wd_x", "mode": "mono"}, "back_sponsor": {"logo": "wd_rts", "mode": "mono"}}
+    second = answer(t1={"problems": ["pale"], "fixes": fixes})
+    out, said, again, fake = checking([1, 2], first, second, more={2: other})
     assert again == [[1]] and out[1].team["new"] and "new" not in out[2].team
     assert own(tmp_path) == {
         "in_colour": {"wd_pivara": "seen by Claude"},
         "names": {"Radio Televizija Srbije": "RTS"},
     }
     assert tables.table("corrections")["names"]["Radio Televizija Srbije"] == "RTS"
-    assert ended(said) == {1: ("corrected", "", ("pale",)), 2: ("right", "", ())}  # no third look
+    what = "logo wd_pivara in its colours, Radio Televizija Srbije is RTS"
+    assert ended(said) == {1: ("corrected", what, ("pale",)), 2: ("right", "", ())}  # no third look
     assert len(fake.runs) == 2 and "corrected already" in fake.runs[1]["prompt"]
+
+
+@pytest.mark.parametrize("kind", ["no_logo", "in_colour", "no_sponsor", "names"])
+def test_a_correction_holds_for_the_other_teams_of_the_run(checking, kind):
+    """a logo, a company or a name corrected on a team: those with the same one are made again too"""
+    mark = "back_sponsor" if kind == "names" else "sponsor"
+    first = answer(t1={"problems": ["x"], "fixes": [{"fix": kind, "mark": mark, "name": "RTS"}]}, t2=RIGHT)
+    out, said, again, _ = checking([1, 2], first, answer(t1=RIGHT, t2=RIGHT))
+    assert again == [[1, 2]]
+    assert ended(said)[2][:2] == ("corrected", "a logo or a sponsor corrected on another team")
+
+
+def test_the_colours_are_of_a_team_only(checking):
+    first = answer(t1={"problems": ["x"], "fixes": [{"fix": "colours", "primary": "#00aa00"}]}, t2=RIGHT)
+    _, said, again, _ = checking([1, 2], first, answer(t1=RIGHT))
+    assert again == [[1]] and ended(said)[1][1] == "the club's colours"
 
 
 def test_corrected_and_not_looked_at_again(checking):

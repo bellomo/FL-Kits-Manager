@@ -178,7 +178,7 @@ The docstring of `flkm/fantasy/corrections.py` explains each key.
 | `in_colour` | a logo that in one colour is only a disc or a box, its name lost → why: it keeps its colours |
 | `no_logo` | a logo that is blurred, cut, or a photograph → why: the name is written in letters instead |
 | `levels` | the level of a league its name does not tell |
-| `teams` | anything of one team's `teams.json` |
+| `teams` | anything of one team's `teams.json`; `null` takes it away (no sponsor there, no motif). The window's `Change…` writes here |
 | `real_shirts`, `generic_shirts` | what `scan` gets wrong |
 | `coherent` | how the sponsor of a real shirt is cut: rectangle and ink read by eye, the shirt to take it from, a clean logo, letters, no sponsor; the design of a shirt it lacks (`kits`)... |
 

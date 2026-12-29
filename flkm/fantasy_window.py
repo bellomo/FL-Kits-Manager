@@ -46,9 +46,10 @@ from PySide6.QtWidgets import (
 
 from flkm import claude_run, render
 from flkm.claude_dialog import MODELS, limits_text
-from flkm.fantasy import check
+from flkm.fantasy import check, edit
 from flkm.fantasy.check import Checked
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
+from flkm.fantasy_edit_dialog import EditDialog
 from flkm.game import kits
 from flkm.photokit import models
 from flkm.team_page import to_pixmap
@@ -151,6 +152,7 @@ class FantasyWindow(QDialog):
     open_team = Signal(int)
     begun = Signal()  # Start: the choice was carried out
     changed = Signal()  # the app's status bar follows
+    poster_wanted = Signal(object)  # the kits made: team id -> Made (a dict signal would lose the ids)
     check_chosen = Signal(bool, str)  # Start: whether Claude checks the kits, and which one
 
     def __init__(
@@ -266,6 +268,10 @@ class FantasyWindow(QDialog):
         self.again_button.setToolTip("Make this team's kits again with other designs: they take the place of these")
         self.discard_button = QPushButton("Discard")
         self.discard_button.setToolTip(DISCARD_HELP)
+        self.change_button = QPushButton("Change…")
+        self.change_button.setToolTip(
+            "Choose this team's colours, sponsors, motif and designs, and make its kits again"
+        )
         self.check_button = QPushButton("Check with Claude…")
         self.check_button.setToolTip("Claude looks at this team's new kits; first the app shows what it should use")
         self.notes_label = QLabel(wordWrap=True)  # what there is to look at
@@ -278,6 +284,7 @@ class FantasyWindow(QDialog):
         row = QHBoxLayout()
         row.addWidget(self.again_button)
         row.addWidget(self.discard_button)
+        row.addWidget(self.change_button)
         row.addWidget(self.check_button)
         row.addStretch(1)
         preview.addLayout(row)
@@ -296,6 +303,10 @@ class FantasyWindow(QDialog):
         )
         self.accept_button = QPushButton("Accept")
         self.accept_button.setToolTip("Put the kits made among the changes: Changes > Deploy to the game installs them")
+        self.poster_button = QPushButton("Make poster…")
+        self.poster_button.setToolTip(
+            "A picture for each league, its teams with the new kits; it asks where to save them"
+        )
         self.close_button = QPushButton("Close")
         self.close_button.setToolTip(
             "Close this page: the work goes on, and the button in the status bar opens it again"
@@ -303,6 +314,7 @@ class FantasyWindow(QDialog):
         buttons = QHBoxLayout()
         for b in (self.start_button, self.cancel_button, self.retry_button, self.resume_button, self.accept_button):
             buttons.addWidget(b)
+        buttons.addWidget(self.poster_button)
         buttons.addStretch(1)
         buttons.addWidget(self.close_button)
         layout = QVBoxLayout(self)
@@ -329,6 +341,8 @@ class FantasyWindow(QDialog):
         self.tree.currentItemChanged.connect(lambda: self._compare())
         self.again_button.clicked.connect(self.another)
         self.discard_button.clicked.connect(self.discard)
+        self.change_button.clicked.connect(self.change)
+        self.poster_button.clicked.connect(lambda: self.poster_wanted.emit(self._kept()))
         self.check_button.clicked.connect(lambda: self._check([self._current().look.id]))
         self.resume_button.clicked.connect(lambda: self._check(self._unchecked()))
         self._show_state()
@@ -401,7 +415,7 @@ class FantasyWindow(QDialog):
         on = there and self.claude_box.isChecked()
         self.claude_row.setVisible(there)
         self.model_box.setEnabled(on)
-        self.claude_label.setVisible(on)
+        self.claude_label.setVisible(on and teams > 0)
         if not on:
             return
         done, runs = self.claude.runs(), check.runs(teams)
@@ -588,6 +602,8 @@ class FantasyWindow(QDialog):
         self.check_button.setVisible(self._claude_there() and row.state == "done")
         self.check_button.setEnabled(self.stage == "over")
         self.again_button.setEnabled(self.stage == "over")
+        self.change_button.setVisible(row.made.whole)
+        self.change_button.setEnabled(self.stage == "over")
         self.discard_button.setVisible(row.state in ("done", "discarded"))
         self.discard_button.setText("Keep them" if row.state == "discarded" else "Discard")
         self.discard_button.setToolTip(
@@ -597,6 +613,18 @@ class FantasyWindow(QDialog):
     def another(self) -> None:
         row = self._current()
         self._run([row.look.id], row.seed + 1)
+
+    def change(self) -> None:
+        """the team's own choices, by hand; its kits are made again with them"""
+        row = self._current()
+        dialog = EditDialog(row.made, self)
+        if dialog.exec() == QDialog.Accepted:
+            edit.save(row.made, dialog.entry())
+            self._run([row.look.id], row.seed)
+
+    def _kept(self) -> dict[int, Made]:
+        """the kits made and not discarded, accepted ones too"""
+        return {i: r.made for i, r in self.rows.items() if r.made and r.state in ("done", "accepted")}
 
     def discard(self) -> None:
         """the team's new kits left out by Accept, or taken back"""
@@ -709,6 +737,8 @@ class FantasyWindow(QDialog):
         self.retry_button.setVisible(over and bool(self._left()))
         self.resume_button.setVisible(over and self._claude_there() and bool(self._unchecked()))
         ready = len(self.ready())
+        self.poster_button.setVisible(over)
+        self.poster_button.setEnabled(bool(self._kept()))
         self.accept_button.setVisible(over)
         self.accept_button.setEnabled(ready > 0)
         self.accept_button.setText(f"Accept {_count(ready, 'team')}" if ready else "Accept")

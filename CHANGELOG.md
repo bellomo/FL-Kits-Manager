@@ -15,6 +15,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   out. Accept puts the kits among the changes, for the usual Deploy and Undo.
 - **Claude can check the fantasy kits** just made (off until you turn it on): it looks at each team and corrects blurred or
   empty logos, companies that are no sponsors, long names and wrong colours; the page says before what it should use.
+- **A team's fantasy kits can be changed by hand** (`Change…`): colours, sponsors (letters, your own logo, none), motif and designs.
+  Fantasy → My corrections… lists what was corrected, to take it away. `Make poster…` makes the posters of the new kits.
 - The search of the team list finds leagues and countries too; Sources → **Only teams with fake kits**.
 - A deploy can put in **all the kits of a team at once**, in place of those it has (for the fantasy kits); Undo gives the old
   ones back. The kits the app installs as fantasy are known as such by `status`, the posters and `fantasy make`, until another
