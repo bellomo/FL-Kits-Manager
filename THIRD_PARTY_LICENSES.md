@@ -29,6 +29,10 @@ image.
 
 `flkm/fantasy/data/fabrics` (the grain of the fantasy kits' cloth) are height maps of real fabrics from ambientCG
 (https://ambientcg.com) and Poly Haven (https://polyhaven.com), CC0 (public domain); `SOURCES.txt` there names each one.
+`flkm/fantasy/data/fonts` (the number and name fonts of the fantasy kits) were cut from kits of the GigaPack 1.0 by
+MatoZanato and its contributors and of league packs shared on the FL Mod Studio Discord; `SOURCES.txt` there names the
+pack and the authors of each one. They stay under their authors' terms: the license of FL Kits Manager does not cover them.
+
 `flkm/fantasy/data/brands.json` holds names from Wikidata (CC0). The names of companies in it and in
 `corrections.json` are trademarks of their owners; no logo is in the app or its source.
 

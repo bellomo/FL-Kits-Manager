@@ -40,7 +40,6 @@ def test_every_step_from_the_scan_to_the_game_and_back(run, monkeypatch):
     before = run.map.read_bytes()
     logos(run.data)
     assert run("scan")[1] == ["2 teams with generic shirts, 5 shirts"]
-    assert run("fonts") == (0, ["2 fonts"])
     code, said = run("prepare", "--offline")
     assert code == 0 and said[-1] == "2 teams prepared" and "  written in letters, no logo: Alfa" in said
     code, said = run("paint")
@@ -93,11 +92,10 @@ def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
     argv = ("make", "--offline", "--league", "first league")  # capitals do not count
     code, said = run(*argv)
     assert code == 0 and "nothing is in the game" in said[-1]
-    steps = ["== scan", "== fonts", "== prepare", "== paint", "== sheet", "== build"]
+    steps = ["== scan", "== prepare", "== paint", "== sheet", "== build"]
     assert [s for s in said if s.startswith("==")] == steps
     assert (run.data / "fantasy/Serbia/install/Serbia/First League/Rudar Test/p1/config.txt").is_file()
     assert run.map.read_bytes() == before and not (run.map.parent / install.TOP).exists()
-    assert "== fonts" not in run(*argv)[1]  # they are there already
 
 
 def test_a_league_by_itself(run):
@@ -195,7 +193,6 @@ def test_steps_out_of_order_are_said(run):
     assert "whole countries" in run("prepare", "--team", "5")[1][0]
     painted(run.data)
     assert "not built" in run("install")[1][0]
-    assert "fonts step" in run("build")[1][0]
 
 
 def test_what_no_site_answered_is_said(run, monkeypatch):
@@ -258,6 +255,17 @@ def test_what_prepare_leaves_out_is_said(run):
     assert "Serbia: 1 teams (coherent)" in said
 
 
+def test_the_fonts_cut_again_from_the_game_are_used_in_place_of_the_apps(run, monkeypatch):
+    used = []
+    monkeypatch.setattr(fantasy_cli.fontstore, "give", lambda teams, info: used.append(len(info)) or {101: None})
+    monkeypatch.setattr(fantasy_cli, "build_team", lambda job: (101, None))
+    painted(run.data)
+    assert run("build")[0] == 0
+    assert run("fonts") == (0, ["2 fonts"])
+    assert run("build")[0] == 0
+    assert used == [42, 2]
+
+
 def test_a_font_that_is_not_in_the_game(run, monkeypatch):
     monkeypatch.setattr(fantasy_cli.fontstore, "build", lambda *a: ["Lost FC"])
     monkeypatch.setattr(fantasy_cli.fontstore, "load", lambda *a: {"a": 1})
@@ -265,7 +273,6 @@ def test_a_font_that_is_not_in_the_game(run, monkeypatch):
 
 
 def test_teams_that_cannot_be_built(run):
-    assert run("fonts")[0] == 0
     painted(run.data, slots=("p1",))
     code, said = run("build")
     assert code == 1 and "not painted: p2, p3, g1" in said[0] and said[-1] == "1 teams built; 1 with something wrong"

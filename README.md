@@ -60,7 +60,7 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
   Claude comes later).
 - **Deploy** the changes into the game in one step, with a backup and an undo.
 
-The app ships no kits and no logos: it reads what is installed in your game and edits it.
+The app ships no kits and no logos (only the number fonts of its fantasy kits): it reads what is installed in your game and edits it.
 
 > What changed in each version: [CHANGELOG.md](CHANGELOG.md). The releases (exe zip) are on the
 > [releases page](https://github.com/bellomo/FL-Kits-Manager/releases).
@@ -509,12 +509,11 @@ All the steps in one command, for a league; nothing goes into the game until `in
 .\.venv\Scripts\python -m flkm fantasy install --country Mali --league "Ligue 1 Mali"   # after a look at the sheets
 ```
 
-`make` runs `scan`, `fonts` (only the first time), `prepare`, `paint`, `sheet` and `build`. One by one, for a country:
+`make` runs `scan`, `prepare`, `paint`, `sheet` and `build`. One by one, for a country:
 
 ```powershell
 $game = "D:\Program Files\SP Football Life 2027"
 .\.venv\Scripts\python -m flkm fantasy scan --game $game                       # which shirts are generic
-.\.venv\Scripts\python -m flkm fantasy fonts --game $game                      # number fonts, from the game's kits
 .\.venv\Scripts\python -m flkm fantasy prepare --game $game --country Mali     # colours, makers, sponsors (web, slow)
 .\.venv\Scripts\python -m flkm fantasy paint --game $game --country Mali       # the textures
 .\.venv\Scripts\python -m flkm fantasy sheet --game $game --country Mali       # control sheets, to look at them
@@ -667,7 +666,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/recipes.py`, `prints.py`, `drawn.py`, `traced.py`, `patterns.py`, `masks.py`, `variants.py`, `motifs.py`, `drawings.py`, `cloth.py`, `fabric.py`, `signs.py`, `details.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, each maker's own signs, labels, seams, stars and the other small things, the cloth's grain, the finished texture |
 | `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py`, `readable.py`, `crest.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read, a real mark kept itself on cloth of another colour, the crest in one colour on some away, third and goalkeeper's kits |
 | `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |
-| `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: number fonts from real kits; the kitserver files (fine DXT5, `config.txt`, numbers that read) |
+| `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: the number fonts (in the app, cut from real kits); the kitserver files (fine DXT5, `config.txt`, numbers that read) |
 | `flkm/fantasy/corrections.py`, `tables.py`, `data/` | Fantasy kits: the corrections made by hand and the other tables, the fabrics |
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |

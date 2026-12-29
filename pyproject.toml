@@ -28,7 +28,7 @@ packages = ["flkm", "flkm.game", "flkm.photokit", "flkm.fantasy", "flkm.posters"
 
 [tool.setuptools.package-data]
 "flkm" = ["flkm.ico"]  # the app icon (icon.py)
-"flkm.fantasy" = ["data/*.json", "data/fabrics/*"]  # tables of the fantasy kits, fabrics (CC0)
+"flkm.fantasy" = ["data/*.json", "data/fabrics/*", "data/fonts/*"]  # tables of the fantasy kits, fabrics (CC0)
 "flkm.photokit" = ["kit_zones.png", "fm_folds.png", "fm_wide_folds.png", "fm3d_fm27.npz", "fm3d_fm24.npz"]  # texture zones, FM folds, FM 3D maps
 
 [tool.pytest.ini_options]

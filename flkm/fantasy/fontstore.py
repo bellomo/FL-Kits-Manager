@@ -1,6 +1,7 @@
-"""The number and name fonts of the fantasy kits, taken from real kits of the user's game (data/fonts.json says which)
-into <data>/fonts: <key>_num.png, the digits 0-9 all of the same height and place, so config.txt can stay the same for
-every font; <key>_name.png, the letters; fonts.json. Nothing of them is in the app: they are the game's own files."""
+"""The number and name fonts of the fantasy kits: data/fonts, in the app (SOURCES.txt there says whose they are). They
+were cut from the real kits data/fonts.json names; `build` cuts them again from a game that has those kits into
+<data>/fonts, which then wins. <key>_num.png, the digits 0-9 all of the same height and place, so config.txt can stay
+the same for every font; <key>_name.png, the letters; fonts.json."""
 
 import json
 import re
@@ -12,10 +13,11 @@ from PIL import Image
 from scipy import ndimage
 
 from flkm.fantasy import FantasyError
-from flkm.fantasy.tables import table
+from flkm.fantasy.tables import DATA, table
 from flkm.game import ftex
 from flkm.photokit import kitfolder
 
+APP = DATA / "fonts"  # the fonts the app has
 CENTRES = [80, 250, *range(420, 1821, 200)]  # where every font of the game has its digits, on a 2048x256 strip
 TOP, HEIGHT = 15, 224
 NAME_HEIGHT = 182  # the letters' height that goes with NameSize 9
@@ -121,10 +123,16 @@ def build(kits_folder: Path, out: Path) -> list[str]:
     return missing
 
 
+def store(data: Path) -> Path:
+    """the folder of the fonts to use: those cut again into the data folder, else the app's"""
+    own = Path(data) / "fonts"
+    return own if (own / "fonts.json").is_file() else APP
+
+
 def load(folder: Path) -> dict[str, dict]:
     file = folder / "fonts.json"
     if not file.is_file():
-        raise FantasyError("no fonts yet: run the fonts step first")
+        raise FantasyError(f"no fonts in {folder}")
     return json.loads(file.read_text(encoding="utf-8"))
 
 

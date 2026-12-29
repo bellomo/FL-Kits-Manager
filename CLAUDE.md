@@ -12,7 +12,8 @@
   beside it.
 - Tests never touch the real game or the user's data: the autouse `home` fixture sets `FLKM_HOME` to a temporary
   folder, the `game` fixture gives an empty fake game folder. Game files in tests (sider.ini, map.txt, CPK, FTEX) are
-  tiny ones the test builds itself. Never commit kits, logos or other game data.
+  tiny ones the test builds itself. Never commit kits, logos or other game data; the only exception,
+  decided by the user, is the number fonts of `flkm/fantasy/data/fonts` (`SOURCES.txt` there says whose they are).
 - Claude runs in tests are fakes: no test starts the real CLI. `tests/fake_claude.py` is a fake Claude Code that
   answers what the real one answers (`--version`, `auth status --json`, the stream-json of `-p` with rate limits,
   tool calls and result; like the real one it denies a tool not allowed with --allowedTools; it stands in for

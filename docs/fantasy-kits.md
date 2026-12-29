@@ -13,7 +13,7 @@ Two kinds of teams:
 
 ## The steps
 
-`make` runs them all in order, from `scan` to `build` (`fonts` only the first time), and leaves the game as it is:
+`make` runs them all in order, from `scan` to `build`, and leaves the game as it is:
 `install` is always a command of its own. With `--league` every step works on that league only. `prepare` then keeps the
 other leagues of the country's `teams.json`, and counts their sponsors, makers and motifs as used.
 

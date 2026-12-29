@@ -1,0 +1,45 @@
+Number and name fonts of the fantasy kits: the shapes were cut from kits of these packs, all brought to one size by
+flkm/fantasy/fontstore.py. They stay under their authors' terms: the app's license does not cover them.
+
+f456387  AF Elbasani - GigaPack 1.0 by MatoZanato and its contributors
+f929530  Atlético Ottawa - GigaPack 1.0 by MatoZanato and its contributors
+f716764  Universitario de Vinto - GigaPack 1.0 by MatoZanato and its contributors
+f687702  Carpi - Serie C Girone A, by alessandroof, with Konsel, Andrea and Simone; GigaPack version by Taekwondo Brasil
+f505716  Atlético Barinas - GigaPack 1.0 by MatoZanato and its contributors
+f991422  Arda 1924 Kardzhali - Bulgarian First League, by Serjant
+f319197  Barranquilla FC - GigaPack 1.0 by MatoZanato and its contributors
+f935498  Casarano Calcio - SerieC_GironeC_2027, by alessandroof, with Konsel, Andrea and Simone; GigaPack version by Taekwondo Brasil
+f835230  Pogoń Siedlce - POL - Betclic 1 Liga, by San Marino
+f734946  Abahani Limited Dhaka - GigaPack 1.0 by MatoZanato and its contributors
+f131586  PWD Sports Club Dhaka - GigaPack 1.0 by MatoZanato and its contributors
+f599743  Antigua GFC - GigaPack 1.0 by MatoZanato and its contributors
+f235729  Juventus Next Gen - Serie C Girone A, by alessandroof, with Konsel, Andrea and Simone; GigaPack version by Taekwondo Brasil
+f282952  Envigado FC - GigaPack 1.0 by MatoZanato and its contributors
+f091738  Union Brescia - Serie C Girone A, by alessandroof, with Konsel, Andrea and Simone; GigaPack version by Taekwondo Brasil
+f068723  CSD Xelajú MC - GigaPack 1.0 by MatoZanato and its contributors
+f938678  Deportivo Mixco - GigaPack 1.0 by MatoZanato and its contributors
+f696187  San Martín de San Juan - GigaPack 1.0 by MatoZanato and its contributors
+f200947  Unión Española - GigaPack 1.0 by MatoZanato and its contributors
+f864744  Unión Magdalena - GigaPack 1.0 by MatoZanato and its contributors
+f527152  El Nacional - GigaPack 1.0 by MatoZanato and its contributors
+f201310  Jong AZ - GigaPack 1.0 by MatoZanato and its contributors
+f317816  Jong Ajax - GigaPack 1.0 by MatoZanato and its contributors
+f797492  Jong FC Utrecht - GigaPack 1.0 by MatoZanato and its contributors
+f501807  Jong PSV - GigaPack 1.0 by MatoZanato and its contributors
+f968972  RSC Anderlecht Futures - Belgian Challenger Pro League, by FFGATO
+f489326  SV Waldhof Mannheim - 3 Liga, by capital030
+f861085  A.S. Cittadella S.R.L - Serie C Girone A, by alessandroof, with Konsel, Andrea and Simone; GigaPack version by Taekwondo Brasil
+f734910  Chrobry Głogów - POL - Betclic 1 Liga, by San Marino
+f820947  Lechia Gdańsk - POL - Betclic 1 Liga, by San Marino
+f243228  Odra Opole - POL - Betclic 1 Liga, by San Marino
+f091383  Polonia Bytom - POL - Betclic 1 Liga, by San Marino
+f126303  Łódzki Klub Sportowy - POL - Betclic 1 Liga, by San Marino
+f814938  Vitória Sport Clube B - Liga 3 Placard, by FFGATO
+f234104  Muş Spor Kulübü - Turkish 2. League, by AHMED
+f019244  Club NXT - Belgian Challenger Pro League, by FFGATO
+f635057  Lecco 1912 - Serie C Girone A, by alessandroof, with Konsel, Andrea and Simone; GigaPack version by Taekwondo Brasil
+f490635  GKS Katowice - POL - PKO Bank Polski Ekstraklasa, by San Marino
+f955742  Górnik Zabrze - POL - PKO Bank Polski Ekstraklasa, by San Marino
+f246179  Arka Gdynia - POL - Betclic 1 Liga, by San Marino
+f365703  22 de Julio FC - GigaPack 1.0 by MatoZanato and its contributors
+f330861  Polonia Warszawa - POL - Betclic 1 Liga, by San Marino

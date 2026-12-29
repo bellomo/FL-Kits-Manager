@@ -47,7 +47,7 @@ def test_without_the_kits_there_are_no_fonts(sources, tmp_path):
     (k / fontstore.PLAIN / "p1" / "u0p1_name.ftex").unlink()
     with pytest.raises(FantasyError, match="not in this game"):
         fontstore.build(tmp_path / "empty", tmp_path / "out")
-    with pytest.raises(FantasyError, match="fonts step"):
+    with pytest.raises(FantasyError, match="no fonts in"):
         fontstore.load(tmp_path / "nothing")
 
 
@@ -113,6 +113,33 @@ def test_a_league_does_not_repeat_and_a_teams_own_font_wins():
     ]
     got = fontstore.give(teams, INFO)
     assert {got[0][0], got[1][0]} == {"a", "c"} and got[9][0] == "b"
+
+
+def test_the_fonts_are_in_the_app_and_those_cut_by_the_user_win(tmp_path):
+    assert fontstore.store(tmp_path) == fontstore.APP
+    (tmp_path / "fonts").mkdir()
+    assert fontstore.store(tmp_path) == fontstore.APP  # a folder without its list is not whole
+    (tmp_path / "fonts" / "fonts.json").write_text("{}")
+    assert fontstore.store(tmp_path) == tmp_path / "fonts"
+
+
+def test_the_app_has_every_font_of_its_table_whole():
+    from flkm.fantasy.tables import table
+
+    info = fontstore.load(fontstore.APP)
+    assert {v["from"]: (k, v["maker"], v["third"]) for k, v in info.items()} == {
+        team: (fontstore.key_of(team), f["maker"], f["third"]) for team, f in table("fonts").items()
+    }
+    pictures = {f"{key}_{kind}.png" for key in info for kind in ("num", "name")}
+    assert {f.name for f in fontstore.APP.glob("*.png")} == pictures
+    for key in info:
+        with Image.open(fontstore.APP / f"{key}_num.png") as im:
+            assert im.size == (2048, 256) and len(fontstore.digits(im)) == 10
+        with Image.open(fontstore.APP / f"{key}_name.png") as im:
+            assert im.size == (2048, 512)
+        assert 7 <= info[key]["name_size"] <= 13
+    said = (fontstore.APP / "SOURCES.txt").read_text(encoding="utf-8")
+    assert all(f"{key}  {v['from']}" in said for key, v in info.items())
 
 
 def test_the_apps_table_of_fonts():

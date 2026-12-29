@@ -3,12 +3,13 @@ r"""The `fantasy` command: invented kits, for the user alone, in place of the ge
     python -m flkm fantasy <step> [--game <game folder>] [--data <folder>] [--country A,B] [--league NAME]
                                [--team 1,2] [--jobs N]
 
-The short way: `make` runs scan, fonts (only the first time), prepare, paint, sheet and build, one after the other, and
-nothing goes into the game. --league: every step only for that league; more than once for more leagues.
+The short way: `make` runs scan, prepare, paint, sheet and build, one after the other, and nothing goes
+into the game. --league: every step only for that league; more than once for more leagues.
 
 The steps, in order (each can be run again; what a step makes is in the data folder, workshop.py says where):
   scan      which teams have generic shirts, and which shirts (reads the game)             -> scan.json
-  fonts     number and name fonts, from real kits of the game                              -> fonts\
+  fonts     not needed: the app has its number and name fonts; cuts them again from the game's kits, and those are used
+            from then on                                                                   -> fonts\
   prepare   colours, crest, town's motif, maker and sponsors of each team; the marks of the real shirts, for the teams
             that have some; the corrections made by hand (asks Wikidata and Wikimedia Commons, slowly; --offline: only
             what was asked before)                                                    -> <kind>\<country>\teams.json
@@ -192,10 +193,7 @@ class Command:
 
     def make(self) -> str:
         """every step but install: from the game's generic shirts to the folders ready for it"""
-        steps = ["scan", "fonts", "prepare", "paint", "sheet", "build"]
-        if (self.data / "fonts" / "fonts.json").is_file():
-            steps.remove("fonts")
-        for step in steps:
+        for step in ("scan", "prepare", "paint", "sheet", "build"):
             self.say(f"== {step}")
             self.say(getattr(self, step)())
         return f"done, in {self.data}; nothing is in the game: look at the sheets, then run install"
@@ -332,12 +330,12 @@ class Command:
         return f"{sum(map(len, rows.values()))} teams"
 
     def build(self) -> str:
-        info = fontstore.load(self.data / "fonts")
+        store = fontstore.store(self.data)
+        info = fontstore.load(store)
         base = install.base_map(install.map_file(self.game))
         given = {}
         for d in self.folders():  # a league's teams share out the fonts: all of them, also when few are asked
             given |= fontstore.give(workshop.teams_of(d), info)
-        store = self.data / "fonts"
         jobs = [(d, t, rel, base.path_of(t["id"]), given[t["id"]], store, info) for d, t, rel in self.places()]
         with self.pool() as pool:
             n = self.told(pool.map(build_team, jobs))
