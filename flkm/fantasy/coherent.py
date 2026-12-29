@@ -118,7 +118,7 @@ def _maker(real, hand, team_id, logos: Logos, folder) -> dict | None:
         s = "p1"
     s = hand["maker"] if hand.get("maker") in have else s
     name, brand, like = known[s]
-    if like > 0.6:
+    if like > 0.6 and not hand.get("logo"):  # named by hand, its file not there: no other maker
         return {"logo": name, "text": brand, "brand": brand}
     return {"logo": save(folder, f"rm_{team_id}_maker", have[s]["im"]), "text": "", "brand": None}
 

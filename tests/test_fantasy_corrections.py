@@ -81,3 +81,12 @@ def test_the_apps_own_table_is_whole():
         corrections.MARKS
     )  # it would cover the logo found, unseen by the rule on repeated companies
     assert all(v in (0, 1, 2, 3) for c in table["levels"].values() for v in c.values())
+
+
+def test_the_apps_own_cuts_can_be_made():
+    """a rectangle read by eye says its ink too, or nothing can be cut; marks put right on the shirts seen wrong"""
+    own = tables._read("corrections")["coherent"]
+    assert [t for t, hand in own.items() if "rect" in hand and "ink" not in hand] == []
+    assert own["74105"]["logo"] == "kappa"  # adidas before
+    assert own["74199"]["noback"]  # upside down
+    assert own["74587"]["sponsor"] == "p1"  # the away shirt's came with the arrows round it

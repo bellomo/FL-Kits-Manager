@@ -58,6 +58,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   the logos found.
 - `fantasy`: what is no sponsor in a country is never picked (`no_sponsor`, in place of `swap`): the company put in its
   place afterwards could be another team's already.
+- `fantasy`: corrections for 47 teams with real shirts, whose third shirt came out wrong: a sponsor cut badly or missing,
+  another maker's logo, a mark on the back upside down, a design that hid the sponsor.
+- `fantasy`: a maker named by hand (`logo` in `coherent`) whose logo is not in the folder of the work is cut from the real
+  shirt, no longer swapped for the maker it looks like (Kappa came out as adidas).
 - `fantasy`: a photograph is known for one also when its sky went away with the ground: some were on shirts as logos.
 - `fantasy`: more arms makers, tobacco companies and state offices are kept off the shirts.
 - `fantasy`: a site that does not answer is never taken for "this company has no logo": nothing is kept, and `prepare`

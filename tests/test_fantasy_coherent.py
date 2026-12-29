@@ -48,6 +48,14 @@ def test_a_team_from_its_real_shirts(make):
     assert (make.logos / "color" / "rm_5_sponsor_p1.png").is_file()
 
 
+def test_a_maker_named_by_hand_is_never_guessed(make):
+    """its logo is not in the folder of the work: the mark cut from the real shirt, not the maker it looks like"""
+    clean_logo(make.logos, "puma", TRIANGLE)
+    t = make({"logo": "kappa"}, p1=shirt(), p2=shirt(plain(NAVY)))
+    assert t["maker"] == {"logo": "rm_5_maker", "text": "", "brand": None}
+    assert (make.logos / "mono" / "rm_5_maker.png").is_file()
+
+
 def test_a_team_without_real_shirts(make):
     assert make() is None
 
