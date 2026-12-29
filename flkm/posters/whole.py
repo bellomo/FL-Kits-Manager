@@ -69,7 +69,7 @@ def picture(files, texture: Image.Image, height: int, kit_models: models.KitMode
     gap = round(GAP * height)
     side = max(shorts.width, socks.width)
     width = top.width + side + 4 * gap
-    canvas = ImageOps.fit(art.background(), (width, height), Image.LANCZOS)
+    canvas = art.stadium((width, height)).copy()
     shadow = max(1, height // 80)
     art.paste(canvas, top, 1.5 * gap + top.width / 2, height / 2, shadow)
     middle, first = 2.5 * gap + top.width + side / 2, (height - shorts.height - socks.height - gap) / 2

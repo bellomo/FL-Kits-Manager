@@ -97,22 +97,26 @@ class Mannequin:
         ]
 
     def view(self, i: int, texture: Image.Image) -> Image.Image:
-        """view i (0 front, 1 side, 2 back) of the kit of this texture"""
+        """view i (0 front, 1 side, 2 back) of the kit of this texture, on nothing (RGBA)"""
         tex = np.asarray(texture.convert("RGB"))
         th, tw = tex.shape[:2]
         uv = self.views[i]
-        out = np.empty(uv.shape[:2] + (3,), np.uint8)
-        out[:] = BACKGROUND
+        out = np.empty(uv.shape[:2] + (4,), np.uint8)
+        out[:] = (*BACKGROUND, 0)
         ok = ~np.isnan(uv[..., 0])
         u = np.clip((uv[..., 0][ok] * tw).astype(int), 0, tw - 1)
         v = np.clip((uv[..., 1][ok] * th).astype(int), 0, th - 1)
-        out[ok] = tex[v, u]
+        out[ok] = np.dstack([tex[v, u][None], np.full((1, len(u), 1), 255)])[0]
         return Image.fromarray(out)
 
     def picture(self, texture: Image.Image) -> Image.Image:
-        """the front, the side and the back side by side"""
+        """the front, the side and the back side by side, on light grey"""
+        return self.figures(texture).convert("RGB")
+
+    def figures(self, texture: Image.Image) -> Image.Image:
+        """the same on nothing (RGBA)"""
         views = [self.view(i, texture) for i in range(3)]
-        out = Image.new("RGB", (sum(v.width for v in views), views[0].height), BACKGROUND)
+        out = Image.new("RGBA", (sum(v.width for v in views), views[0].height), (*BACKGROUND, 0))
         x = 0
         for v in views:
             out.paste(v, (x, 0))

@@ -26,6 +26,7 @@
    - [Kits from photos](#kits-from-photos)
    - [Replace many: import kits and logos](#replace-many)
    - [Fantasy kits in the window](#fantasy-window)
+   - [Posters in the window](#poster-window)
    - [Export kits](#export)
    - [Deploy and what the app writes](#what-the-app-writes)
    - [Claude (optional)](#claude-optional)
@@ -56,7 +57,8 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
 - **Convert** whole Football Manager 3D packs, and **list** which kits every team of the game has: from the command line
   ([packs](#fm-packs), [list](#status)).
 - **Invent** kits for the teams that wear generic ones: [in the window](#fantasy-window) or from the [command line](#fantasy-kits).
-- **Posters** of the kits of every league, in the game or in a kit pack: [a script](#posters) for the command line.
+- **Posters** of the kits, league by league: of the game's, [in the window](#poster-window); of a kit pack too, with
+  [a script](#posters).
 - **Logos**: see and replace the crests of the teams and the logos of the competitions (finding them on the web with
   Claude comes later).
 - **Deploy** the changes into the game in one step, with a backup and an undo.
@@ -110,7 +112,7 @@ their country, as *National team*); type a name or an id to search. A team's pag
 
 - its crest, with the file it comes from, and its id, league, country and federation;
 - every kit it wears (Home, Away, Third, goalkeepers...), on the **Mannequin** (the game's own 3D models of shirt,
-  shorts and socks wearing the kit, from the front, the side and the back; the models are read from the game when it
+  shorts and socks wearing the kit, from the front, the side and the back, on the background of the posters; the models are read from the game when it
   is opened), as on a **Poster** (the shirt as on the league posters, with the shorts and the socks beside it; goalkeepers'
   shirts have short sleeves there) or as its **Texture** (the whole square picture the game uses);
 - where the files are: *Crest in* and *Kits in* give the folder once, each with **Open folder**; under each kit
@@ -326,6 +328,32 @@ left say `not checked`, and `Check the others…` goes on later. `Check with Cla
 like a team's real shirts are only looked at, not corrected.
 
 **Fantasy → My corrections…** lists what you, or Claude, corrected: `Remove` takes one away, for the kits made from then on.
+
+<a id="poster-window"></a>
+
+### 🖼️ Posters in the window
+
+A picture (PNG, 2560x1440) for each league, with the home, away and third kit of the teams chosen, as they wear them now. The
+game is only read.
+
+1. **Choose the teams** in the list on the left, as for the fantasy kits: right click on a team, a league or a country →
+   `Make posters of …`; or Poster → **Choose teams**, tick them and `Make posters…`.
+2. **The page** sums up the posters, one for each league (national teams: for each zone of the world; teams of no league:
+   *Other teams*), and asks how the kits are shown:
+
+   | Option | Choices |
+   |---|---|
+   | What | the shirt only; shirt and shorts; shirt, shorts and socks, as they are worn |
+   | Seen from | the front, the back, or both |
+   | Turned a little | towards the left sleeve, to show its sponsor too; else straight |
+   | Folder | where the posters are saved; one of the same teams and options made there before is replaced |
+
+3. `Start` turns the page into the progress: each poster done, or failed and why, and the teams left out because they have no kits.
+   `Cancel` finishes the posters begun and makes no other. Closing the page does not stop the work: Poster → **Progress and
+   results…** opens it again. `Other options` goes back to the choices, for the same teams.
+
+The options are in the name of the file, so posters of different kinds stay side by side; with only some teams of a league,
+so is their number. The first posters of a kind take longer: the game's collars are measured, once.
 
 <a id="export"></a>
 
@@ -596,7 +624,8 @@ country or the company, and every answer is kept. The exit code is 0, or 1 on an
 ### 🖼️ Posters
 
 `flkm/make_poster.py` draws a poster (PNG) of every league, with the shirts of every team. Without `--folder` the kits are
-the ones **the game** uses now, whatever they are; with it, the ones of **a kit pack** in a folder, installed or not.
+the ones **the game** uses now, whatever they are; with it, the ones of **a kit pack** in a folder, installed or not. The ones
+of the game are made [in the window](#poster-window) too.
 
 The script is not in the exe: it needs the source of the app, with Python ([how to set it up](#development)). The commands
 are run in the folder of the source:
@@ -630,7 +659,9 @@ shirts, the collars, the logos), and is only read.
 | Option | What it does |
 |---|---|
 | `--country`, `--league`, `--team 1,2`, `--zone` | only some leagues or zones |
-| `--turned` | the shirts turned a little towards the left sleeve, to show its sponsor too; ` - turned` in the name of the file, so the posters from the front stay |
+| `--wear shorts`, `--wear socks` | `leagues`, `nations`: the kits as they are worn, with the shorts, or with the shorts and the socks (default: `shirt`) |
+| `--side back`, `--side both` | `leagues`, `nations`: from behind, or from both sides (default: `front`) |
+| `--turned` | the shirts turned a little towards the left sleeve, to show its sponsor too; ` - turned` in the name of the file (as ` - back`, ` - with shorts`...), so the posters of the other views stay |
 | `--missing`, `--since "2026-12-27 18:00"` | only the posters not there yet, or not made after then: to go on after a stop |
 | `--badge "FIRST LINE\|SECOND LINE"`, `--title`, `--subtitle` | what the banner says |
 | `--logos <folder>` | logos the game does not have, `<country> - <league>.png` |
@@ -698,7 +729,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fm_packs.py` | `fm scan` and `fm build`: the 3D kits of a pack, the teams they are for, all of them converted into kitserver folders |
 | `flkm/make_poster.py` | The script of the [posters](#posters): arguments, which posters, names of the files |
 | `flkm/posters/sources.py`, `league.py`, `nations.py`, `origins.py`, `summary.py` | Posters: the kits of the game or of a pack; each kind of poster |
-| `flkm/posters/shirts.py`, `shirt.py`, `turned.py`, `art.py` | Posters: many shirts at once; a shirt from its texture with the game's collar, from the front or turned; background, lettering and banner |
+| `flkm/posters/shirts.py`, `shirt.py`, `turned.py`, `art.py` | Posters: many shirts at once; a shirt from its texture with the game's collar, from the front; the kits worn, turned or from behind; background, lettering and banner |
 | `flkm/status.py` | The `status` command: which kits every team has and from where, by league |
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
 | `flkm/fantasy/job.py` | Fantasy kits for the teams chosen, from what they wear to the folders ready: progress, problems, stop |
@@ -715,7 +746,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
-| `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits |
+| `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits or posters |
 | `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin, as on a poster or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
 | `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folders map.txt names for each team, the kits from photos; the one in the game now, the filter of the team list |
 | `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
@@ -735,6 +766,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude_dialog.py` | The window before every Claude run: model, estimate, usage, limits, Run |
 | `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
 | `flkm/fantasy_edit_dialog.py` | The windows of a team's choices by hand (`Change…`) and of the user's own corrections |
+| `flkm/poster_window.py` | The page of the posters: the teams chosen, how the kits are shown, the progress |
 | `flkm/fantasy_window.py` | The page of the fantasy kits: what will be made, the progress, the kits to accept |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
 | `flkm/render.py` | Kit pictures from a texture in the three views: mannequin, poster and texture |

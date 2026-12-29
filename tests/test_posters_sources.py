@@ -43,6 +43,22 @@ def test_the_new_kits_of_a_team_in_place_of_those_it_wears(cat, tmp_path):
     assert not old.file.is_relative_to(built) and source.invented(cat.get(1), old)
 
 
+def test_only_the_teams_chosen_by_league_and_zone(cat):
+    zone = "Southern Europe and Mediterranean"
+    source = sources.Chosen(cat, [3, 5, 1, 99])  # 99: gone
+    assert {k: [t.id for t in v] for k, v in source.leagues.items()} == {ITALY: [3, 1], ("National teams", zone): [5]}
+    assert source.part(ITALY) == " - 2 teams" and source.part(("National teams", zone)) == ""
+    assert sources.Chosen(cat, [1]).part(ITALY) == " - 1 team"
+    assert sources.Chosen(cat, [1, 2, 3]).part(ITALY) == ""
+
+
+def test_a_team_of_no_league_has_a_poster_too(cat, monkeypatch):
+    lost = sources.Team(900, "Classics", "", None, None, None)
+    monkeypatch.setattr(type(cat), "get", lambda self, i: lost if i == 900 else None)
+    source = sources.Chosen(cat, [900, 1])
+    assert source.leagues == {("", "Other teams"): [lost]} and source.part(("", "Other teams")) == ""
+
+
 def test_the_leagues_and_the_national_teams_of_the_game(cat):
     source = sources.Game(cat)
     assert {k: [t.name for t in v] for k, v in source.leagues.items()} == {ITALY: ["Èta: FC", "Gamma", "Zeta"]}

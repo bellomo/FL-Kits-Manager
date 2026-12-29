@@ -185,7 +185,7 @@ def previews(work: Path, kits) -> None:
     folder.mkdir(parents=True)
     for k in kits:
         texture = Image.open(Path(work) / f"{k}.png")
-        render.picture(texture, "mannequin", 600).save(folder / f"{k}_mannequin.png")
+        render.picture(texture, "mannequin", 600, plain=True).save(folder / f"{k}_mannequin.png")
         render.texture(texture, 1024).save(folder / f"{k}_texture.png")
 
 

@@ -3,7 +3,7 @@
 import functools
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 W, H = 2560, 1440
 FOOT = 176  # the banner
@@ -42,6 +42,12 @@ def background() -> Image.Image:
         part = np.exp(-(((x[y0:y1, x0:x1] - bx) ** 2 + (y[y0:y1, x0:x1] - by) ** 2) / (s * s)))
         img[y0:y1, x0:x1] += part[..., None] * np.array([90, 150, 255.0]) * r.uniform(0.2, 0.7)
     return Image.fromarray(img.clip(0, 255).astype(np.uint8))
+
+
+@functools.lru_cache(8)
+def stadium(size: tuple[int, int]) -> Image.Image:
+    """the background as large as that, cut to its shape; to copy too"""
+    return ImageOps.fit(background(), size, Image.LANCZOS)
 
 
 def typeface(file, size):

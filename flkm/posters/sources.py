@@ -19,9 +19,10 @@ from flkm.catalog import NATIONAL_TEAM, Catalog, Team
 from flkm.fantasy import install
 from flkm.game import kitmap, kits, logos
 from flkm.game.kits import Kit
-from flkm.posters import PosterError
+from flkm.posters import PosterError, nations
 
 Key = tuple[str, str]  # country, league
+NATIONS, OTHER = "National teams", "Other teams"  # the teams of no league
 _SLOT = re.compile(r"[pg]\d+")
 _TEXTURE = re.compile(r"u(\d+)[pg]\d+\.ftex", re.IGNORECASE)
 
@@ -85,6 +86,27 @@ class New(Game):
     def invented(self, team: Team, kit: Kit) -> bool:
         new = self.made.get(team.id)
         return kit.slot in new.slots if new else super().invented(team, kit)
+
+
+class Chosen(Game):
+    """the game, but only the teams chosen, by id; the national ones by zone, under NATIONS"""
+
+    def __init__(self, cat: Catalog, ids):
+        super().__init__(cat)
+        self.whole = {k: len(v) for k, v in self.leagues.items()}
+        wanted = [t for i in dict.fromkeys(ids) if (t := cat.get(i))]
+        nationals = [t for t in wanted if t.league == NATIONAL_TEAM]
+        zones = nations.by_zone(nationals)
+        self.whole |= {(NATIONS, z): len(v) for z, v in nations.by_zone(self.nationals).items()}
+        clubs = _by_league(t for t in wanted if t.league and t.country)
+        placed = {t.id for v in clubs.values() for t in v} | {t.id for t in nationals}
+        other = sorted((t for t in wanted if t.id not in placed), key=lambda t: same(t.name))
+        self.leagues = clubs | {(NATIONS, z): v for z, v in zones.items()} | ({("", OTHER): other} if other else {})
+
+    def part(self, key: Key) -> str:
+        """for the name of the file, when only some teams of the league are there: not the one of the whole league"""
+        n = len(self.leagues[key])
+        return f" - {n} team{'' if n == 1 else 's'}" if n < self.whole.get(key, 0) else ""
 
 
 class Folder:

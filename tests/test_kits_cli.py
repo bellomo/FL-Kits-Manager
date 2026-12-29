@@ -246,7 +246,8 @@ def test_kits_by_mapping_on_the_kits_own_models(fake_game, photos, tmp_path, mon
         Image.new("RGB", (64, 64), RED).save(png)
         return MadeTeam(folder, {"p1": png, "g1": png}, None, method=method, models={"p1": kit_models["p1"]})
 
-    def picture(img, view, height, kit_models=None, long_sleeves=False):
+    def picture(img, view, height, kit_models=None, long_sleeves=False, plain=False):
+        assert plain  # no stadium: a preview is to look at the kit
         pictures.append((kit_models, long_sleeves))
         return img.resize((height, height))
 

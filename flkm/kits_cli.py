@@ -114,7 +114,7 @@ def preview(photos: dict[str, list], texture: Path, target: Path, kit_models=Non
     pictures = [Image.open(p).convert("RGB") for part in photo_team.PARTS for p in photos.get(part, [])]
     with Image.open(texture) as t:
         if mannequin.current() is not None:
-            pictures.append(render.picture(t, "mannequin", PREVIEW, kit_models, long_sleeves))
+            pictures.append(render.picture(t, "mannequin", PREVIEW, kit_models, long_sleeves, plain=True))
         pictures.append(render.texture(t, PREVIEW))
     for pic in pictures:
         pic.thumbnail((10 * PREVIEW, PREVIEW))

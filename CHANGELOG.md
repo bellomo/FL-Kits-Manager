@@ -18,7 +18,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - **A team's fantasy kits can be changed by hand** (`Change…`): colours, sponsors (letters, your own logo, none), motif and designs.
   Fantasy → My corrections… lists what was corrected, to take it away. `Make poster…` makes the posters of the new kits.
 - **Poster**, beside Mannequin and Texture (team page and Kits from photos): the shirt as on the league posters, with the shorts
-  and the socks beside it.
+  and the socks beside it. The mannequin is on the posters' stadium too.
+- **Posters in the window**: a menu of their own, beside Fantasy. The teams are chosen in the same way (right click, or check boxes);
+  a page asks what is shown (shirt, shorts, socks), from the front, from behind or both, straight or turned a little, and follows
+  the work. The script has the same options: `--wear`, `--side`, `--turned`.
 - The search of the team list finds leagues and countries too; Sources → **Only teams with fake kits**.
 - A deploy can put in **all the kits of a team at once**, in place of those it has (for the fantasy kits); Undo gives the old
   ones back. The kits the app installs as fantasy are known as such by `status`, the posters and `fantasy make`, until another

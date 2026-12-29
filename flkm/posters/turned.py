@@ -14,6 +14,9 @@ from flkm.photokit import fm, models
 from flkm.posters import shirt as front
 
 TURN, TILT = -31, 12  # degrees
+FRONT, BACK = 0, 180  # the other turns; BACK_TURNED: the back with the left sleeve towards who looks, as TURN
+BACK_TURNED = -149
+LEFT_OUT = {"shirt": ("pants", "socks"), "shorts": ("socks",), "socks": ()}  # what is worn, down to there
 N = 1800  # pixels of the view
 LIGHT = np.array([0.30, 0.42, 0.86])  # from where it comes: the right, above, the front
 INSIDE = 0.3  # the light inside the shirt, through the neck and the sleeves
@@ -32,8 +35,9 @@ def _flat(m, degrees):
     return m._replace(pos=corners.reshape(-1, 3), uv=uv, faces=faces, normals=np.repeat(true, 3, 0)), smooth
 
 
-def _file(collar):
-    return front.cache() / f"{collar}_turned{TURN}_{TILT}.npz"
+def _file(collar, angle, wear):
+    name = "turned" if wear == "shirt" else wear
+    return front.cache() / f"{collar}_{name}{angle}_{TILT}.npz"
 
 
 def view(meshes, turn: float, tilt: float, n: int) -> dict:
@@ -58,29 +62,32 @@ def view(meshes, turn: float, tilt: float, n: int) -> dict:
 
 
 def _measure(job) -> None:
-    files, collar, target = job
+    files, collar, angle, wear, target = job
     worn = mannequin.load(files, models.KitModels(collar=collar))
-    shown = [m for m in worn if not m.part.startswith(("pants", "socks"))]
-    np.savez_compressed(target, **view(shown, TURN, TILT, N))
+    shown = [m for m in worn if not m.part.startswith(LEFT_OUT[wear])]
+    np.savez_compressed(target, **view(shown, angle, TILT, N))
 
 
-def measured(files, collars, run=map) -> dict[int, int]:
+def measured(files, collars, run=map, angle: int = TURN, wear: str = "shirt") -> dict[int, int]:
     """like shirt.measured: number -> number used"""
     real = front.known(files, collars)
-    if todo := sorted(n for n in set(real.values()) if not _file(n).is_file()):
-        list(run(_measure, [(files, n, _file(n)) for n in todo]))
+    if todo := sorted(n for n in set(real.values()) if not _file(n, angle, wear).is_file()):
+        list(run(_measure, [(files, n, angle, wear, _file(n, angle, wear)) for n in todo]))
     return real
 
 
 @functools.lru_cache(8)
-def _view(collar):
-    with np.load(_file(collar)) as z:
-        return {k: z[k] for k in z.files}
+def _view(collar, angle, wear):
+    with np.load(_file(collar, angle, wear)) as z:
+        there = z["there"]
+        box = tuple(slice(i.min(), i.max() + 1) for i in np.nonzero(there))  # a figure is narrow: less to keep
+        return {k: z[k][box] for k in z.files}
 
 
-def shirt(texture: Image.Image, collar: int) -> Image.Image:
-    """the shirt turned, RGBA, cropped; the collar is one `measured` has measured"""
-    return dressed(_view(collar), texture)
+def shirt(texture: Image.Image, collar: int, angle: int = TURN, wear: str = "shirt") -> Image.Image:
+    """the shirt turned, also with the shorts (wear: shorts) and the socks (socks), RGBA, cropped; the collar is one
+    `measured` has measured for that angle and wear"""
+    return dressed(_view(collar, angle, wear), texture)
 
 
 def dressed(v: dict, texture: Image.Image) -> Image.Image:

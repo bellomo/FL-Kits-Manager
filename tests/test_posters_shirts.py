@@ -89,11 +89,57 @@ def test_kits_of_files_and_of_the_game_are_drawn(tmp_path, drawn):
 
 def test_turned_shirts_come_from_the_other_view(monkeypatch, drawn):
     data = build_ftex(2, 8, 8, [dxt1_block(0xF800) * 4])
-    monkeypatch.setattr(shirts.turned, "measured", lambda files, collars, run: dict.fromkeys(collars, 3))
-    monkeypatch.setattr(shirts.turned, "shirt", lambda im, collar: Image.new("RGBA", (10 * collar, 60)))
-    with shirts.Shirts(files(), turned=True) as s:
+    monkeypatch.setattr(shirts.turned, "measured", lambda files, collars, run, angle, wear: dict.fromkeys(collars, 3))
+    monkeypatch.setattr(shirts.turned, "shirt", lambda im, collar, angle, wear: Image.new("RGBA", (10 * collar, 60)))
+    with shirts.Shirts(files(), view=shirts.View(turned=True)) as s:
         made = s.make([Kit(2, "p1", "", found=SimpleNamespace(read=lambda: data))], 120)
-    assert s.turned and [im.size for im in made] == [(60, 120)] and drawn["measured"] == []
+    assert [im.size for im in made] == [(60, 120)] and drawn["measured"] == []
+
+
+VIEWS = [  # view -> (the angle, what is worn) of each picture; None: the straight shirt of shirt.py
+    (shirts.View(), [None]),
+    (shirts.View(turned=True), [(-31, "shirt")]),
+    (shirts.View("shirt", ("back",)), [(180, "shirt")]),
+    (shirts.View("shirt", ("front", "back")), [None, (180, "shirt")]),
+    (shirts.View("shorts"), [(0, "shorts")]),
+    (shirts.View("socks", ("front", "back"), True), [(-31, "socks"), (-149, "socks")]),
+]
+
+
+@pytest.mark.parametrize("view, expected", VIEWS)
+def test_what_each_view_draws(monkeypatch, drawn, view, expected):
+    data, asked = build_ftex(2, 8, 8, [dxt1_block(0xF800) * 4]), []
+
+    def measured(files, collars, run, angle, wear):
+        asked.append((angle, wear))
+        return {c: c for c in collars}
+
+    def draw(texture, collar, angle, wear):
+        assert (angle, wear) in expected
+        return Image.new("RGBA", (30, 60), (0, 0, 200 if angle in (180, -149) else 0, 255))
+
+    monkeypatch.setattr(shirts.turned, "measured", measured)
+    monkeypatch.setattr(shirts.turned, "shirt", draw)
+    with shirts.Shirts(files(), view=view) as s:
+        (made,) = s.make([Kit(2, "p1", "", found=SimpleNamespace(read=lambda: data))], 120)
+    assert asked == [e for e in expected if e] and len(drawn["drawn"]) == expected.count(None)
+    assert made.height == 120
+    if view.sides == ("front", "back"):  # the front on the left, the back beside it, apart
+        assert 0 in [made.getpixel((x, 60))[3] for x in range(made.width)]
+        assert made.width > 120 and made.getpixel((made.width - 5, 60))[2] > 150 > made.getpixel((5, 60))[2]
+
+
+def test_the_name_of_a_view():
+    names = [v.name for v, _ in VIEWS]
+    assert names == [
+        "",
+        " - turned",
+        " - back",
+        " - front and back",
+        " - with shorts",
+        " - with shorts and socks, front and back, turned",
+    ]
+    assert [v.fan for v, _ in VIEWS] == [True, True, True, False, False, False]
 
 
 def test_a_texture_of_the_right_size_is_not_resized(monkeypatch, drawn):
@@ -101,7 +147,7 @@ def test_a_texture_of_the_right_size_is_not_resized(monkeypatch, drawn):
     monkeypatch.setattr(shirts.ftex, "parse", lambda data: None)
     monkeypatch.setattr(shirts.ftex, "to_image", lambda tex, opaque: whole)
     monkeypatch.setattr(whole, "resize", None)
-    assert shirts.draw((b"", 1, 100, shirts.shirt.shirt)).size == (50, 100)
+    assert shirts.draw((b"", 1, 100, [shirts.shirt.shirt])).size == (50, 100)
 
 
 def test_more_processes_are_closed_at_the_end(monkeypatch, drawn):

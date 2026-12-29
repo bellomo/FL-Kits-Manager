@@ -182,24 +182,27 @@ def test_the_search_finds_leagues_and_countries_too(qtbot):
 
 def test_a_right_click_offers_fantasy_kits_for_what_is_under_it(qtbot, monkeypatch):
     t = make_tree(qtbot)
-    asked, menus = [], []
+    asked, menus, pictured = [], [], []
+    t.posters_requested.connect(pictured.append)
     t.fantasy_requested.connect(asked.append)
     for name, text, teams in (
         ("UEFA", "Make fantasy kits for the teams of UEFA (4)…", [73947, 186, 98, 12]),
         ("Italy D1", "Make fantasy kits for the teams of Italy D1 (2)…", [186, 98]),
         ("Inter", "Make fantasy kits for Inter…", [98]),
     ):
-        action = t.fantasy_action(find(t, name))
+        action, posters = t.actions_of(find(t, name))
         assert action.text() == text
         action.trigger()
         assert asked.pop() == teams
+        posters.trigger()
+        assert pictured.pop() == teams and posters.text() == action.text().replace("fantasy kits for", "posters of")
     monkeypatch.setattr("flkm.team_tree.QMenu.exec", lambda actions, where: menus.append(actions[0].text()))
     t.show()
     t.tree.customContextMenuRequested.emit(t.tree.visualItemRect(find(t, "UEFA")).center())
     assert menus == ["Make fantasy kits for the teams of UEFA (4)…"]
     t.search.setText("zzz")
     t.tree.customContextMenuRequested.emit(t.tree.visualItemRect(top(t)[0]).center())
-    assert len(menus) == 1 and t.fantasy_action(None) is None  # nothing there
+    assert len(menus) == 1 and t.actions_of(None) == []  # nothing there
 
 
 def test_teams_ticked_stay_so_while_the_search_changes(qtbot):
@@ -234,6 +237,23 @@ def test_teams_ticked_stay_so_while_the_search_changes(qtbot):
     t.cancel_button.click()
     assert ended == [1] and t.ticked == set() and not t.bar.isVisibleTo(t)
     assert find(t, "Bologna").data(0, Qt.CheckStateRole) is None
+
+
+def test_teams_ticked_for_posters(qtbot):
+    t = make_tree(qtbot)
+    kits, posters = [], []
+    t.fantasy_requested.connect(kits.append)
+    t.posters_requested.connect(posters.append)
+    t.choose(True, "posters")
+    find(t, "Inter").setCheckState(0, Qt.Checked)
+    counted(qtbot, t, "1 league, 1 team")
+    assert t.make_button.text() == "Make posters…" and "Posters" in t.make_button.toolTip()
+    t.make_button.click()
+    assert posters == [[98]] and kits == []
+    t.choose(True)  # for kits, after all: the ticks stay
+    assert t.make_button.text() == "Make kits…" and t.ticked == {98}
+    t.make_button.click()
+    assert kits == [[98]] and len(posters) == 1
 
 
 def test_check_boxes_while_no_team_is_found(qtbot):

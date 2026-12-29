@@ -31,6 +31,7 @@ from flkm.photokit import models
 from flkm.photokit import team as photo_team
 from flkm.photokit.maker import makers_folder
 from flkm.photokit.team import MadeTeam
+from flkm.posters.shirts import View
 
 
 def fake_game(game):
@@ -2091,6 +2092,58 @@ def test_teams_ticked_in_the_list_get_fantasy_kits(qtbot, game, dialogs, fantasy
     assert list(w.fantasy_window.rows) == [98]
     w.fantasy_window.cancel_button.click()
     assert not w.fantasy_progress_action.isEnabled()
+
+
+def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch):
+    asked, go = [], threading.Event()
+
+    def make_chosen(folder, teams, view, out, tell, stop, jobs):
+        asked.append((folder, sorted(teams), view, out))
+        go.wait(5)
+
+    monkeypatch.setattr(main_window.make_poster, "make_chosen", make_chosen)
+    w = make_window(qtbot)
+    assert not w.choose_posters_action.isEnabled() and not w.poster_progress_action.isEnabled()
+    w.open_game(kit_game(game))
+    w.choose_teams_action.trigger()
+    w.choose_posters_action.trigger()  # one or the other
+    assert w.tree.purpose == "posters" and not w.choose_teams_action.isChecked() and w.tree.choosing
+    w.tree.ticked = {186, 98}
+    w.tree._count()
+    w.tree.make_button.click()
+    page = w.poster_window
+    assert page.isVisible() and page.stage == "choice" and w.poster_progress_action.isEnabled() and w.tree.choosing
+    page.folder_edit.setText(str(tmp_path))
+    page.start_button.click()
+    assert not w.tree.choosing and not w.choose_posters_action.isChecked()
+    qtbot.waitUntil(lambda: asked != [])
+    assert asked[0] == (game, [98, 186], View(), tmp_path)
+    w.make_posters([186])
+    assert "wait" in w.statusBar().currentMessage() and page.stage == "running"
+    dialogs.answers = [False]
+    assert not w.close() and "Posters are being made" in dialogs.asked[-1]
+    go.set()
+    qtbot.waitUntil(lambda: page.stage == "over")
+    page.close_button.click()
+    w.poster_progress_action.trigger()
+    assert page.isVisible()
+    w.make_posters([186])
+    assert page.stage == "choice"
+    w.choose_teams_action.trigger()
+    w.choose_teams_action.trigger()
+    assert not w.tree.choosing
+
+
+def test_closing_the_app_stops_the_posters(qtbot, game, dialogs, tmp_path, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(main_window.make_poster, "make_chosen", lambda *a: stopped.append(a[5].wait(5)))
+    w = make_window(qtbot)
+    w.open_game(kit_game(game))
+    w.make_posters([186])
+    w.poster_window.folder_edit.setText(str(tmp_path))
+    w.poster_window.start_button.click()
+    assert w.close()
+    qtbot.waitUntil(lambda: stopped == [True])
 
 
 def test_claude_looks_at_the_fantasy_kits(qtbot, game, dialogs, fantasy, home, monkeypatch):

@@ -70,6 +70,26 @@ def test_the_front_and_the_left_sleeve_are_seen_and_not_the_shorts(files):
         assert a[inside][:, :3].max() < a[front][:, :3].max() - 40
 
 
+def test_the_back_is_seen_from_behind_and_the_lower_parts_when_asked(files):
+    def seen(**view):
+        turned.measured(files, [1], **view)
+        a = np.asarray(turned.shirt(texture(), 1, **view)).astype(int)
+        lit = (a[..., 3] > 0) & (a[..., :3].max(-1) > 80)
+        found = {}
+        for name, c in (("front", RED), ("left", GREEN), ("back", YELLOW), ("lower", PINK)):
+            on = np.array(c) > 0
+            found[name] = (lit & (a[..., :3][..., on].min(-1) > 80) & (a[..., :3][..., ~on].max(-1) < 60)).sum()
+        return found, a.shape[1] / a.shape[0]
+
+    front, back, turned_back = (seen(angle=a)[0] for a in (0, 180, -149))
+    # of the other side only its inside, through the neck, from a little above
+    assert front["front"] > 4 * front["back"] and back["back"] > 4 * back["front"]
+    assert front["lower"] == back["lower"] == 0
+    assert turned_back["back"] > turned_back["left"] > 0 and turned_back["back"] > 4 * turned_back["front"]
+    whole, short, shirt = (seen(angle=0, wear=w) for w in ("socks", "shorts", "shirt"))
+    assert whole[0]["lower"] > 0 < short[0]["lower"] and shirt[1] > short[1] > whole[1]
+
+
 def test_each_collar_is_measured_once(files, home):
     asked = []
 

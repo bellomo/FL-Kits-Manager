@@ -65,6 +65,8 @@ from flkm.fantasy_window import Claude, FantasyWindow
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
+from flkm.poster_window import PosterWindow
+from flkm.posters import sources
 from flkm.photokit.maker import makers_folder
 from flkm.photokit import models
 from flkm.photokit import team as photo_team
@@ -252,6 +254,7 @@ class MainWindow(QMainWindow):
         self.kits_progress_button.hide()
         self.statusBar().addPermanentWidget(self.kits_progress_button)
         self.fantasy_window: FantasyWindow | None = None
+        self.poster_window: PosterWindow | None = None
         self.fantasy_button = QPushButton()  # how far the fantasy kits are: opens their page
         self.fantasy_button.setFlat(True)
         self.fantasy_button.setToolTip("The fantasy kits: click to see each team, and to accept the kits made")
@@ -289,6 +292,15 @@ class MainWindow(QMainWindow):
         )
         self.fantasy_corrections_action.triggered.connect(self._show_corrections)
         fantasy_menu.addAction(self.fantasy_corrections_action)
+        poster_menu = self.menuBar().addMenu("&Poster")
+        self.choose_posters_action = QAction("&Choose teams", self, checkable=True, enabled=False)
+        self.choose_posters_action.setStatusTip(
+            "Check boxes in the list on the left, to make posters of more teams, leagues or countries at once"
+        )
+        self.poster_progress_action = QAction("&Progress and results…", self, enabled=False)
+        self.poster_progress_action.setStatusTip("The page of the posters being made, or made last")
+        poster_menu.addAction(self.choose_posters_action)
+        poster_menu.addAction(self.poster_progress_action)
         view = self.menuBar().addMenu("&View")
         self.larger_text_action = QAction("&Larger text", self, shortcuts=[QKeySequence("Ctrl++"), "Ctrl+="])
         self.smaller_text_action = QAction("&Smaller text", self, shortcut=QKeySequence("Ctrl+-"))
@@ -358,7 +370,11 @@ class MainWindow(QMainWindow):
         self.check_limits_action.triggered.connect(self.check_limits)
         self.about_action.triggered.connect(self.show_about)
         self.kits_progress_button.clicked.connect(self._show_kits_window)
-        self.choose_teams_action.toggled.connect(self._choose_teams)
+        self.choose_teams_action.toggled.connect(lambda on: self._choose_teams(on, "fantasy"))
+        self.choose_posters_action.toggled.connect(lambda on: self._choose_teams(on, "posters"))
+        self.poster_progress_action.triggered.connect(self._show_poster_window)
+        self.tree.posters_requested.connect(self.make_posters)
+        self.tree.choosing_ended.connect(lambda: self.choose_posters_action.setChecked(False))
         self.fantasy_progress_action.triggered.connect(self._show_fantasy_window)
         self.fantasy_button.clicked.connect(self._show_fantasy_window)
         self.tree.fantasy_requested.connect(self.make_fantasy_kits)
@@ -435,6 +451,7 @@ class MainWindow(QMainWindow):
         self.tree.set_catalog(self.catalog)
         self.tree.set_fake(None)
         self.choose_teams_action.setEnabled(True)
+        self.choose_posters_action.setEnabled(True)
         self.comp_tree.set_catalog(self.catalog)
         self.start_text.setText("Choose a team on the left.")
         self.choose_button.hide()
@@ -1286,11 +1303,18 @@ class MainWindow(QMainWindow):
 
     # --- fantasy kits ------------------------------------------------------------------------------------------------
 
-    def _choose_teams(self, on: bool) -> None:
+    def _choose_teams(self, on: bool, purpose: str) -> None:
+        """the check boxes of the list, for the fantasy kits or for the posters: one or the other"""
+        if not on and self.tree.purpose != purpose:
+            return  # the other one was chosen meanwhile
         if on:
+            self.tree.choose(True, purpose)
+            other = self.choose_posters_action if purpose == "fantasy" else self.choose_teams_action
+            other.setChecked(False)
             self.show_side(True)
             self.sides.setCurrentWidget(self.tree)
-        self.tree.choose(on)
+        else:
+            self.tree.choose(False)
 
     def _find_fake(self) -> None:
         """the filter of the teams that wear fake kits: they are looked for in the background"""
@@ -1422,6 +1446,32 @@ class MainWindow(QMainWindow):
 
         run_in_thread(lambda: make_poster.make_new(game, made, Path(folder), said.append, _workers()), done, failed)
 
+    # --- posters -----------------------------------------------------------------------------------------------------
+
+    def _poster_page(self) -> PosterWindow:
+        if self.poster_window is None:
+            self.poster_window = PosterWindow(self._do_posters, self)
+            self.poster_window.begun.connect(lambda: self.tree.choose(False))
+        return self.poster_window
+
+    def _show_poster_window(self) -> None:
+        self.poster_window.show()
+        self.poster_window.raise_()
+
+    def make_posters(self, team_ids: list[int]) -> None:
+        """the page of the posters, with the teams chosen and how the posters are to be"""
+        w = self._poster_page()
+        if w.stage == "running":
+            self.statusBar().showMessage("Other posters are being made: wait for them, or cancel them.")
+        else:
+            w.choose(sources.Chosen(self.catalog, team_ids).leagues)
+            self.poster_progress_action.setEnabled(True)
+        self._show_poster_window()
+
+    def _do_posters(self, teams, view, out, tell, stop):
+        """in the thread of the page"""
+        make_poster.make_chosen(self.game_dir, teams, view, out, tell, stop, _workers())
+
     def _fantasy_progress(self) -> None:
         w = self.fantasy_window
         shown = w.running() or bool(w.ready())
@@ -1445,6 +1495,12 @@ class MainWindow(QMainWindow):
             return
         if question:
             w.stop.set()
+        posters = self.poster_window
+        if posters and posters.stage == "running":
+            if not self._ask("Posters are being made. Close the app and stop them?"):
+                event.ignore()
+                return
+            posters.stop.set()
         super().closeEvent(event)
 
     def check_limits(self) -> None:

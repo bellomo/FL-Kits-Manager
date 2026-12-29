@@ -1,0 +1,120 @@
+"""The page of the posters: what it sums up, what it asks the work for, and what it says while the posters are made."""
+
+import threading
+from pathlib import Path
+
+import pytest
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileDialog
+
+from conftest import buttons_without_tooltip
+from flkm.catalog import Team
+from flkm.make_poster import Poster
+from flkm.poster_window import PosterWindow
+from flkm.posters.shirts import View
+
+ITALY, OTHER = ("Italy", "Serie A"), ("", "Other teams")
+LEAGUES = {
+    ITALY: [Team(1, "Alfa ", "", "Serie A", "Italy", None), Team(2, "Beta", "", "Serie A", "Italy", None)],
+    OTHER: [Team(9, "Gamma", "", None, None, None)],
+}
+
+
+class Work:
+    """makes the posters it is told how"""
+
+    def __init__(self, *said, error=None):
+        self.asked, self.said, self.error, self.go = [], said, error, threading.Event()
+
+    def __call__(self, ids, view, folder, tell, stop):
+        self.asked.append((ids, view, folder))
+        for poster in self.said:
+            tell(poster)
+        self.go.wait(5)
+        if self.error:
+            raise self.error
+        if stop.is_set():
+            tell(Poster(OTHER, "cancelled"))
+
+
+@pytest.fixture
+def page(qtbot, tmp_path):
+    def make(work, folder=tmp_path):
+        w = PosterWindow(work)
+        qtbot.addWidget(w)
+        w.choose(LEAGUES)
+        w.show()
+        w.folder_edit.setText(str(folder))
+        return w
+
+    return make
+
+
+def over(qtbot, w):
+    w.work.go.set()
+    qtbot.waitUntil(lambda: w.stage == "over")
+    return {key: item.text(2) for key, item in w.items.items()}
+
+
+def test_the_choice_is_summed_up(page):
+    w = page(Work(), "")
+    assert w.title.text() == "2 posters of 3 teams, with the kits they wear now"
+    italy = w.items[ITALY]
+    assert (italy.text(0), italy.text(1)) == ("Italy - Serie A", "2") and w.items[OTHER].text(0) == "Other teams"
+    assert [italy.child(i).text(0) for i in range(2)] == ["Alfa", "Beta"]
+    assert w.view() == View() and buttons_without_tooltip(w) == []
+    assert not w.start_button.isEnabled()  # no folder yet
+    w.folder_edit.setText("D:/posters")
+    assert w.start_button.isEnabled() and not w.open_button.isVisible()
+    w.cancel_button.click()
+    assert not w.isVisible() and w.work.asked == []
+
+
+def test_the_folder_is_chosen(page, monkeypatch, tmp_path):
+    w = page(Work(), "")
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: "")
+    w.folder_button.click()
+    assert w.folder_edit.text() == ""
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
+    w.folder_button.click()
+    assert w.folder() == tmp_path
+
+
+def test_the_options_reach_the_work_and_the_page_follows_it(qtbot, page, tmp_path, monkeypatch):
+    left_out = "a.png: 1 teams · Italy - Serie A: no kits, left out: Beta"
+    w = page(Work(Poster(ITALY, "done", left_out), Poster(OTHER, "working")))
+    begun = []
+    w.begun.connect(lambda: begun.append(1))
+    w.wear_buttons["socks"].click()
+    w.side_buttons["front", "back"].click()
+    w.turned_box.click()
+    w.start_button.click()
+    qtbot.waitUntil(lambda: w.items[OTHER].text(2) == "working")
+    assert w.work.asked == [([1, 2, 9], View("socks", ("front", "back"), True), tmp_path)] and begun == [1]
+    assert w.items[ITALY].text(2) == f"done: {left_out}" and w.overall.value() == 1 and not w.choice.isVisible()
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile())))
+    w.open_button.click()
+    assert opened == [tmp_path]
+    w.work.said = ()
+    assert over(qtbot, w)[OTHER] == "failed"  # never said to be done
+    w.again_button.click()  # the options stay as they were
+    assert w.stage == "choice" and w.choice.isVisible() and w.view().turned and not w.open_button.isVisible()
+
+
+def test_cancel_finishes_only_the_posters_begun(qtbot, page):
+    w = page(Work(Poster(ITALY, "done", "a.png")))
+    w.start_button.click()
+    qtbot.waitUntil(lambda: w.overall.value() == 1)
+    w.cancel_button.click()
+    assert w.stop.is_set() and not w.cancel_button.isEnabled() and "Finishing" in w.title.text()
+    assert over(qtbot, w) == {ITALY: "done: a.png", OTHER: "cancelled"}
+    assert w.title.text() == "Posters: 1 done, 1 cancelled"
+
+
+@pytest.mark.parametrize("error, why", [(ValueError("no game"), "no game"), (ValueError(), "ValueError")])
+def test_work_that_stops_says_why(qtbot, page, error, why):
+    w = page(Work(error=error))
+    w.start_button.click()
+    assert over(qtbot, w) == dict.fromkeys(LEAGUES, f"failed: {why}")
+    assert w.title.text() == "Posters: 2 failed"

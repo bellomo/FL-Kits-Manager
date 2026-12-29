@@ -3,13 +3,15 @@
 from PIL import Image
 
 from flkm.game.kits import Kit
+from flkm.posters.shirts import View
 
 
 class FakeShirts:
     """draws each kit as a rectangle, of its colour in `colours` (slot -> colour); keeps the kits asked"""
 
-    def __init__(self, colours=None, turned=False):
-        self.colours, self.asked, self.turned = colours or {}, [], turned
+    def __init__(self, colours=None, turned=False, view=None):
+        self.colours, self.asked = colours or {}, []
+        self.view = view or View(turned=turned)
 
     def __enter__(self):
         return self
@@ -19,7 +21,7 @@ class FakeShirts:
 
     def make(self, kits, height):
         self.asked.append(list(kits))
-        size = (round(height * 0.9), height)
+        size = (round(height * (0.9 if self.view.fan else self.view.shape)), height)
         return [Image.new("RGBA", size, (*self.colours.get(k.slot, (200, 30, 40)), 255)) for k in kits]
 
 

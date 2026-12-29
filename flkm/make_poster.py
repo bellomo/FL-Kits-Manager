@@ -3,7 +3,8 @@ r"""Posters (PNG) of the kits, league by league: of the ones in the game, or of 
     python flkm\make_poster.py [leagues|origins|nations|summary|all ...] --out <folder>                      the game's
     python flkm\make_poster.py [leagues|origins|nations|summary|all ...] --out <folder> --folder <kit pack>  a pack's
 
---turned: the shirts a little towards the left sleeve, to show its sponsor too.
+--turned: the shirts a little towards the left sleeve, to show its sponsor too. --wear shorts (or socks): the kits worn
+with the shorts (and the socks); --side back (or both): from behind (or from both sides).
 
   leagues  a poster for each league: the home, away and third shirt of every team (the default)
   origins  for each league, the shirts inspired by the towns and where their motifs come from (posters/origins.py):
@@ -22,6 +23,7 @@ import functools
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -31,14 +33,18 @@ from flkm import catalog, settings
 from flkm.fantasy import FantasyError
 from flkm.fantasy_cli import names, numbers
 from flkm.posters import PosterError, league, nations, origins, sources, summary
-from flkm.posters.shirts import Shirts
+from flkm.posters.shirts import Shirts, View
 
 KINDS = ("leagues", "origins", "nations", "summary")
 JOBS = 12
 AT_ONCE = 3  # posters put together at the same time, on shirts drawn by JOBS processes
-TURNED = " - turned"  # in the name of the file, with --turned: beside the ones from the front
+SIDES = {"front": ("front",), "back": ("back",), "both": ("front", "back")}
 TAG = " [100% Fantasy]"  # in the name of the file, when every kit of the league is an invented one
-NATIONS = "National teams"
+NATIONS = sources.NATIONS
+
+
+# the view at the end of a file's name (View.name), or nothing
+_VIEW = re.compile(r"( - (with shorts( and socks)?(, (front and )?back)?|(front and )?back|turned)(, turned)?)?$")
 
 
 def lines(value: str) -> tuple[str, str]:
@@ -74,6 +80,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--turned", action="store_true", help="the shirts a little towards the left sleeve, with its sponsor"
     )
+    p.add_argument(
+        "--wear", choices=("shirt", "shorts", "socks"), default="shirt", help="shorts, or shorts and socks too"
+    )
+    p.add_argument("--side", choices=tuple(SIDES), default="front", help="the front of the kits, the back or both")
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     a = p.parse_args(argv)
     if wrong := [k for k in a.kinds if k not in (*KINDS, "all")]:
@@ -86,6 +96,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         a.kinds = [k for k in a.kinds if k != "origins"]
     if not a.folder and (a.fantasy or a.teams):
         p.error("--fantasy and --teams are of a kit pack: they need --folder")
+    a.view = View(a.wear, SIDES[a.side], a.turned)
+    if (a.wear, a.side) != ("shirt", "front") and set(a.kinds) - {"leagues", "nations"}:
+        p.error("--wear and --side are for leagues and nations")
     if wrong := [z for z in a.zone or [] if z not in (*nations.ZONES, nations.OTHERS)]:
         p.error(f"not a zone: {', '.join(wrong)} ({'; '.join(nations.ZONES)})")
     return a
@@ -100,7 +113,10 @@ class Maker:
 
     def __init__(self, args, source, shirts, say):
         self.args, self.source, self.shirts, self.say = args, source, shirts, say
-        self.out, self.turned = Path(args.out), TURNED if args.turned else ""
+        self.out, self.seen = (
+            Path(args.out),
+            args.view.name,
+        )  # in the name of the file: beside the ones of the other views
         self.badge = args.badge or self._badge()
         self.chosen = self._leagues()
         self._motifs = functools.cache(lambda country: origins.motifs(args.drawings, country))
@@ -138,7 +154,7 @@ class Maker:
 
     def file(self, country: str, name: str, more: str = "") -> Path:
         tag = TAG if self.source.fantasy(country, name) else ""
-        return self.out / f"{file_name(self.label(country, name) + more)}{self.turned}{tag}.png"
+        return self.out / f"{file_name(self.label(country, name) + more)}{self.seen}{tag}.png"
 
     def done(self, file: Path) -> bool:
         """there already, and not to be made again"""
@@ -164,13 +180,14 @@ class Maker:
     def leagues(self) -> list:
         return [lambda k=k, teams=teams: self._league(k, teams) for k, teams in self.chosen.items()]
 
-    def _league(self, key, teams) -> None:
-        file = self.file(*key)
+    def _league(self, key, teams, more: str = "") -> None:
+        file = self.file(*key, more)
         if self.done(file):
             return
         if worn := self._worn(teams, self.label(*key)):
             title = self.args.title if self.args.title and len(self.chosen) == 1 else key[1]
-            picture = league.poster(worn, self.shirts, self.emblem(*key), title, key[0], self.badge)
+            who = {"who": league.NATIONS} if key[0] == NATIONS else {}
+            picture = league.poster(worn, self.shirts, self.emblem(*key), title, key[0], self.badge, **who)
             self.save(picture, file, f"{len(worn)} teams")
 
     def nations(self) -> list:
@@ -181,7 +198,7 @@ class Maker:
         return [lambda z=z: self._zone(z, zones[z]) for z in asked]
 
     def _zone(self, zone: str, teams) -> None:
-        file = self.out / NATIONS / f"{NATIONS} - {zone}{self.turned}.png"
+        file = self.out / NATIONS / f"{NATIONS} - {zone}{self.seen}.png"
         if self.done(file):
             return
         if worn := self._worn(teams, zone):
@@ -238,9 +255,9 @@ class Maker:
         title = a.title or (self.source.name if pack else "All-fantasy leagues")
         whole = not pack and not a.title and len(self.chosen) == len(self.source.leagues)
         file = self.out / (
-            f"All fantasy leagues{self.turned}{TAG}.png"
+            f"All fantasy leagues{self.seen}{TAG}.png"
             if whole
-            else f"{file_name(title)} - {len(rows)} leagues{self.turned}.png"
+            else f"{file_name(title)} - {len(rows)} leagues{self.seen}.png"
         )
         if self.done(file):
             return None
@@ -268,6 +285,39 @@ def make_new(game, made: dict, out: Path, say, jobs: int = JOBS) -> int:
         return run(Maker(args, sources.New(cat, made), shirts, say).leagues(), say)
 
 
+@dataclass(frozen=True)
+class Poster:
+    """how a poster of the teams chosen is going, for the page that shows it"""
+
+    key: tuple[str, str]  # country, league
+    state: str  # working, done, failed, cancelled
+    text: str = ""  # its file, and the teams left out; or why
+
+
+def make_chosen(game, teams, view: View, out: Path, tell, stop, jobs: int = JOBS) -> None:
+    """a poster for each league (sources.Chosen) of the teams chosen, by id, as the game dresses them: tell(Poster) says
+    how each goes; stop (an Event): no other is begun"""
+    cat = catalog.load(game)
+    source = sources.Chosen(cat, teams)
+    args = parse_args(["leagues", "--out", str(out)])
+    args.view = view
+
+    def one(shirts, key) -> None:
+        if stop.is_set():
+            return tell(Poster(key, "cancelled"))
+        tell(Poster(key, "working"))
+        said = []
+        try:
+            Maker(args, source, shirts, said.append)._league(key, source.leagues[key], source.part(key))
+        except Exception as e:  # noqa: BLE001 (one's trouble does not stop the others)
+            return tell(Poster(key, "failed", str(e) or type(e).__name__))
+        made = any(s.endswith(" teams") for s in said)
+        return tell(Poster(key, "done" if made else "failed", " · ".join(said)))
+
+    with Shirts(cat.files, jobs, view) as shirts, ThreadPoolExecutor(AT_ONCE) as pool:
+        list(pool.map(lambda key: one(shirts, key), source.leagues))
+
+
 def run(works: list, say) -> int:
     """how many posters were not made; one's trouble does not stop the others"""
     wrong = 0
@@ -284,7 +334,7 @@ def main(argv: list[str], out=print) -> int:
     try:
         cat = catalog.load(settings.game_folder(args.game))
         source = sources.Folder(args.folder, cat, args.fantasy, args.teams) if args.folder else sources.Game(cat)
-        with Shirts(cat.files, args.jobs, args.turned) as shirts:
+        with Shirts(cat.files, args.jobs, args.view) as shirts:
             maker = Maker(args, source, shirts, out)
             works = [w for kind in args.kinds for w in getattr(maker, kind)()]
             out(f'to go on if it stops: --since "{args.since or start}"')
@@ -295,7 +345,7 @@ def main(argv: list[str], out=print) -> int:
     if "all" in args.asked and not (args.country or args.league or args.team or args.missing):
         old = [f for f in sorted(maker.out.rglob("*.png")) if f.stat().st_mtime < (args.since or start).timestamp()]
         for f in [
-            f for f in old if (TURNED in f.name) == args.turned
+            f for f in old if _VIEW.search(f.stem.removesuffix(TAG)).group() == maker.seen
         ]:  # of leagues that are no longer there: not deleted
             out(f"older than this run: {f.relative_to(maker.out)}")
     return 1 if wrong else 0

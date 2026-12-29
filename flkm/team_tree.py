@@ -26,6 +26,10 @@ from flkm import kit_sources
 from flkm.catalog import Catalog
 
 OPEN_UP = 50  # a search that finds at most this many teams shows them all opened up
+PURPOSES = {  # what teams are ticked for -> the button that goes on, and its tooltip
+    "fantasy": ("Make kits…", "Fantasy kits for the teams ticked: first a page that says what will be made"),
+    "posters": ("Make posters…", "Posters of the teams ticked: first a page that says how they will be"),
+}
 NONE_NAMES = ("Other", "Unknown country", "No league")  # names for a missing federation, country, league
 _TEAM_ID = Qt.UserRole
 SOURCES_HELP = (
@@ -39,6 +43,7 @@ SOURCES_HELP = (
 class TeamTree(QWidget):
     team_selected = Signal(int)
     fantasy_requested = Signal(list)  # ids of the teams to make fantasy kits for
+    posters_requested = Signal(list)  # ids of the teams to make posters of
     choosing_ended = Signal()  # the check boxes were taken away
     fake_wanted = Signal()  # the filter needs to know which teams wear fake kits: set_fake answers
 
@@ -72,8 +77,10 @@ class TeamTree(QWidget):
         self.shown: set[int] = set()
         self._filling = False
         self.count_label = QLabel()
-        self.make_button = QPushButton("Make kits…")
-        self.make_button.setToolTip("Fantasy kits for the teams ticked: first a page that says what will be made")
+        self.purpose = "fantasy"  # what the teams are ticked for: a key of PURPOSES
+        text, tip = PURPOSES[self.purpose]
+        self.make_button = QPushButton(text)
+        self.make_button.setToolTip(tip)
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setToolTip("Take the check boxes away: nothing is made")
         self.bar = QWidget()
@@ -85,7 +92,7 @@ class TeamTree(QWidget):
         self.bar.hide()
         self._count_later = QTimer(self, singleShot=True, interval=0)  # a league ticked changes many teams at once
         self._count_later.timeout.connect(self._count)
-        self.make_button.clicked.connect(lambda: self.fantasy_requested.emit(sorted(self.ticked)))
+        self.make_button.clicked.connect(self._make)
         self.cancel_button.clicked.connect(lambda: self.choose(False))
         self.tree.itemChanged.connect(self._ticked)
         layout = QVBoxLayout(self)
@@ -212,8 +219,18 @@ class TeamTree(QWidget):
             yield it.value()
             it += 1
 
-    def choose(self, on: bool) -> None:
-        """the check boxes, and the bar that says how many teams are ticked; off: the ticks are forgotten"""
+    def _make(self) -> None:
+        asked = {"fantasy": self.fantasy_requested, "posters": self.posters_requested}[self.purpose]
+        asked.emit(sorted(self.ticked))
+
+    def choose(self, on: bool, purpose: str = "fantasy") -> None:
+        """the check boxes, and the bar that says how many teams are ticked; off: the ticks are forgotten. purpose:
+        what they are for; the ticks stay when only that changes"""
+        if on:
+            self.purpose = purpose
+            text, tip = PURPOSES[purpose]
+            self.make_button.setText(text)
+            self.make_button.setToolTip(tip)
         if on == self.choosing:
             return
         self.choosing = on
@@ -262,20 +279,20 @@ class TeamTree(QWidget):
             return [team_id]
         return [t for n in range(item.childCount()) for t in self.teams_under(item.child(n))]
 
-    def fantasy_action(self, item: QTreeWidgetItem | None) -> QAction | None:
-        """what a right click there offers; None where there is no team"""
+    def actions_of(self, item: QTreeWidgetItem | None) -> list[QAction]:
+        """what a right click there offers; nothing where there is no team"""
         teams = self.teams_under(item) if item else []
         if not teams:
-            return None
+            return []
         name = item.text(0) if item.childCount() == 0 else f"the teams of {item.text(0)}"
-        action = QAction(f"Make fantasy kits for {name}…", self)
-        action.triggered.connect(lambda: self.fantasy_requested.emit(teams))
-        return action
+        kits, posters = QAction(f"Make fantasy kits for {name}…", self), QAction(f"Make posters of {name}…", self)
+        kits.triggered.connect(lambda: self.fantasy_requested.emit(teams))
+        posters.triggered.connect(lambda: self.posters_requested.emit(teams))
+        return [kits, posters]
 
     def _menu(self, where: QPoint) -> None:
-        action = self.fantasy_action(self.tree.itemAt(where))
-        if action:
-            QMenu.exec([action], self.tree.viewport().mapToGlobal(where))
+        if actions := self.actions_of(self.tree.itemAt(where)):
+            QMenu.exec(actions, self.tree.viewport().mapToGlobal(where))
 
     # --- the team open ---
 

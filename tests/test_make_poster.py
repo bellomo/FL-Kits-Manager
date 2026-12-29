@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +12,7 @@ from PIL import Image
 from fake_posters import FakeShirts, kit, write_kits
 from flkm import make_poster
 from flkm.posters import league, sources
+from flkm.posters.shirts import View
 from test_posters_sources import small_game
 
 TAG = make_poster.TAG
@@ -20,8 +22,8 @@ TAG = make_poster.TAG
 def shirts(monkeypatch):
     s = FakeShirts()
 
-    def made(files, jobs, turned=False):
-        s.turned = turned
+    def made(files, jobs, view=View()):
+        s.view = view
         return s
 
     monkeypatch.setattr(make_poster, "Shirts", made)
@@ -96,6 +98,46 @@ def test_the_leagues_of_new_fantasy_kits(game, made, shirts, tmp_path):
     assert {k.team_id for k in shirts.asked[0] if k.file.is_relative_to(built)} == {3}
 
 
+def chosen(game, out, ids, view=View(), stop=None):
+    said = []
+    make_poster.make_chosen(game, ids, view, out, said.append, stop or threading.Event(), 1)
+    return [(p.key[1], p.state, p.text) for p in said]
+
+
+def test_the_posters_of_the_teams_chosen(game, made, shirts, tmp_path, monkeypatch):
+    small_game(game)
+    out, zone = tmp_path / "out", "Southern Europe and Mediterranean"
+    view = View("socks", ("front", "back"))
+    said = chosen(game, out, [1, 2, 5], view)
+    name = "Italy - Italy D1 - 2 teams - with shorts and socks, front and back"
+    assert shirts.view == view and [k.team_id for k in shirts.asked[0]] == [2, 2, 2, 1, 1, 1]
+    assert made() == [f"{name}.png"] or made() == [f"{name}{TAG}.png"]
+    assert ("Italy D1", "working", "") in said and any(s[:2] == ("Italy D1", "done") for s in said)
+    # Italy, the national team, has no kits: said, and no poster
+    assert (zone, "failed", f"National teams - {zone}: no kits, left out: Italy") in said
+
+    stop = threading.Event()
+    stop.set()
+    assert chosen(game, out, [1], stop=stop) == [("Italy D1", "cancelled", "")]
+
+    def broken(*args, **more):
+        raise ValueError("broken texture")
+
+    monkeypatch.setattr(league, "poster", broken)
+    assert chosen(game, out, [1])[-1] == ("Italy D1", "failed", "broken texture")
+
+
+def test_national_teams_chosen_are_called_teams(game, made, shirts, tmp_path, monkeypatch):
+    small_game(game)
+    write_kits(game / "SiderAddons" / "content" / "kits" / "I", 5)
+    with open(game / "SiderAddons" / "content" / "kits" / "map.txt", "a", encoding="utf-8") as f:
+        f.write('5, "I"\n')
+    asked = []
+    monkeypatch.setattr(league, "poster", lambda *a, **more: asked.append(more) or Image.new("RGB", (1, 1)))
+    assert chosen(game, tmp_path / "out", [5])[-1][1] == "done"
+    assert asked == [{"who": league.NATIONS}]
+
+
 def test_an_invented_pack_says_so_for_whole_leagues(run, made, pack):
     run("summary", "leagues", "--folder", str(pack), "--fantasy")
     assert made() == ["Italy - Italy D1.png", f"Kenya - NSL{TAG}.png", "Pack - 2 leagues.png"]
@@ -117,14 +159,27 @@ def test_everything_of_the_game(run, made, origins, tmp_path):
 
 def test_turned_shirts_have_posters_of_their_own(run, made, pack, shirts, tmp_path):
     run("--folder", str(pack), "--country", "Kenya", "--fantasy")
-    assert not shirts.turned
+    assert not shirts.view.turned
     run("leagues", "summary", "--folder", str(pack), "--country", "Kenya", "--fantasy", "--turned")
-    assert shirts.turned
+    assert shirts.view.turned
     assert made() == [f"Kenya - NSL - turned{TAG}.png", f"Kenya - NSL{TAG}.png", "Pack - 1 leagues - turned.png"]
     for file in (tmp_path / "out").iterdir():
         os.utime(file, (1e9, 1e9))
     older = [line for line in run("all", "--folder", str(pack), "--turned") if "older" in line]
     assert older == ["older than this run: Pack - 1 leagues - turned.png"]  # not the ones from the front
+    back = tmp_path / "out" / "Gone - with shorts, turned.png"  # nor another view's
+    back.write_bytes(b"")
+    os.utime(back, (1e9, 1e9))
+    assert not any("Gone" in line for line in run("all", "--folder", str(pack), "--turned"))
+
+
+def test_shorts_socks_and_the_back(run, made, pack, shirts):
+    args = "--folder", str(pack), "--country", "Kenya"
+    run(*args, "--wear", "socks", "--side", "both", "--turned")
+    assert shirts.view == View("socks", ("front", "back"), True)
+    run(*args, "--side", "back")
+    assert shirts.view == View("shirt", ("back",))
+    assert made() == ["Kenya - NSL - back.png", "Kenya - NSL - with shorts and socks, front and back, turned.png"]
 
 
 def test_a_zone_of_national_teams(game, run, made):
@@ -269,6 +324,8 @@ def test_no_game_is_said(tmp_path):
         (["--teams", "x.json"], "they need --folder"),
         (["nations", "--zone", "Moon"], "not a zone: Moon"),
         (["--badge", "one line"], "two lines with a"),
+        (["summary", "--side", "back"], "--wear and --side are for leagues and nations"),
+        (["all", "--wear", "shorts"], "--wear and --side are for leagues and nations"),
     ],
 )
 def test_wrong_arguments(args, reason, capsys):

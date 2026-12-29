@@ -4,6 +4,7 @@ import pytest
 
 from fake_posters import FakeShirts, has, kit
 from flkm.posters import art, league
+from flkm.posters.shirts import View
 
 COLOURS = {"p1": (201, 1, 1), "p2": (1, 201, 1), "p3": (1, 1, 201)}
 
@@ -41,6 +42,37 @@ def test_the_two_shirts_of_a_national_team_are_centred_on_its_name():
 
     assert abs(middle(league.NATIONS) - art.W / 2) < 3
     assert middle(league.CLUBS) < art.W / 2 - 50
+
+
+def test_kits_wider_than_usual_stay_in_their_place():
+    view = View("shorts", ("front", "back"))
+    shirts = FakeShirts(COLOURS, view=view)
+    make = shirts.make
+    shirts.make = lambda kits, height: [s.resize((s.width * 2, s.height)) for s in make(kits, height)]
+    teams = [(f"T{i}", [kit(i, s) for s in COLOURS]) for i in range(5)]
+    picture = league.poster(teams, shirts, None, "X", "Y", ("A", "B"))
+    for x, y, step in league.places(5, view)[0]:
+        row = [picture.getpixel((i, round(y))) for i in range(round(x - step / 2), round(x + step / 2))]
+        counts = [row.count(c) for c in COLOURS.values()]
+        assert max(counts) - min(counts) < counts[0] / 8
+        assert row[0] not in COLOURS.values() and row[-1] not in COLOURS.values()
+
+
+@pytest.mark.parametrize("wear", ["shirt", "shorts", "socks"])
+@pytest.mark.parametrize("sides", [("front",), ("front", "back")])
+@pytest.mark.parametrize("n", [1, 5, 16, 24])
+def test_whole_kits_are_side_by_side_and_all_in_sight(wear, sides, n):
+    view = View(wear, sides)
+    if view.fan:
+        return  # shirts only, from one side: one over the other
+    teams = [(f"T{i}", [kit(i, s) for s in COLOURS]) for i in range(n)]
+    shirts = FakeShirts(COLOURS, view=view)
+    picture = league.poster(teams, shirts, None, "X", "Y", ("A", "B"))
+    for x, y, step in league.places(n, view)[0]:
+        row = [picture.getpixel((i, round(y))) for i in range(round(x - step / 2), round(x + step / 2))]
+        counts = [row.count(c) for c in COLOURS.values()]
+        assert max(counts) - min(counts) < counts[0] / 8 and counts[0] > 20
+        assert row.index(COLOURS["p1"]) < row.index(COLOURS["p2"]) < row.index(COLOURS["p3"])
 
 
 @pytest.mark.parametrize("slots", [("p1",), ("p1", "p2"), ("p1", "p2", "p3")])

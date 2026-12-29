@@ -57,7 +57,7 @@ def meshes():
 
 
 def colours(picture: Image.Image) -> set:
-    return {c for _, c in picture.getcolors(1 << 16)}
+    return {c for _, c in picture.convert("RGB").getcolors(1 << 16)}
 
 
 def test_the_three_views_show_the_parts_facing_them():
@@ -66,7 +66,7 @@ def test_the_three_views_show_the_parts_facing_them():
     assert {RED, YELLOW} <= colours(front) and BLUE not in colours(front)  # chest and shorts, not the back
     assert BLUE in colours(back) and RED not in colours(back)
     assert GREEN in colours(side) and RED not in colours(side) and BLUE not in colours(side)
-    assert front.getpixel((0, 0)) == mannequin.BACKGROUND
+    assert front.getpixel((0, 0))[3] == 0  # nothing there: any background may go behind
 
 
 def test_the_views_are_cropped_to_the_body_and_as_high_as_size():
@@ -81,7 +81,7 @@ def test_picture_puts_front_side_and_back_side_by_side():
     views = [m.view(i, texture()) for i in range(3)]
     picture = m.picture(texture())
     assert picture.size == (sum(v.width for v in views), 120)
-    assert picture.crop((0, 0, views[0].width, 120)).tobytes() == views[0].tobytes()
+    assert picture.crop((0, 0, views[0].width, 120)).tobytes() == views[0].convert("RGB").tobytes()
 
 
 def test_any_texture_size_and_mode():
