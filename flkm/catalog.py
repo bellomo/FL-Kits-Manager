@@ -1,34 +1,32 @@
 """The team catalog of the installed game: the teams of the active Team.bin with their league, country and federation.
-Read only.
+All of it from the game's own tables, Mod Studio's or not: the comments of the kitserver map and Mod Studio's own files
+are not read. Read only.
 
-- League: the team's domestic league in CompetitionEntry.bin, named as the game shows it: a game league by
-  CompetitionRegulation.bin (ITALY_D1_LEAGUE -> Serie A TIM), a league Mod Studio adds by the name Mod Studio gave it
-  in the kitserver map (the most common one among its teams); else a name made from the code (ITALY_D1_LEAGUE ->
-  Italy D1). A team in no league keeps the league of its map line, if any.
-- Country: from the code of a game league, or from the Mod Studio recipe for the leagues Mod Studio adds; a team in no
-  league whose name is a country's (a national team) gets that country, and "National team" as its league.
+- League: the team's domestic league in CompetitionEntry.bin, with the name the game shows for it, in
+  CompetitionRegulation.bin; without one, a name made from its code (ITALY_D1_LEAGUE -> Italy D1), else the code.
+- Country: Team.bin has the country of every team. A competition has a number for its country (its region), and the
+  country is the one most teams of its leagues have; a team in a league goes with the league (Montréal in the MLS: USA).
+- A team in no league named after its country is a national team: "National team" is its league.
+- The made-up teams of the game (Classics, ML Default...) have no country.
 - Federation: the confederation of the country in Country.bin.
-
-Competitions are named the same way; the cups and supercups Mod Studio adds (FL_363_CUP) by the recipe of their league,
-its other competitions (FL_UECL) by the name Mod Studio writes in their regulation records.
 """
 
-import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from flkm.game import kitmap, kits, pesdb, recipe
+from flkm.game import kitmap, kits, pesdb
 from flkm.game.files import GameFiles
 
 PESDB = "common/etc/pesdb/"
 NATIONAL_TEAM = "National team"  # the league shown for a national team (in no league, named after its country)
 TEAM_BIN = PESDB + "Team.bin"
-_CODE_ALIASES = {"US": "USA", "KSA": "SAUDI ARABIA"}  # game league codes that are not the country's name
 # national teams whose name is not the country's name in Country.bin
 _NATIONAL_ALIASES = {"United States": "USA", "South Korea": "REPUBLIC OF KOREA", "North Korea": "KOREA DPR"}
-_MOD_STUDIO_CUP = re.compile(r"^FL_(\d+)_([A-Z]+)$")  # a competition of a Mod Studio league: cup, play-off...
+# the game's made-up teams: Classics, ML Default (Europe, Latin America, Asia), The Old Boys, World Selection. Team.bin
+# gives them a country as to any other team, and nothing in it tells them apart
+_MADE_UP = {*range(900, 911), 140, 2469, 2696, 4971, 5129}
 _LOWER = {"AND", "OF", "THE"}
 _UPPER = {"DPR", "DR", "USA", "UAE", "FYR"}
 
@@ -159,124 +157,44 @@ def load(game_dir: Path) -> Catalog:
     gf = GameFiles(game_dir)
     km = kitmap.load(gf.sider_folder / "content" / "kits" / "map.txt")
     base = _table(gf, "Team.bin", pesdb.teams)
-    all_comps = _table(gf, "Competition.bin", pesdb.competitions)
-    comps = {c.id: c for c in all_comps if c.is_league}
+    comps = {c.id: c for c in _table(gf, "Competition.bin", pesdb.competitions)}
+    countries = {c.key: c for c in _table(gf, "Country.bin", pesdb.countries)}
+    records: dict[int, list[pesdb.Regulation]] = {}
+    for r in _table(gf, "CompetitionRegulation.bin", pesdb.regulations):
+        records.setdefault(r.competition_id, []).append(r)
     league_of: dict[int, pesdb.Competition] = {}
     for e in _table(gf, "CompetitionEntry.bin", pesdb.competition_entries):
-        if e.competition_id in comps:
+        if e.competition_id in comps and comps[e.competition_id].is_league:
             league_of.setdefault(e.team_id, comps[e.competition_id])
 
-    def map_league(team_id: int) -> str | None:
-        entry = km.entries.get(team_id)
-        return entry.league if entry else None
-
     votes: dict[int, Counter] = {}
-    for team_id, comp in league_of.items():
-        if name := map_league(team_id):
-            votes.setdefault(comp.id, Counter())[name] += 1
+    for t in base:
+        if t.id in league_of and t.country in countries:
+            votes.setdefault(league_of[t.id].region, Counter())[t.country] += 1
+    country_of = {region: countries[v.most_common(1)[0][0]] for region, v in votes.items()}
 
-    countries = {_fold(c.name): c for c in _table(gf, "Country.bin", pesdb.countries)}
-    spelling = {key: pretty_country(c.name) for key, c in countries.items()}
-    recipe_leagues = {lg.name: lg for lg in recipe.leagues(recipe.path(gf.sider.world))}
-    recipe_countries = {name: lg.country for name, lg in recipe_leagues.items()}
-    for c in recipe_countries.values():  # the game's spelling wins (the recipe writes Usa, Guinea-bissau)
-        spelling.setdefault(_fold(c), c)
+    def shown(comp: pesdb.Competition) -> str:
+        """the name of the record with the competition's code, else of its first stage (ITALY_D1_LEAGUE_SPLIT_TOTAL...),
+        else of the first one (Mod Studio's have no code)"""
+        found = records.get(comp.id)
+        if found:
+            return min(found, key=lambda r: (r.code != comp.name, not r.code.startswith(comp.name + "_"))).name
+        country = country_of.get(comp.region)
+        return f"{pretty_country(country.name)} D{comp.division}" if country and comp.division else comp.name
 
-    records = _table(gf, "CompetitionRegulation.bin", pesdb.regulation_records)
-    shown: dict[str, str] = {}
-    for _, code, name in records:
-        shown.setdefault(code, name)
+    def place(country: pesdb.Country | None) -> tuple[str | None, str | None]:
+        """the country's name and federation"""
+        return (pretty_country(country.name), country.federation) if country else (None, None)
 
-    def game_name(code: str) -> str | None:
-        """the name the game shows: the record of the code, else its first stage (ITALY_D1_LEAGUE_SPLIT_TOTAL...)"""
-        return shown.get(code) or next((n for c, n in shown.items() if c.startswith(code + "_")), None)
-
-    def comp_league(comp: pesdb.Competition) -> tuple[str, str | None]:
-        """league name and country key of a domestic league"""
-        if comp.country_code:
-            key = _fold(_CODE_ALIASES.get(comp.country_code, comp.country_code))
-            spelling.setdefault(key, pretty_country(comp.country_code))
-            return game_name(comp.name) or f"{spelling[key]} D{comp.division}", key
-        name = votes[comp.id].most_common(1)[0][0] if comp.id in votes else comp.name
-        country = recipe_countries.get(name)
-        return name, _fold(country) if country else None
-
-    def code_country(code: str) -> str | None:
-        """the country key at the start of a code (ITALY_D1_CUP -> italy, US_D1_CUP -> usa), if the game has it"""
-        words = code.split("_")
-        for n in range(len(words) - 1, 0, -1):
-            key = _fold(_CODE_ALIASES.get(" ".join(words[:n]), " ".join(words[:n])))
-            if key in spelling:
-                return key
-        return None
-
-    by_code = {c.name: c for c in all_comps}
-
-    def mod_studio_cup(code: str) -> tuple[str | None, str | None]:
-        """name and country key of a competition Mod Studio adds to its league (FL_363_CUP, FL_363_LCUP, FL_363_RPO):
-        the country of the league; the name of a cup or supercup from the recipe"""
-        m = _MOD_STUDIO_CUP.match(code)
-        league = by_code.get(f"FL_{m.group(1)}_LEAGUE") if m else None
-        if league is None:
-            return None, None
-        league_name, key = comp_league(league)
-        lg = recipe_leagues.get(league_name)
-        names = {"CUP": lg.cup, "SUPER": lg.supercup} if lg else {}
-        return names.get(m.group(2)), key
-
-    named = []
-    for comp in all_comps:
-        if comp.is_league:
-            name, key = comp_league(comp)
-        else:
-            cup, cup_key = mod_studio_cup(comp.name)
-            name, key = game_name(comp.name) or cup or comp.name, code_country(comp.name) or cup_key
-        named.append([comp, name, key])
-
-    # Mod Studio writes the name of its other competitions (FL_UECL...) as the code of their regulation records, which
-    # hold only the low byte of the competition id: a name goes to a competition when no other one left can have it
-    codes = set(by_code)
-    free = [(low, name) for low, code, name in records if not any(code == k or code.startswith(k + "_") for k in codes)]
-    used = {name for comp, name, _ in named if name != comp.name}
-    candidates = {
-        comp.id: {n for low, n in free if low == comp.id & 0xFF} for comp, name, _ in named if name == comp.name
-    }
-    while True:
-        for cands in candidates.values():
-            cands -= {n for n in cands if n in used or any(n.startswith(u + " ") for u in used)}
-        sure = {
-            cid: next(iter(cands))
-            for cid, cands in candidates.items()
-            if len(cands) == 1 and sum(cands <= other for other in candidates.values()) == 1
-        }
-        if not sure:
-            break
-        for row in named:
-            if row[0].id in sure:
-                row[1] = sure[row[0].id]
-                del candidates[row[0].id]
-        used |= set(sure.values())
-
-    competitions = []
-    for comp, name, key in named:
-        c = countries.get(key) if key else None
-        competitions.append(
-            Competition(comp.id, comp.name, name, spelling.get(key) if key else None, c.federation if c else None)
-        )
-
+    names = {c.id: shown(c) for c in comps.values()}
+    competitions = [Competition(c.id, c.name, names[c.id], *place(country_of.get(c.region))) for c in comps.values()]
     teams = []
     for t in base:
         if t.id in league_of:
-            league, key = comp_league(league_of[t.id])
+            league, country = names[league_of[t.id].id], country_of.get(league_of[t.id].region)
         else:
-            league = map_league(t.id)
-            country = recipe_countries.get(league) if league else None
-            national = _fold(_NATIONAL_ALIASES.get(t.name, t.name))
-            key = _fold(country) if country else (national if not league and national in countries else None)
-            if key == national:
-                league = NATIONAL_TEAM
-        c = countries.get(key) if key else None
-        teams.append(
-            Team(t.id, t.name, t.abbr, league, spelling.get(key) if key else None, c.federation if c else None)
-        )
+            country = None if t.id in _MADE_UP else countries.get(t.country)
+            national = country and _fold(_NATIONAL_ALIASES.get(t.name, t.name)) == _fold(country.name)
+            league = NATIONAL_TEAM if national else None
+        teams.append(Team(t.id, t.name, t.abbr, league, *place(country)))
     return Catalog(gf, km, teams, competitions)

@@ -1,80 +1,91 @@
 """The team catalog of the installed game: every team of the active Team.bin with its id, name, abbreviation, league,
 country and federation, grouped by federation, country and league.
 
-The league is the team's domestic league in CompetitionEntry.bin, named as the game shows it: a game league by
-CompetitionRegulation.bin (ITALY_D1_LEAGUE -> Serie A TIM), a league Mod Studio adds as Mod Studio named it in map.txt;
-without a name, after the code (ITALY_D1_LEAGUE -> Italy D1). The country comes from the code name or, for the leagues
-Mod Studio adds, from its recipe; national teams are matched to a country by name (league "National team"); the
-federation is the country's in Country.bin."""
-
-import json
+All of it comes from the game's own tables, with a Mod Studio world or without: neither the comments of map.txt nor Mod
+Studio's own files are read. The league is the team's domestic league in CompetitionEntry.bin, with the name of its
+records in CompetitionRegulation.bin; its country is the one of its teams (Team.bin names a team's country in
+Country.bin). A team of no league has its own country; one named after it is a national team."""
 
 from conftest import competition_record, country_record, entry_record, regulation_record, team_record, wesys
 from flkm import catalog
 from flkm.game import files, kitmap
 
+PESDB = "common/etc/pesdb/"
 
-def make_game(game, teams, map_lines="", comps=(), entries=(), countries=(), recipe=None, regulations=()):
+
+def tables(teams, comps=(), entries=(), countries=(), regulations=()) -> dict[str, bytes]:
+    """the tables of the game, those that have a row"""
+    rows = {
+        "Team.bin": [team_record(*t) for t in teams],
+        "Competition.bin": [competition_record(*c) for c in comps],
+        "CompetitionEntry.bin": [entry_record(*e) for e in entries],
+        "Country.bin": [country_record(*c) for c in countries],
+        "CompetitionRegulation.bin": [regulation_record(*r) for r in regulations],
+    }
+    return {PESDB + name: wesys(b"".join(r)) for name, r in rows.items() if r}
+
+
+def make_game(game, teams, map_lines="", comps=(), entries=(), countries=(), regulations=()):
     sider = game / "SiderAddons"
     (sider / "sider.ini").write_text('cpk.root = ".\\livecpk\\_World"\n', encoding="utf-8")
-    pesdb = sider / "livecpk" / "_World" / "common" / "etc" / "pesdb"
-    pesdb.mkdir(parents=True)
-    (pesdb / "Team.bin").write_bytes(wesys(b"".join(team_record(*t) for t in teams)))
-    if comps:
-        (pesdb / "Competition.bin").write_bytes(wesys(b"".join(competition_record(*c) for c in comps)))
-        (pesdb / "CompetitionEntry.bin").write_bytes(wesys(b"".join(entry_record(*e) for e in entries)))
-    if countries:
-        (pesdb / "Country.bin").write_bytes(wesys(b"".join(country_record(*c) for c in countries)))
-    if regulations:
-        (pesdb / "CompetitionRegulation.bin").write_bytes(wesys(b"".join(regulation_record(*r) for r in regulations)))
+    world = sider / "livecpk" / "_World"
+    (world / PESDB).mkdir(parents=True)
+    for name, data in tables(teams, comps, entries, countries, regulations).items():
+        (world / name).write_bytes(data)
     kits_dir = sider / "content" / "kits"
     kits_dir.mkdir(parents=True)
     (kits_dir / "map.txt").write_text(map_lines, encoding="utf-8")
-    if recipe is not None:
-        r = game.parent / "appdata" / "FL26ModStudio" / "recipes"  # APPDATA of the autouse home fixture
-        r.mkdir(parents=True)
-        (r / "_World.json").write_text(json.dumps({"leagues": recipe}), encoding="utf-8")
     return game
 
 
-TEAMS = [(186, "Bologna FC", "BOL"), (73947, "Aalborg Boldspilklub", "AAL"), (73930, "Arsenal Česká Lípa", "ARS")]
-MAP = (
-    '73947, "_World\\1. division\\Aalborg"   # FL26 Mod Studio: 1. division/1 made\n'
-    '73930, "_World\\3. liga\\Arsenal"   # FL26 Mod Studio: Czech 3. liga/4\n'
-)
+ITALY, DENMARK, CZECHIA, USA, SAUDI, CANADA, KOREA, NORTH_KOREA, IVORY = 50, 23, 30, 90, 120, 91, 150, 151, 140
 COUNTRIES = [
-    (50, "ITALY", 2, 2),
-    (23, "DENMARK", 2, 2),
-    (30, "CZECH REPUBLIC", 2, 2),
-    (90, "USA", 4, 6),
-    (120, "SAUDI ARABIA", 1, 3),
-    (130, "TURKS AND CAICOS IS.", 4, 6),
-    (140, "COTE D'IVOIRE", 3, 5),
-    (150, "REPUBLIC OF KOREA", 1, 3),
-    (151, "KOREA DPR", 1, 3),
+    (ITALY, "ITALY", 2, 2),
+    (DENMARK, "DENMARK", 2, 2),
+    (CZECHIA, "CZECH REPUBLIC", 2, 2),
+    (USA, "USA", 4, 6),
+    (SAUDI, "SAUDI ARABIA", 1, 3),
+    (CANADA, "CANADA", 4, 6),
+    (IVORY, "COTE D'IVOIRE", 3, 5),
+    (KOREA, "REPUBLIC OF KOREA", 1, 3),
+    (NORTH_KOREA, "KOREA DPR", 1, 3),
 ]
+TEAMS = [
+    (186, "Bologna FC", "BOL", ITALY),
+    (73947, "Aalborg Boldspilklub", "AAL", DENMARK),
+    (73930, "Arsenal Česká Lípa", "ARS", CZECHIA),
+]
+MAP = '73947, "_World\\Superliga\\Aalborg"   # FL26 Mod Studio: Another name/1 made\n'
 COMPS = [
-    (10, "ITALY_D1_LEAGUE"),
-    (16, "ITALY_D1_CUP"),
-    (251, "FL_363_LEAGUE"),
-    (300, "FL_400_LEAGUE"),
-    (40, "US_D1_LEAGUE"),
-    (139, "KSA_D1_LEAGUE"),
+    (10, "ITALY_D1_LEAGUE", 40),
+    (16, "ITALY_D1_CUP", 40),
+    (251, "FL_363_LEAGUE", 0x143),  # as Mod Studio adds them
+    (300, "FL_400_LEAGUE", 70),
+    (40, "US_D1_LEAGUE", 104),
     (2, "UEFA_CHAMPIONS_LEAGUE"),
-    (33, "EURO"),
+    (33, "EURO", 200),
 ]
-RECIPE = [{"name": "1. division", "country": "Denmark"}, {"name": "Czech 3. liga", "country": "Czech Republic"}]
+ENTRIES = [(186, 16), (186, 10, 4), (186, 2), (73947, 251), (73930, 300)]
+REGULATIONS = [
+    ("ITALY_D1_CUP_KNOCKOUT", "Coppa Italia", "", 16),
+    ("ITALY_D1_LEAGUE", "Serie A TIM", "", 10),
+    ("US_D1_LEAGUE_SPLIT_TOTAL", "Major League Soccer", "", 40),
+    ("US_D1_LEAGUE_EAST", "MLS First Round", "", 40),
+    ("1. division", "1. division", "", 251),  # Mod Studio writes the name as the code too
+    ("1. division Championship Round", "1. division Championship Round", "", 251),
+    ("Czech 3. liga", "Czech 3. liga", "", 300),
+]
 
 
-def full_game(game, teams=(), entries=(), recipe=RECIPE):
+def full_game(game, teams=(), entries=(), comps=(), regulations=()):
     return make_game(
         game,
         TEAMS + list(teams),
         MAP,
-        COMPS,
-        [(186, 16), (186, 10, 4), (186, 2), (73947, 251)] + list(entries),
+        COMPS + list(comps),
+        ENTRIES + list(entries),
         COUNTRIES,
-        recipe,
+        REGULATIONS + list(regulations),
     )
 
 
@@ -82,86 +93,79 @@ def row(t):
     return (t.id, t.league, t.country, t.federation)
 
 
-def test_every_team_of_team_bin_with_the_league_of_map_txt(game):
-    cat = catalog.load(make_game(game, TEAMS, MAP))
-    assert [(t.id, t.name, t.abbr, t.league, t.country, t.federation) for t in cat.teams] == [
-        (186, "Bologna FC", "BOL", None, None, None),
-        (73947, "Aalborg Boldspilklub", "AAL", "1. division", None, None),
-        (73930, "Arsenal Česká Lípa", "ARS", "Czech 3. liga", None, None),
-    ]
+ROWS = [
+    (186, "Serie A TIM", "Italy", "UEFA"),
+    (73947, "1. division", "Denmark", "UEFA"),  # a league Mod Studio adds: not the name in map.txt
+    (73930, "Czech 3. liga", "Czech Republic", "UEFA"),
+]
 
 
 def test_league_country_and_federation_of_every_team(game):
     cat = catalog.load(full_game(game))
-    assert [row(t) for t in cat.teams] == [
-        (186, "Italy D1", "Italy", "UEFA"),  # game league, named after its code
-        (73947, "1. division", "Denmark", "UEFA"),  # Mod Studio league, country from the recipe
-        (73930, "Czech 3. liga", "Czech Republic", "UEFA"),  # in map.txt only
-    ]
+    assert [row(t) for t in cat.teams] == ROWS
+    assert [(t.name, t.abbr) for t in cat.teams][:2] == [("Bologna FC", "BOL"), ("Aalborg Boldspilklub", "AAL")]
 
 
-def test_team_without_map_line_takes_the_name_its_league_has_in_map_txt(game):
-    cat = catalog.load(full_game(game, [(73999, "Vejle BK", "VEJ")], [(73999, 251)]))
-    assert row(cat.get(73999)) == (73999, "1. division", "Denmark", "UEFA")
+def test_a_game_without_a_mod_studio_world_uses_the_tables_of_its_cpks(game, make_cpk):
+    (game / "SiderAddons" / "sider.ini").write_text("", encoding="utf-8")
+    (game / "Data").mkdir()
+    packed = tables(TEAMS, COMPS, ENTRIES, COUNTRIES, REGULATIONS)
+    own = {name: b"\xff\x10\x81" + data[3:] for name, data in packed.items()}  # their mark is not Mod Studio's
+    (game / "Data" / "data.cpk").write_bytes(make_cpk("data.cpk", own).read_bytes())
+    assert [row(t) for t in catalog.load(game).teams] == ROWS
 
 
-def test_mod_studio_league_without_map_lines_keeps_its_code_name(game):
-    cat = catalog.load(full_game(game, [(80000, "New Club", "NEW")], [(80000, 300)]))
-    assert row(cat.get(80000)) == (80000, "FL_400_LEAGUE", None, None)
+def test_a_game_with_the_table_of_the_teams_only(game):
+    cat = catalog.load(make_game(game, TEAMS, MAP))
+    assert [row(t) for t in cat.teams] == [(t[0], None, None, None) for t in TEAMS]  # map.txt names a league: not read
 
 
-def test_game_league_codes_that_differ_from_the_country_name(game):
-    cat = catalog.load(full_game(game, [(101, "Austin FC", "AUS"), (102, "Al Hilal", "HIL")], [(101, 40), (102, 139)]))
-    assert row(cat.get(101)) == (101, "USA D1", "USA", "CONCACAF")
+def test_a_team_of_another_country_stays_with_its_league(game):
+    teams = [(1, "Austin", "AUS", USA), (2, "Dallas", "DAL", USA), (3, "Montréal", "MON", CANADA)]
+    cat = catalog.load(full_game(game, teams, [(i, 40) for i in (3, 1, 2)]))
+    assert row(cat.get(3)) == (3, "Major League Soccer", "USA", "CONCACAF")
+
+
+def test_a_league_without_a_name_in_the_game(game):
+    comps = [(139, "KSA_D1_LEAGUE", 60), (301, "FL_401_LEAGUE", 61)]
+    teams = [(102, "Al Hilal", "HIL", SAUDI), (103, "Abidjan", "ABI", IVORY)]
+    cat = catalog.load(full_game(game, teams, [(102, 139), (103, 301)], comps))
     assert row(cat.get(102)) == (102, "Saudi Arabia D1", "Saudi Arabia", "AFC")
+    assert row(cat.get(103)) == (103, "FL_401_LEAGUE", "Cote d'Ivoire", "CAF")
 
 
-REGULATIONS = [
-    ("ITALY_D1_CUP_KNOCKOUT", "Coppa Italia"),
-    ("ITALY_D1_LEAGUE", "Serie A TIM"),
-    ("US_D1_LEAGUE_SPLIT_TOTAL", "Major League Soccer"),
-    ("US_D1_LEAGUE_EAST", "MLS First Round"),
-    ("FL_363_LEAGUE_X", "Not this one"),  # a Mod Studio league keeps its map.txt name
-]
+def test_a_club_of_no_league_has_its_country(game):
+    cat = catalog.load(full_game(game, [(12, "Inter", "INT", ITALY), (99, "Atlantis", "ATL", 400)], [(12, 2)]))
+    assert row(cat.get(12)) == (12, None, "Italy", "UEFA")
+    assert row(cat.get(99)) == (99, None, None, None)  # a country the game has not
 
 
-def test_game_leagues_are_named_as_the_game_shows_them(game):
-    teams, entries = [(101, "Austin FC", "AUS"), (102, "Al Hilal", "HIL")], [(101, 40), (102, 139)]
-    g = make_game(game, TEAMS + teams, MAP, COMPS, [(186, 10), (73947, 251)] + entries, COUNTRIES, RECIPE, REGULATIONS)
-    cat = catalog.load(g)
-    assert row(cat.get(186)) == (186, "Serie A TIM", "Italy", "UEFA")
-    assert row(cat.get(101)) == (101, "Major League Soccer", "USA", "CONCACAF")  # league played in phases
-    assert row(cat.get(102)) == (102, "Saudi Arabia D1", "Saudi Arabia", "AFC")  # no regulation: named after the code
-    assert row(cat.get(73947)) == (73947, "1. division", "Denmark", "UEFA")
+def test_the_made_up_teams_of_the_game_have_no_country(game):
+    """the tables say Italy, as for any other team, but they are of no country"""
+    names = {900: "Rainmakers Classics", 910: "Titans Classics", 140: "ML Default Europe", 5129: "World Selection"}
+    cat = catalog.load(full_game(game, [(i, name, "", ITALY) for i, name in names.items()]))
+    assert [row(cat.get(i)) for i in names] == [(i, None, None, None) for i in names]
 
 
-def test_national_teams_by_country_name(game):
-    cat = catalog.load(full_game(game, [(12, "Italy", "ITA"), (99, "Atlantis", "ATL")], [(12, 33), (99, 33)]))
-    assert row(cat.get(12)) == (12, "National team", "Italy", "UEFA")
-    assert row(cat.get(99)) == (99, None, None, None)
-
-
-def test_national_teams_named_unlike_their_country(game):
-    teams = [(39, "United States", "USA"), (53, "South Korea", "KOR"), (1012, "North Korea", "PRK")]
-    cat = catalog.load(full_game(game, teams))
-    assert [row(cat.get(i)) for i in (39, 53, 1012)] == [
+def test_national_teams_are_named_after_their_country(game):
+    teams = [
+        (12, "Italy", "ITA", ITALY),
+        (13, "Côte d'Ivoire", "CIV", IVORY),  # accents do not matter
+        (39, "United States", "USA", USA),
+        (53, "South Korea", "KOR", KOREA),
+        (1012, "North Korea", "PRK", NORTH_KOREA),
+    ]
+    cat = catalog.load(full_game(game, teams, [(12, 33)]))
+    assert [row(cat.get(t[0])) for t in teams] == [
+        (12, "National team", "Italy", "UEFA"),
+        (13, "National team", "Cote d'Ivoire", "CAF"),
         (39, "National team", "USA", "CONCACAF"),
         (53, "National team", "Republic of Korea", "AFC"),
         (1012, "National team", "Korea DPR", "AFC"),
     ]
 
 
-def test_without_the_recipe_mod_studio_leagues_have_no_country(game):
-    cat = catalog.load(full_game(game, recipe=None))
-    assert row(cat.get(73947)) == (73947, "1. division", None, None)
-    assert row(cat.get(186)) == (186, "Italy D1", "Italy", "UEFA")
-
-
-def test_country_names_read_well(game):
-    teams = [(1, "Turks and Caicos Islands", "TCI"), (2, "Côte d'Ivoire", "CIV")]
-    cat = catalog.load(full_game(game, teams, recipe=RECIPE + [{"name": "Ligue 1 CI", "country": "Côte d'Ivoire"}]))
-    assert cat.get(2).country == "Cote d'Ivoire" and cat.get(2).federation == "CAF"  # accents do not matter
-    assert cat.get(1).country is None  # the game abbreviates the name: no match
+def test_country_names_read_well():
     assert catalog.pretty_country("TURKS AND CAICOS IS.") == "Turks and Caicos Is."
     assert catalog.pretty_country("GUINEA-BISSAU") == "Guinea-Bissau"
     assert catalog.pretty_country("TIMOR-LESTE") == "Timor-Leste"
@@ -169,38 +173,26 @@ def test_country_names_read_well(game):
     assert catalog.pretty_country("COTE D'IVOIRE") == "Cote d'Ivoire"
 
 
-def test_game_spelling_of_a_country_wins_over_the_recipe(game):
-    recipe = RECIPE + [{"name": "FL_400_LEAGUE", "country": "Cote D'ivoire"}, {"name": "X", "country": "Usa"}]
-    cat = catalog.load(
-        full_game(game, [(5, "Abidjan FC", "ABI"), (6, "Austin FC", "AUS")], [(5, 300), (6, 40)], recipe)
-    )
-    assert row(cat.get(5)) == (5, "FL_400_LEAGUE", "Cote d'Ivoire", "CAF")
-    assert row(cat.get(6)) == (6, "USA D1", "USA", "CONCACAF")
-
-
-def test_recipe_spelling_of_a_country_the_game_does_not_have(game):
-    recipe = RECIPE + [{"name": "FL_400_LEAGUE", "country": "Atlantis"}]
-    cat = catalog.load(full_game(game, [(5, "Abidjan FC", "ABI")], [(5, 300)], recipe))
-    assert row(cat.get(5)) == (5, "FL_400_LEAGUE", "Atlantis", None)
-
-
 def test_teams_grouped_by_league_sorted_by_name(game):
-    cat = catalog.load(
-        make_game(game, TEAMS + [(73900, "Aarhus", "AGF")], MAP + '73900, "x"  # FL26 Mod Studio: 1. division/0\n')
-    )
+    cat = catalog.load(full_game(game, [(73900, "Aarhus", "AGF", DENMARK), (99, "Lost", "LOS", 400)], [(73900, 251)]))
     groups = cat.by_league()
-    assert list(groups) == ["1. division", "Czech 3. liga", None]
+    assert list(groups) == ["1. division", "Czech 3. liga", "Serie A TIM", None]
     assert [t.name for t in groups["1. division"]] == ["Aalborg Boldspilklub", "Aarhus"]
 
 
 def test_teams_grouped_by_federation_country_and_league(game):
-    teams = [(12, "Italy", "ITA"), (101, "Austin FC", "AUS"), (99, "Atlantis", "ATL"), (98, "Inter", "INT")]
+    teams = [
+        (12, "Italy", "ITA", ITALY),
+        (101, "Austin FC", "AUS", USA),
+        (99, "Atlantis", "ATL", 400),
+        (98, "Inter", "INT", ITALY),
+    ]
     cat = catalog.load(full_game(game, teams, [(101, 40), (98, 10)]))
     groups = cat.by_federation()
     assert list(groups) == ["CONCACAF", "UEFA", None]
     assert list(groups["UEFA"]) == ["Czech Republic", "Denmark", "Italy"]
-    assert list(groups["UEFA"]["Italy"]) == ["Italy D1", "National team"]
-    assert [t.name for t in groups["UEFA"]["Italy"]["Italy D1"]] == ["Bologna FC", "Inter"]
+    assert list(groups["UEFA"]["Italy"]) == ["National team", "Serie A TIM"]
+    assert [t.name for t in groups["UEFA"]["Italy"]["Serie A TIM"]] == ["Bologna FC", "Inter"]
     assert groups[None] == {None: {None: [cat.get(99)]}}
 
 
@@ -248,27 +240,41 @@ def comp_row(c):
 
 
 def test_every_competition_with_its_name_country_and_federation(game):
-    g = make_game(game, TEAMS, MAP, COMPS, [(186, 10), (73947, 251)], COUNTRIES, RECIPE, REGULATIONS)
-    cat = catalog.load(g)
+    cat = catalog.load(full_game(game, [(1, "Austin", "AUS", USA)], [(1, 40)]))
     assert [comp_row(c) for c in cat.competitions] == [
         (10, "ITALY_D1_LEAGUE", "Serie A TIM", "Italy", "UEFA"),
-        (16, "ITALY_D1_CUP", "Coppa Italia", "Italy", "UEFA"),  # a cup: country from its code
-        (251, "FL_363_LEAGUE", "1. division", "Denmark", "UEFA"),  # a Mod Studio league, as the team list names it
-        (300, "FL_400_LEAGUE", "FL_400_LEAGUE", None, None),
+        (16, "ITALY_D1_CUP", "Coppa Italia", "Italy", "UEFA"),  # a cup: the country of the leagues of its region
+        (251, "FL_363_LEAGUE", "1. division", "Denmark", "UEFA"),
+        (300, "FL_400_LEAGUE", "Czech 3. liga", "Czech Republic", "UEFA"),
         (40, "US_D1_LEAGUE", "Major League Soccer", "USA", "CONCACAF"),
-        (139, "KSA_D1_LEAGUE", "Saudi Arabia D1", "Saudi Arabia", "AFC"),
         (2, "UEFA_CHAMPIONS_LEAGUE", "UEFA_CHAMPIONS_LEAGUE", None, None),  # no name in the game: its code
         (33, "EURO", "EURO", None, None),
     ]
     assert cat.competition(16).name == "Coppa Italia" and cat.competition(999) is None
 
 
+def test_the_competitions_mod_studio_adds(game):
+    """two may share the low byte of their id: the whole of it says whose the name is"""
+    comps = [(260, "FL_363_CUP", 0x143), (4, "FL_CAFCL"), (174, "FL_UECL"), (701, "FL_999_APO", 99), (52, "CUSTOM_CUP")]
+    regulations = [
+        ("Landspokal", "Landspokal", "", 260),
+        ("CAF Champions League", "CAF Champions League", "", 4),
+        ("Cup", "Cup", "", 52),
+        ("CUSTOM_CUP", "Custom Cup", "", 52),  # the record with the code of the competition is its own
+    ]
+    cat = catalog.load(full_game(game, comps=comps, regulations=regulations))
+    assert comp_row(cat.competition(260)) == (260, "FL_363_CUP", "Landspokal", "Denmark", "UEFA")
+    assert comp_row(cat.competition(4)) == (4, "FL_CAFCL", "CAF Champions League", None, None)
+    assert cat.competition(174).name == "FL_UECL" and cat.competition(52).name == "Custom Cup"
+    assert cat.competition(701).country is None  # no league in its region
+
+
 def test_competitions_by_federation_and_country(game):
-    cat = catalog.load(make_game(game, TEAMS, MAP, COMPS, [], COUNTRIES, RECIPE, REGULATIONS))
+    cat = catalog.load(full_game(game))
     groups = cat.competitions_by_federation()
-    assert list(groups) == ["AFC", "CONCACAF", "UEFA", None]
+    assert list(groups) == ["UEFA", None]
     assert [c.name for c in groups["UEFA"]["Italy"]] == ["Coppa Italia", "Serie A TIM"]
-    assert [c.id for c in groups[None][None]] == [33, 251, 300, 2]  # by name; Mod Studio leagues without teams too
+    assert [c.id for c in groups[None][None]] == [33, 40, 2]  # by name; a league without teams too
     assert [c.id for c in cat.search_competitions("coppa")] == [16]
     assert [c.id for c in cat.search_competitions("33")] == [33]
     assert len(cat.search_competitions(" ")) == len(COMPS)
@@ -276,44 +282,3 @@ def test_competitions_by_federation_and_country(game):
 
 def test_a_game_without_competition_tables_has_no_competitions(game):
     assert catalog.load(make_game(game, TEAMS)).competitions == []
-
-
-def test_mod_studio_cups_are_named_from_the_recipe_and_its_other_competitions_from_their_regulation(game):
-    comps = COMPS + [
-        (260, "FL_363_CUP"),
-        (261, "FL_363_SUPER"),
-        (262, "FL_400_CUP"),  # its league has no name: no cup name
-        (174, "FL_UECL"),
-        (515, "FL_A"),  # two competitions with the same low id byte: no way to tell which name is whose
-        (259, "FL_B"),
-        (42, "GERMANY_D1_CUP"),
-    ]
-    regulations = REGULATIONS + [
-        ("UEFA Conference League", "UEFA Conference League", "", 174),
-        ("1. division Championship Round", "1. division Championship Round", "", 174),  # a stage of a named league
-        ("Landspokal", "Landspokal", "", 174),  # a name another competition has
-        ("A Cup", "A Cup", "", 3),
-        ("GERMANY_CUP_KNOCKOUT", "DFB Pokal", "", 42),  # a game record whose code is not a competition's
-    ]
-    recipe = [
-        {"name": "1. division", "country": "Denmark", "cup_name": "Landspokal", "supercup_name": "Super Cup DK"},
-        {"name": "Czech 3. liga", "country": "Czech Republic"},
-    ]
-    g = make_game(game, TEAMS, MAP, comps, [(186, 10), (73947, 251)], COUNTRIES, recipe, regulations)
-    cat = catalog.load(g)
-    assert comp_row(cat.competition(260)) == (260, "FL_363_CUP", "Landspokal", "Denmark", "UEFA")
-    assert comp_row(cat.competition(261)) == (261, "FL_363_SUPER", "Super Cup DK", "Denmark", "UEFA")
-    assert cat.competition(262).name == "FL_400_CUP"
-    assert comp_row(cat.competition(174)) == (174, "FL_UECL", "UEFA Conference League", None, None)
-    assert (cat.competition(515).name, cat.competition(259).name) == ("FL_A", "FL_B")
-    assert comp_row(cat.competition(42)) == (42, "GERMANY_D1_CUP", "DFB Pokal", None, None)
-
-
-def test_every_competition_of_a_mod_studio_league_has_the_country_of_its_league(game):
-    comps = COMPS + [(522, "FL_363_LCUP"), (650, "FL_363_RPO"), (700, "FL_400_UPO"), (701, "FL_999_APO")]
-    g = make_game(game, TEAMS, MAP, comps, [(186, 10), (73947, 251)], COUNTRIES, RECIPE, REGULATIONS)
-    cat = catalog.load(g)
-    assert comp_row(cat.competition(522)) == (522, "FL_363_LCUP", "FL_363_LCUP", "Denmark", "UEFA")
-    assert comp_row(cat.competition(650)) == (650, "FL_363_RPO", "FL_363_RPO", "Denmark", "UEFA")
-    assert cat.competition(700).country is None  # its league has no country
-    assert cat.competition(701).country is None  # no such league

@@ -88,7 +88,7 @@ def home(tmp_path, monkeypatch):
     """a temporary app data folder for every test: the user's real settings and staging are never touched"""
     h = tmp_path / "flkm_home"
     monkeypatch.setenv("FLKM_HOME", str(h))
-    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))  # no real Mod Studio recipe either
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     from flkm.fantasy import tables
 
     tables.use_own(None)  # nor the corrections another test read
@@ -296,19 +296,23 @@ def wesys(table: bytes) -> bytes:
     return b"\x00\x01\x01WESYS" + struct.pack("<II", len(packed), len(table)) + packed
 
 
-def team_record(team_id: int, name: str, abbr: str) -> bytes:
-    """a 1532-byte Team.bin record: id at 8, English name at 368 (70 bytes), abbreviation at 882"""
+def team_record(team_id: int, name: str, abbr: str, country: int = 0) -> bytes:
+    """a 1532-byte Team.bin record: id at 8, its country's key in 9 bits from bit 2 at 70 (the bits round them
+    set), English name at 368 (70 bytes), abbreviation at 882"""
     r = bytearray(1532)
     struct.pack_into("<I", r, 8, team_id)
+    struct.pack_into("<I", r, 70, country << 2 | 0x640003)
     r[368 : 368 + 70] = name.encode().ljust(70, b"\0")
     r[882 : 882 + 10] = abbr.encode().ljust(10, b"\0")
     return bytes(r)
 
 
-def competition_record(comp_id: int, name: str) -> bytes:
-    """a 36-byte Competition.bin record: 0x64c8 at 0, id low byte at 5 and high byte at 7, name at 8"""
+def competition_record(comp_id: int, name: str, region: int = 8) -> bytes:
+    """a 36-byte Competition.bin record: 0x64c8 at 0, at 3 the region (a number for each country, 8 the continental
+    ones), id low byte at 5 and high byte at 7, name at 8"""
     r = bytearray(36)
     r[0:2] = b"\x64\xc8"
+    struct.pack_into("<H", r, 3, region)
     r[5], r[7] = comp_id & 0xFF, comp_id >> 8
     r[8:36] = name.encode().ljust(28, b"\0")
     return bytes(r)
@@ -319,12 +323,12 @@ def entry_record(team_id: int, comp_id: int, position: int = 0) -> bytes:
     return struct.pack("<III", team_id, 0, (comp_id & 0xFF) | position << 8 | (comp_id >> 8) << 24)
 
 
-def regulation_record(code: str, english: str, other: str = "", low_id: int = 0) -> bytes:
+def regulation_record(code: str, english: str, other: str = "", comp_id: int = 0) -> bytes:
     """a 2352-byte CompetitionRegulation.bin record: 20-byte header, names in 115-byte language slots (9 from 20, the
-    English one at 480; more from 1087), the competition's code name at 1055 (32 bytes); the low byte of the
-    competition's id at 8"""
+    English one at 480; more from 1087), the competition's code name at 1055 (32 bytes); the
+    competition's id: low byte at 8, high byte at 2320"""
     r = bytearray(2352)
-    r[8] = low_id
+    r[8], r[2320] = comp_id & 0xFF, comp_id >> 8
     for k in range(9):
         name = english if k == 4 else ("" if k == 3 else other)
         r[20 + 115 * k : 20 + 115 * (k + 1)] = name.encode().ljust(115, b"\0")
@@ -332,11 +336,12 @@ def regulation_record(code: str, english: str, other: str = "", low_id: int = 0)
     return bytes(r)
 
 
-def country_record(country_id: int, name: str, continent: int, confederation: int) -> bytes:
-    """a 1420-byte Country.bin record: id in the low 10 bits at 0, continent at 4, confederation at 5, upper case
-    English name at 288"""
+def country_record(country_id: int, name: str, continent: int, confederation: int, key: int | None = None) -> bytes:
+    """a 1420-byte Country.bin record: id in the low 10 bits at 0, then the key the teams name it with in 9 (here the
+    id, unless it is given), continent at 4, confederation at 5, upper case English name at 288"""
     r = bytearray(1420)
-    struct.pack_into("<I", r, 0, country_id | 0x5000)
+    key = country_id if key is None else key
+    struct.pack_into("<I", r, 0, country_id | key << 10 | 0x4A000000)
     r[4], r[5] = continent, confederation
     r[288 : 288 + 70] = name.encode().ljust(70, b"\0")
     return bytes(r)

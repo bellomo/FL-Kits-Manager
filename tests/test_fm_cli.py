@@ -12,9 +12,14 @@ from test_catalog import COUNTRIES, make_game
 
 @pytest.fixture
 def italy(game):
-    teams = [(1, "Bologna FC", "BOL"), (2, "Udinese", "UDI"), (3, "Sampdoria Genova", "SAM"), (4, "Lost", "LOS")]
+    teams = [
+        (1, "Bologna FC", "BOL", 50),
+        (2, "Udinese", "UDI", 50),
+        (3, "Sampdoria Genova", "SAM", 50),
+        (4, "Lost", "LOS", 50),
+    ]
     lines = "".join(f'{t}, "fan\\{t}"\n' for t in (1, 2, 3))
-    make_game(game, teams, lines, [(10, "ITALY_D1_LEAGUE")], [(t, 10) for t in (1, 2, 3, 4)], COUNTRIES)
+    make_game(game, teams, lines, [(10, "ITALY_D1_LEAGUE", 40)], [(t, 10) for t in (1, 2, 3, 4)], COUNTRIES)
     for t in (1, 2, 3):
         folder = game / "SiderAddons" / "content" / "kits" / "fan" / str(t) / "p1"
         folder.mkdir(parents=True)

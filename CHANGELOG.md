@@ -4,6 +4,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 ## 0.9.0
 
+- **Leagues and countries from the game's database only**: no longer from the comments of `map.txt` and Mod Studio's recipe,
+  which another PC may not have (its leagues were under "Unknown country"). **A game without a Mod Studio world** can be
+  opened too: its tables were not read. 64 competitions that showed a code (`FL_CAFCL`) have their name, and a club of no
+  league has its country.
 - **Reload map.txt**, beside Re-apply, when another tool wrote `map.txt`: the app uses the kits your `map.txt` gives, and
   no later deploy puts its own back. Its kits that `map.txt` does not name are set aside, not deleted; Undo, or Changes →
   Re-apply links, brings them back. Before, any deploy pointed every team to the app's kits again.

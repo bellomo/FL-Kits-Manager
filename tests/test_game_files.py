@@ -78,7 +78,7 @@ def test_game_without_sider_reads_the_cpks_only(tmp_path, make_cpk):
 def test_sider_settings_are_exposed(game, make_cpk):
     setup(game, make_cpk)
     gf = files.GameFiles(game)
-    assert gf.sider.world == "_World"
+    assert gf.sider.cpk_roots[0].endswith("_World")
     assert gf.sider_folder == game / "SiderAddons"
 
 

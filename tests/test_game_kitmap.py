@@ -1,5 +1,4 @@
-"""The kitserver map (SiderAddons/content/kits/map.txt): team id -> kit folder, plus the league that Mod Studio writes
-in its comment. Commented lines are not active."""
+"""The kitserver map (SiderAddons/content/kits/map.txt): team id -> kit folder. Commented lines are not active."""
 
 from flkm.game import kitmap
 
@@ -19,13 +18,6 @@ def test_active_entries_by_team_id():
     m = kitmap.parse(SAMPLE)
     assert set(m.entries) == {73947, 71581, 74428}
     assert m.entries[74428].folder == "FotoKits\\Crotone"
-
-
-def test_league_from_the_mod_studio_comment():
-    m = kitmap.parse(SAMPLE)
-    assert m.entries[73947].league == "1. division"
-    assert m.entries[71581].league == "Bangladesh Premier League"
-    assert m.entries[74428].league is None
 
 
 def test_kits_drawn_by_mod_studio():
@@ -63,12 +55,6 @@ def test_folder_path_under_the_kits_folder(game):
 def test_missing_map_is_empty(game):
     m = kitmap.load(game / "nope" / "map.txt")
     assert m.entries == {}
-
-
-def test_a_later_line_without_league_keeps_the_league_of_mod_studio():
-    m = kitmap.parse(SAMPLE + '73947, "FLKitsManager\\73947 Aalborg"\n')
-    assert m.entries[73947].folder == "FLKitsManager\\73947 Aalborg"
-    assert m.entries[73947].league == "1. division"
 
 
 APP_BLOCK = (

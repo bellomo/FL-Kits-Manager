@@ -33,15 +33,6 @@ def test_active_lua_modules():
     assert sider_ini.parse(SAMPLE).lua_modules == ["fl26caps.lua", "kserv.lua"]
 
 
-def test_world_is_the_first_root_starting_with_underscore():
-    assert sider_ini.parse(SAMPLE).world == "_FL26Megapack"
-
-
-def test_no_world_when_no_root_starts_with_underscore():
-    ini = sider_ini.parse('cpk.root = ".\\livecpk\\root"\n')
-    assert ini.world is None
-
-
 def test_root_paths_resolved_against_the_sider_folder(game):
     sider = game / "SiderAddons"
     (sider / "sider.ini").write_text(SAMPLE, encoding="utf-8")
@@ -65,7 +56,6 @@ def test_app_root_goes_before_the_first_active_root_so_that_it_wins():
     assert sider_ini.parse(text).cpk_roots[0] == APP
     assert text.splitlines()[3] == 'cpk.root = ".\\livecpk\\FLKitsManager"'
     assert text.replace('cpk.root = ".\\livecpk\\FLKitsManager"\n', "") == SAMPLE  # nothing else changes
-    assert sider_ini.parse(text).world == "_FL26Megapack"
 
 
 def test_app_root_already_there_is_not_added_again():

@@ -1,4 +1,4 @@
-"""sider.ini: active livecpk roots (first wins), Lua modules and the Mod Studio world; adding or removing the app's
+"""sider.ini: active livecpk roots (first wins) and Lua modules; adding or removing the app's
 own root, leaving every other line as it is."""
 
 import re
@@ -13,15 +13,6 @@ class SiderIni:
     cpk_roots: list[str] = field(default_factory=list)
     lua_modules: list[str] = field(default_factory=list)
     folder: Path | None = None  # the folder of sider.ini: relative roots start there
-
-    @property
-    def world(self) -> str | None:
-        """The Mod Studio world: the first root whose folder name starts with "_" (e.g. _FL26Megapack)."""
-        for root in self.cpk_roots:
-            name = PureWindowsPath(root).name
-            if name.startswith("_"):
-                return name
-        return None
 
     def root_paths(self) -> list[Path]:
         paths = []

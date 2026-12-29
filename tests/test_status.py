@@ -55,8 +55,14 @@ def full(game):
         f'1, "{FANTASY}"   # Alfa - fantasy kit | was: "_FL26Megapack\\A"\n'
         '2, "FantasyKits\\B"   # Beta - fantasy: g1 | was: "FotoKits3\\B"\n'
     )
-    teams = [(1, "Alfa", "ALF"), (2, "Beta", "BET"), (3, "Gamma", "GAM"), (5, "Italy", "ITA"), (6, "Nowhere", "NOW")]
-    make_game(game, teams, lines, [(10, "ITALY_D1_LEAGUE")], [(1, 10), (2, 10), (3, 10)], COUNTRIES)
+    teams = [
+        (1, "Alfa", "ALF", 50),
+        (2, "Beta", "BET", 50),
+        (3, "Gamma", "GAM", 50),
+        (5, "Italy", "ITA", 50),
+        (6, "Nowhere", "NOW"),
+    ]
+    make_game(game, teams, lines, [(10, "ITALY_D1_LEAGUE", 40)], [(1, 10), (2, 10), (3, 10)], COUNTRIES)
     for slot in ("p1", "p2", "g1"):
         folder = game / "SiderAddons" / "content" / "kits" / "FantasyKits" / "B" / slot
         folder.mkdir(parents=True)

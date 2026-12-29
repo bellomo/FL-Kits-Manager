@@ -13,6 +13,11 @@ def test_unpack_wesys():
     assert pesdb.unpack(wesys(b"hello table")) == b"hello table"
 
 
+def test_the_games_own_tables_have_another_mark():
+    """those of its CPKs, which a game without a Mod Studio world uses"""
+    assert pesdb.unpack(b"\xff\x10\x81" + wesys(b"hello table")[3:]) == b"hello table"
+
+
 def test_unpacked_table_is_returned_as_it_is():
     assert pesdb.unpack(b"plain bytes") == b"plain bytes"
 
@@ -58,12 +63,6 @@ def test_domestic_leagues_are_told_from_cups_and_continental_competitions():
         "EURO",
     ]
     assert [pesdb.Competition(1, n).is_league for n in names] == [True, True, True] + [False] * 5
-
-
-def test_country_prefix_of_a_game_league():
-    assert pesdb.Competition(10, "ITALY_D1_LEAGUE").country_code == "ITALY"
-    assert pesdb.Competition(40, "US_D1_LEAGUE").country_code == "US"
-    assert pesdb.Competition(251, "FL_363_LEAGUE").country_code is None  # Mod Studio league: country in its recipe
 
 
 def test_division_of_a_game_league():
@@ -112,28 +111,27 @@ def test_every_confederation_code():
     ]
 
 
-def test_league_names_as_the_game_shows_them():
+def test_a_name_of_a_competition_for_each_of_its_records():
     data = wesys(
-        regulation_record("ITALY_D1_LEAGUE", "Serie A TIM", "Serie A TIM")
-        + regulation_record("DENMARK_D1_LEAGUE_SPLIT_TOTAL", "3F Superliga")
-        + regulation_record("DENMARK_D1_LEAGUE_0", "Regular Season")
-        + regulation_record("ITALY_D1_LEAGUE", "Second stage")
+        regulation_record("ITALY_D1_LEAGUE", "Serie A TIM", "Serie A TIM", 10)
+        + regulation_record("Landspokal", "", "Landspokal DK", 260)  # no English: another language
+        + regulation_record("FL_1_LEAGUE", "", "", 5)  # no name at all: left out
     )
-    names = pesdb.regulation_names(data)
-    assert names == {
-        "ITALY_D1_LEAGUE": "Serie A TIM",  # the first record of a code wins
-        "DENMARK_D1_LEAGUE_SPLIT_TOTAL": "3F Superliga",
-        "DENMARK_D1_LEAGUE_0": "Regular Season",
-    }
+    assert [(r.competition_id, r.code, r.name) for r in pesdb.regulations(data)] == [
+        (10, "ITALY_D1_LEAGUE", "Serie A TIM"),
+        (260, "Landspokal", "Landspokal DK"),
+    ]
 
 
-def test_league_name_without_english_takes_another_language():
-    names = pesdb.regulation_names(regulation_record("FL_1_LEAGUE", "", "Liga Uno"))
-    assert names == {"FL_1_LEAGUE": "Liga Uno"}
+def test_a_team_names_its_country_by_the_key_of_country_bin():
+    team = pesdb.teams(wesys(team_record(12, "Italy", "ITA", 215)))[0]
+    italy = pesdb.countries(wesys(country_record(32, "ITALY", 2, 2, key=215)))[0]
+    assert team.country == italy.key == 215 and italy.id == 32
 
 
-def test_record_without_any_name_is_left_out():
-    assert pesdb.regulation_names(regulation_record("FL_1_LEAGUE", "")) == {}
+def test_the_region_of_a_competition():
+    data = competition_record(10, "ITALY_D1_LEAGUE", 40) + competition_record(251, "FL_947_UPO", 0x143)
+    assert [c.region for c in pesdb.competitions(data)] == [40, 0x143]
 
 
 @pytest.mark.parametrize(
@@ -142,19 +140,9 @@ def test_record_without_any_name_is_left_out():
         (pesdb.competitions, competition_record(1, "A"), 36),
         (pesdb.competition_entries, entry_record(1, 1), 12),
         (pesdb.countries, country_record(1, "A", 1, 2), 1420),
-        (pesdb.regulation_names, regulation_record("A", "A"), 2352),
+        (pesdb.regulations, regulation_record("A", "A"), 2352),
     ],
 )
 def test_tables_of_a_wrong_size_are_refused(reader, record, size):
     with pytest.raises(pesdb.PesdbError, match=str(size)):
         reader(wesys(record + b"\0"))
-
-
-def test_regulation_records_with_the_low_byte_of_their_competition_id():
-    data = regulation_record("ITALY_D1_LEAGUE", "Serie A TIM", low_id=10) + regulation_record(
-        "UEFA Conference League", "UEFA Conference League", low_id=174
-    )
-    assert pesdb.regulation_records(data) == [
-        (10, "ITALY_D1_LEAGUE", "Serie A TIM"),
-        (174, "UEFA Conference League", "UEFA Conference League"),
-    ]

@@ -16,7 +16,6 @@ from pathlib import Path, PureWindowsPath
 APP_FOLDER = "FLKitsManager"  # the app's folder under content/kits
 NOT_USED = "not_used.txt"  # in it: the team folders set aside, one a line, because the user's map.txt is to be used
 _ENTRY = re.compile(r'^\s*(\d+)\s*,\s*"([^"]*)"\s*(?:#\s*(.*))?$')
-_MOD_STUDIO = re.compile(r"FL26 Mod Studio:\s*(.+)/\d+")
 _DRAWN = re.compile(r"^FL26 Mod Studio:.*/\d+\s+made\s*$")  # Mod Studio's own line, kits drawn by its kit maker
 _BEGIN = "# >>> FL Kits Manager: the lines below are written by the app, do not edit them >>>"
 _END = "# <<< FL Kits Manager <<<"
@@ -27,7 +26,6 @@ _APP_ENTRY = re.compile(rf'^\s*(\d+)\s*,\s*"{APP_FOLDER}\\([^"]*)"')
 class Entry:
     team_id: int
     folder: str  # relative to the kits folder, Windows separators
-    league: str | None = None  # from Mod Studio's comment
     drawn: bool = False  # the kits were drawn by Mod Studio's kit maker (not real ones)
     comment: str = field(default="", compare=False)  # what the line says after #
 
@@ -50,12 +48,9 @@ def parse(text: str, kits_folder: Path | None = None) -> KitMap:
         if not hit:
             continue
         team_id, folder, comment = int(hit.group(1)), hit.group(2), hit.group(3) or ""
-        league = _MOD_STUDIO.search(comment)
-        league = league.group(1).strip() if league else None
         if team_id in m.entries:
             m.duplicates.append(team_id)
-            league = league or m.entries[team_id].league  # e.g. the app's line after Mod Studio's
-        m.entries[team_id] = Entry(team_id, folder, league, bool(_DRAWN.match(comment.strip())), comment.strip())
+        m.entries[team_id] = Entry(team_id, folder, bool(_DRAWN.match(comment.strip())), comment.strip())
     return m
 
 

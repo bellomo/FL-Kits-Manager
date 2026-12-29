@@ -12,7 +12,13 @@ from flkm.posters import PosterError, sources
 from test_catalog import COUNTRIES, make_game
 from test_game_logos import png
 
-TEAMS = [(1, "Zeta", "ZET"), (2, "Èta: FC", "ETA"), (3, "Gamma", "GAM"), (5, "Italy", "ITA"), (6, "Nowhere", "NOW")]
+TEAMS = [
+    (1, "Zeta", "ZET", 50),
+    (2, "Èta: FC", "ETA", 50),
+    (3, "Gamma", "GAM", 50),
+    (5, "Italy", "ITA", 50),
+    (6, "Nowhere", "NOW"),
+]
 MAP = (
     '1, "FantasyKits\\Z"   # Zeta - fantasy kit\n'
     '2, "FantasyKits\\E"   # Eta - fantasy: p3, g1 | was: "fan\\E"\n'
@@ -22,7 +28,7 @@ ITALY = ("Italy", "Italy D1")
 
 
 def small_game(game, lines=MAP):
-    make_game(game, TEAMS, lines, [(10, "ITALY_D1_LEAGUE")], [(1, 10), (2, 10), (3, 10)], COUNTRIES)
+    make_game(game, TEAMS, lines, [(10, "ITALY_D1_LEAGUE", 40)], [(1, 10), (2, 10), (3, 10)], COUNTRIES)
     for folder, team in (("FantasyKits/Z", 1), ("FantasyKits/E", 2), ("fan/G", 3)):
         write_kits(game / "SiderAddons" / "content" / "kits" / folder, team)
     return catalog.load(game)

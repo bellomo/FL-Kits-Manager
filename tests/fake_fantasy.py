@@ -15,11 +15,13 @@ MAP = (
     '102, "real"   # FL26 Mod Studio: First League/2\r\n'
     '103, "nowhere"   # FL26 Mod Studio: First League/3\r\n'
 )
-TEAMS = [(101, "Rudar Test", "RUD"), (102, "Real Test", "REA"), (103, "Ghost", "GHO")]
+TEAMS = [(101, "Rudar Test", "RUD", 9), (102, "Real Test", "REA", 9), (103, "Ghost", "GHO", 9)]
 
 
 def make(game, monkeypatch, size=(256, 256)):
-    make_game(game, TEAMS, MAP, recipe=[{"name": "First League", "country": "Serbia"}])
+    league = [(251, "FL_363_LEAGUE", 77)]
+    entries = [(t[0], 251) for t in TEAMS]
+    make_game(game, TEAMS, MAP, league, entries, [(9, "SERBIA", 2, 2)], [("First League", "First League", "", 251)])
     kits = game / "SiderAddons" / "content" / "kits"
     small = plain(NAVY).resize(size)
     gen = team(kits / "gen", 101, p1=small, p2=plain(WHITE).resize(size), g1=small)

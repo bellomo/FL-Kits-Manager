@@ -131,8 +131,13 @@ FLKitsManager (kits made from photos in the app) and every kitserver source foun
 source. **Kits in the game now**: the sources of the kits the game uses now, not all the ones the team has.
 **Show all teams** unticks them.
 
+**Leagues and countries** come from the game's own database (`common/etc/pesdb`), with a Mod Studio world or without:
+the comments of `map.txt` and Mod Studio's files are not needed. A team in a league is under the league's country
+(CF Montréal under USA); the game's made-up teams (Classics, ML Default...) have none.
+
 **Competitions.** The **Competitions** tab lists the game's competitions by federation and country (continental and
-world competitions under *International*); the ones Mod Studio adds are named as Mod Studio named them. A
+world competitions under *International*); names and countries are those of the game's
+database, for the ones Mod Studio adds too. A
 competition's page shows its logo in the three variants the game uses, each on a light and a dark background:
 *Normal*, *Dark* (for light backgrounds) and *White* (for dark backgrounds). Some of the game's own logos come in
 only some of them; a missing one shows *Not in the game files*. *Logo in* gives the folder, with **Open folder**.
@@ -813,13 +818,12 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/settings.py` | Settings (`%APPDATA%\FLKitsManager\settings.json`): game folder, kit view, text size, Claude Code chosen, kits-from-photos method |
 | `flkm/__main__.py` | `python -m flkm` and the PyInstaller entry point |
 | `flkm/catalog.py` | Team catalog of the installed game: teams by federation, country and league, search, kits of a team |
-| `flkm/game/sider_ini.py` | sider.ini: livecpk roots in priority order, Lua modules, Mod Studio world; the app's root |
-| `flkm/game/kitmap.py` | Kitserver map (`content/kits/map.txt`): team id → kit folder, league; the app's block |
+| `flkm/game/sider_ini.py` | sider.ini: livecpk roots in priority order, Lua modules; the app's root |
+| `flkm/game/kitmap.py` | Kitserver map (`content/kits/map.txt`): team id → kit folder; the app's block |
 | `flkm/game/process.py` | Whether the game is running |
 | `flkm/game/cpk.py` | CRI CPK archives, read only |
 | `flkm/game/files.py` | Where the game takes a file from: livecpk roots, then `download/`, then `Data/` CPKs |
 | `flkm/game/pesdb.py` | Database tables: WESYS unpacking, teams, competitions and their names, entries, countries |
-| `flkm/game/recipe.py` | Mod Studio recipe of the active world: the country of each league Mod Studio adds |
 | `flkm/game/ftex.py` | FTEX textures (DXT1, DXT3, DXT5, BC7) decoded to images |
 | `flkm/game/ftex_write.py` | FTEX textures written from blocks, images (DXT5 with mips) and DDS files; kit textures |
 | `flkm/game/kits.py` | Which kits a team wears (kitserver folder or game files) |
