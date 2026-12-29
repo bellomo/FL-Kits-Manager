@@ -129,9 +129,17 @@ class Catalog:
             groups.setdefault(t.federation, {}).setdefault(t.country, {}).setdefault(t.league, []).append(t)
         return _sorted({f: _sorted({c: _sorted(leagues) for c, leagues in cs.items()}) for f, cs in groups.items()})
 
-    def search(self, text: str) -> list[Team]:
+    def search(self, text: str, groups: bool = False) -> list[Team]:
+        """the teams by name or id; groups: also by the name of their league or country"""
         q = _fold(text.strip())
-        return [t for t in self.teams if q in _fold(t.name) or q == str(t.id)] if q else self.teams
+        if not q:
+            return self.teams
+
+        def found(t: Team) -> bool:
+            names = (t.name, t.league, t.country) if groups else (t.name,)
+            return q == str(t.id) or any(q in _fold(n) for n in names if n)
+
+        return [t for t in self.teams if found(t)]
 
     def drawn_kits(self, team_id: int) -> bool:
         """the kits the game uses for the team were drawn by Mod Studio (map.txt), not real ones"""

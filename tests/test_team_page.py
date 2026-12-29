@@ -301,6 +301,12 @@ def test_every_button_has_a_tooltip(qtbot):
     assert len(p.cards) == 2 and buttons_without_tooltip(p) == []
 
 
+def test_fantasy_kits_are_asked_from_the_page(qtbot):
+    page = make_page(qtbot)
+    with qtbot.waitSignal(page.fantasy_requested):
+        page.fantasy_button.click()
+
+
 def test_kits_from_lists_the_sources_and_tells_the_one_chosen(qtbot):
     from flkm.team_page import SourceChoice
 

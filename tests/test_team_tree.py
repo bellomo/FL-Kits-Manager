@@ -5,6 +5,7 @@ ones in the game with 'Kits in the game now')."""
 
 from PySide6.QtCore import Qt
 
+from conftest import buttons_without_tooltip
 from flkm import kit_sources
 from flkm.catalog import Catalog, Team
 from flkm.team_tree import TeamTree
@@ -158,3 +159,108 @@ def test_filter_by_sources(qtbot):
 def test_a_tree_without_sources_keeps_every_team(qtbot):
     t = make_tree(qtbot)
     assert t._kept(TEAMS[0]) and kit_sources.GAME == "Game"
+
+
+# --- the teams that get fantasy kits ---------------------------------------------------------------------------------
+
+
+def find(tree, text):
+    return next(i for i in tree._items() if i.text(0).startswith(text))
+
+
+def counted(qtbot, tree, text):
+    qtbot.waitUntil(lambda: tree.count_label.text() == text, timeout=2000)
+
+
+def test_the_search_finds_leagues_and_countries_too(qtbot):
+    t = make_tree(qtbot)
+    t.search.setText("1. div")
+    assert shown(t) == [73947]
+    t.search.setText("ital")
+    assert shown(t) == [12, 98, 186]
+
+
+def test_a_right_click_offers_fantasy_kits_for_what_is_under_it(qtbot, monkeypatch):
+    t = make_tree(qtbot)
+    asked, menus = [], []
+    t.fantasy_requested.connect(asked.append)
+    for name, text, teams in (
+        ("UEFA", "Make fantasy kits for the teams of UEFA (4)…", [73947, 186, 98, 12]),
+        ("Italy D1", "Make fantasy kits for the teams of Italy D1 (2)…", [186, 98]),
+        ("Inter", "Make fantasy kits for Inter…", [98]),
+    ):
+        action = t.fantasy_action(find(t, name))
+        assert action.text() == text
+        action.trigger()
+        assert asked.pop() == teams
+    monkeypatch.setattr("flkm.team_tree.QMenu.exec", lambda actions, where: menus.append(actions[0].text()))
+    t.show()
+    t.tree.customContextMenuRequested.emit(t.tree.visualItemRect(find(t, "UEFA")).center())
+    assert menus == ["Make fantasy kits for the teams of UEFA (4)…"]
+    t.search.setText("zzz")
+    t.tree.customContextMenuRequested.emit(t.tree.visualItemRect(top(t)[0]).center())
+    assert len(menus) == 1 and t.fantasy_action(None) is None  # nothing there
+
+
+def test_teams_ticked_stay_so_while_the_search_changes(qtbot):
+    t = make_tree(qtbot)
+    asked, ended = [], []
+    t.fantasy_requested.connect(asked.append)
+    t.choosing_ended.connect(lambda: ended.append(1))
+    assert not t.bar.isVisibleTo(t)
+    t.choose(True)
+    t.choose(True)  # already
+    assert t.bar.isVisibleTo(t) and not t.make_button.isEnabled() and t.count_label.text() == "0 leagues, 0 teams"
+    find(t, "Aalborg").setCheckState(0, Qt.Checked)
+    counted(qtbot, t, "1 league, 1 team")
+    t.search.setText("inter")
+    counted(qtbot, t, "1 league, 1 team (1 not shown)")
+    find(t, "Italy D1").setCheckState(0, Qt.Checked)  # only the teams shown
+    counted(qtbot, t, "2 leagues, 2 teams (1 not shown)")
+    assert t.ticked == {98, 73947}
+    t.search.setText("zzz")
+    assert t.count_label.text() == "2 leagues, 2 teams (2 not shown)"
+    t.search.clear()
+    assert find(t, "Italy D1").checkState(0) == Qt.PartiallyChecked
+    assert find(t, "Denmark").checkState(0) == Qt.Checked
+    find(t, "Denmark").setCheckState(0, Qt.Unchecked)
+    counted(qtbot, t, "1 league, 1 team")
+    find(t, "Inter").setExpanded(True)  # nothing to do with the ticks
+    t.make_button.click()
+    assert asked == [[98]] and t.ticked == {98}  # the ticks stay, for a change of mind
+    t.set_catalog(Catalog(None, None, TEAMS[:1]))  # read again: Inter is gone
+    assert t.ticked == set()
+    find(t, "Bologna").setCheckState(0, Qt.Checked)
+    t.cancel_button.click()
+    assert ended == [1] and t.ticked == set() and not t.bar.isVisibleTo(t)
+    assert find(t, "Bologna").data(0, Qt.CheckStateRole) is None
+
+
+def test_check_boxes_while_no_team_is_found(qtbot):
+    t = make_tree(qtbot)
+    t.search.setText("zzz")
+    t.choose(True)
+    assert top(t)[0].data(0, Qt.CheckStateRole) is None  # nothing to tick
+    t.search.clear()
+    assert find(t, "Inter").checkState(0) == Qt.Unchecked
+
+
+def test_only_the_teams_with_fake_kits(qtbot):
+    t = make_tree(qtbot)
+    t.set_sources(FakeIndex())
+    wanted = []
+    t.fake_wanted.connect(lambda: wanted.append(1))
+    t.fake_action.setChecked(True)
+    assert wanted == [1] and [i.text(0) for i in top(t)] == ["Looking at the kits the teams wear…"]
+    t.set_fake({98, 101})
+    assert shown(t) == [98, 101] and t.source_button.text() == "Sources (1)" and wanted == [1]
+    t.source_actions["fan"].setChecked(True)
+    assert shown(t) == [98]
+    t.set_fake(None)  # the game was read again
+    assert wanted == [1, 1] and shown(t) == []
+    t.show_all()
+    assert not t.fake_action.isChecked() and len(shown(t)) == 6
+
+
+def test_every_button_says_what_it_does(qtbot):
+    assert buttons_without_tooltip(make_tree(qtbot)) == []

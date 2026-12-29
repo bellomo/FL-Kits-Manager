@@ -10,12 +10,14 @@ import dataclasses
 import datetime
 import functools
 import io
+import os
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QFont, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QCloseEvent, QFont, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -55,6 +57,9 @@ from flkm.competition_tree import CompetitionTree
 from flkm.game import ftex, kits, logos, process
 from flkm.history_dialog import DeployHistoryDialog, describe
 from flkm.export_dialog import ExportDialog
+from flkm.fantasy import accept
+from flkm.fantasy import job as fantasy_job
+from flkm.fantasy_window import FantasyWindow
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
@@ -95,6 +100,7 @@ def _apply_text_size(size: int | None) -> None:
     QApplication.setFont(font)
 
 
+FEW_TEAMS = 30  # looked at without other processes
 LISTED = 25  # lines of what a deploy changes, in the question before it
 
 
@@ -141,6 +147,19 @@ def _count(kit_count: int, logo_count: int, team_count: int = 0) -> str:
     if logo_count:
         parts.append(f"{logo_count} logo" + ("" if logo_count == 1 else "s"))
     return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
+def _workers() -> int:
+    """how many processes paint the fantasy kits: a core stays free for the app"""
+    return max(2, min(fantasy_job.JOBS, (os.cpu_count() or 2) - 1))
+
+
+def _looks(game_dir: Path, teams: list) -> dict:
+    """what the teams wear (fantasy/job.py): many teams are looked at by more processes"""
+    if len(teams) <= FEW_TEAMS:
+        return fantasy_job.looks(game_dir, teams)
+    with ProcessPoolExecutor(_workers()) as pool:
+        return fantasy_job.looks(game_dir, teams, pool)
 
 
 def _listing(lines: list[str]) -> str:
@@ -230,6 +249,12 @@ class MainWindow(QMainWindow):
         self.kits_progress_button.setToolTip("The checks with Claude: click to see each check and step")
         self.kits_progress_button.hide()
         self.statusBar().addPermanentWidget(self.kits_progress_button)
+        self.fantasy_window: FantasyWindow | None = None
+        self.fantasy_button = QPushButton()  # how far the fantasy kits are: opens their page
+        self.fantasy_button.setFlat(True)
+        self.fantasy_button.setToolTip("The fantasy kits: click to see each team, and to accept the kits made")
+        self.fantasy_button.hide()
+        self.statusBar().addPermanentWidget(self.fantasy_button)
 
         menu = self.menuBar().addMenu("&File")
         self.game_action = QAction("&Game folder…", self)
@@ -245,6 +270,17 @@ class MainWindow(QMainWindow):
         menu.addAction(self.export_action)
         menu.addSeparator()
         menu.addAction(self.quit_action)
+        fantasy_menu = self.menuBar().addMenu("Fa&ntasy")
+        self.choose_teams_action = QAction("&Choose teams", self, checkable=True, enabled=False)
+        self.choose_teams_action.setStatusTip(
+            "Check boxes in the list on the left, to make fantasy kits for more teams, leagues or countries at once"
+        )
+        self.fantasy_progress_action = QAction("&Progress and results…", self, enabled=False)
+        self.fantasy_progress_action.setStatusTip(
+            "The page of the fantasy kits being made, or made and not accepted yet"
+        )
+        fantasy_menu.addAction(self.choose_teams_action)
+        fantasy_menu.addAction(self.fantasy_progress_action)
         view = self.menuBar().addMenu("&View")
         self.larger_text_action = QAction("&Larger text", self, shortcuts=[QKeySequence("Ctrl++"), "Ctrl+="])
         self.smaller_text_action = QAction("&Smaller text", self, shortcut=QKeySequence("Ctrl+-"))
@@ -314,6 +350,13 @@ class MainWindow(QMainWindow):
         self.check_limits_action.triggered.connect(self.check_limits)
         self.about_action.triggered.connect(self.show_about)
         self.kits_progress_button.clicked.connect(self._show_kits_window)
+        self.choose_teams_action.toggled.connect(self._choose_teams)
+        self.fantasy_progress_action.triggered.connect(self._show_fantasy_window)
+        self.fantasy_button.clicked.connect(self._show_fantasy_window)
+        self.tree.fantasy_requested.connect(self.make_fantasy_kits)
+        self.tree.choosing_ended.connect(lambda: self.choose_teams_action.setChecked(False))
+        self.tree.fake_wanted.connect(self._find_fake)
+        self.page.fantasy_requested.connect(lambda: self.make_fantasy_kits([self.team_id]))
         self.page.team_check_requested.connect(self.check_team_with_claude)
         self.page.check_requested.connect(self.check_kit_with_claude)
         self.relink_button.clicked.connect(lambda: self.relink())
@@ -382,6 +425,8 @@ class MainWindow(QMainWindow):
         self.game_dir, self.team_id, self.comp_id = game_dir, None, None
         self.tree.set_sources(self.sources)
         self.tree.set_catalog(self.catalog)
+        self.tree.set_fake(None)
+        self.choose_teams_action.setEnabled(True)
         self.comp_tree.set_catalog(self.catalog)
         self.start_text.setText("Choose a team on the left.")
         self.choose_button.hide()
@@ -1225,6 +1270,115 @@ class MainWindow(QMainWindow):
         working = "working" if w.running() else ("waiting for a usage limit" if w.paused else "finished")
         self.kits_progress_button.setText(f"Checks with Claude: {finished} of {total} ({working})")
         self.kits_progress_button.show()
+
+    # --- fantasy kits ------------------------------------------------------------------------------------------------
+
+    def _choose_teams(self, on: bool) -> None:
+        if on:
+            self.show_side(True)
+            self.sides.setCurrentWidget(self.tree)
+        self.tree.choose(on)
+
+    def _find_fake(self) -> None:
+        """the filter of the teams that wear fake kits: they are looked for in the background"""
+        asked = self.catalog
+
+        def found(looks: dict) -> None:
+            if self.catalog is asked:  # else the game was read again: it is being asked again
+                self.tree.set_fake({i for i, look in looks.items() if look.fake})
+
+        def failed(message: str) -> None:
+            self.tree.fake_action.setChecked(False)
+            QMessageBox.warning(self, APP_NAME, f"The kits of the teams cannot be read: {message}")
+
+        run_in_thread(lambda: _looks(self.game_dir, asked.teams), found, failed)
+
+    def _fantasy_page(self) -> FantasyWindow:
+        if self.fantasy_window is None:
+            self.fantasy_window = FantasyWindow(self._do_fantasy, self._keep_fantasy, self)
+            self.fantasy_window.open_team.connect(self._open_team)
+            self.fantasy_window.begun.connect(lambda: self.tree.choose(False))
+            self.fantasy_window.changed.connect(self._fantasy_progress)
+        return self.fantasy_window
+
+    def _show_fantasy_window(self) -> None:
+        w = self._fantasy_page()
+        w.show()
+        w.raise_()
+
+    def make_fantasy_kits(self, team_ids: list[int]) -> None:
+        """the page of the fantasy kits, with what these teams wear and what would be made"""
+        w = self._fantasy_page()
+        if w.running():
+            self.statusBar().showMessage("Other fantasy kits are being made: wait for them, or cancel them.")
+            self._show_fantasy_window()
+            return
+        waiting = len(w.ready())
+        if waiting and not self._ask(
+            f"The fantasy kits made for {_teams(waiting)} are not accepted yet. Drop them and go on with the teams "
+            "chosen now?"
+        ):
+            self._show_fantasy_window()
+            return
+        teams = [t for i in team_ids if (t := self.catalog.get(i))]
+        self._fantasy_asked = asked = object()
+        w.look(len(teams))
+        self._show_fantasy_window()
+
+        def found(looks: dict) -> None:
+            if self._fantasy_asked is asked and w.stage == "looking":  # not cancelled meanwhile
+                w.choose(list(looks.values()))
+
+        def failed(message: str) -> None:
+            w.reject()
+            QMessageBox.warning(self, APP_NAME, f"The kits of the teams cannot be read: {message}")
+
+        run_in_thread(lambda: _looks(self.game_dir, teams), found, failed)
+
+    def _do_fantasy(self, chosen, options, tell, stop):
+        """in the thread of the page"""
+        return fantasy_job.Job(
+            self.game_dir, settings.home() / "fantasy", chosen, options, tell, stop, _workers()
+        ).run()
+
+    def _keep_fantasy(self, made: list) -> dict[int, str]:
+        """the kits accepted wait for Deploy; the teams whose kits could not be staged, and why"""
+        wrong = {}
+        for m in made:
+            try:
+                accept.stage(self.staging, m)
+            except (ftex.FtexError, ValueError, OSError) as e:
+                wrong[m.look.id] = str(e)
+        self._update_changes()
+        if self.pages.currentWidget() is self.page and self.team_id in {m.look.id for m in made}:
+            self.show_team(self.team_id)
+        self.statusBar().showMessage(f"The new kits of {_teams(len(made) - len(wrong))} wait for Deploy.")
+        return wrong
+
+    def _fantasy_progress(self) -> None:
+        w = self.fantasy_window
+        shown = w.running() or bool(w.ready())
+        self.fantasy_progress_action.setEnabled(bool(w.rows))
+        self.fantasy_button.setVisible(shown)
+        if shown:
+            ended, total = w.counts()
+            state = f"{ended} of {total}" if w.running() else f"{_teams(len(w.ready()))} to accept"
+            self.fantasy_button.setText(f"Fantasy kits: {state}")
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt name)
+        w = self.fantasy_window
+        if w and w.running():
+            question = "Fantasy kits are being made. Close the app and stop them?"
+        elif w and w.ready():
+            question = f"The fantasy kits made for {_teams(len(w.ready()))} are not accepted yet. Close and drop them?"
+        else:
+            question = ""
+        if question and not self._ask(question):
+            event.ignore()
+            return
+        if question:
+            w.stop.set()
+        super().closeEvent(event)
 
     def check_limits(self) -> None:
         def show(done: claude_run.Done) -> None:

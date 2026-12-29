@@ -1,8 +1,10 @@
 """The main window: the team list on the left, the team page on the right. The game folder comes from the command
 line or the settings, else the user chooses it; the chosen folder and the kit view are remembered."""
 
+import contextlib
 import datetime
 import json
+import threading
 import zipfile
 from pathlib import Path, PurePath
 
@@ -43,7 +45,8 @@ def fake_game(game):
 
 def make_window(qtbot, **kw):
     w = MainWindow(**kw)
-    qtbot.addWidget(w)
+    # closed at the end of the test, when nobody answers the question about the fantasy kits
+    qtbot.addWidget(w, before_close_func=lambda w: setattr(w, "fantasy_window", None))
     return w
 
 
@@ -1982,3 +1985,188 @@ def test_help_about_tells_the_version_and_links_to_the_releases_and_the_readme(q
     assert title == "About FL Kits Manager" and f"FL Kits Manager {flkm.__version__}" in text
     assert 'href="https://github.com/bellomo/FL-Kits-Manager/releases"' in text
     assert 'href="https://github.com/bellomo/FL-Kits-Manager#readme"' in text
+
+
+# --- fantasy kits ----------------------------------------------------------------------------------------------------
+
+
+class FantasyWork:
+    """in place of fantasy/job.py: Bologna wears a fake home kit; the kits made are small"""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self.tmp_path, self.pools, self.jobs, self.wrong = tmp_path, [], [], None
+        self.hold, self.stopped = threading.Event(), threading.Event()
+        self.hold.set()
+        monkeypatch.setattr(main_window.fantasy_job, "looks", self.looks)
+        monkeypatch.setattr(main_window.fantasy_job, "Job", self.job)
+
+    def looks(self, game_dir, teams, pool=None):
+        self.pools.append(pool)
+        if self.wrong:
+            raise self.wrong
+        look = main_window.fantasy_job.Look
+        return {
+            t.id: look(t.id, t.name, "Serie A", "Italy", fake=("p1", "p2") if t.id == 186 else (), folder=self.tmp_path)
+            for t in teams
+        }
+
+    def job(self, game, data, chosen, options, tell, stop, jobs):
+        self.jobs.append((game, data, [look.id for look in chosen], jobs))
+        work = self
+
+        class Job:
+            def run(self):
+                work.hold.wait(10)
+                work.stopped = stop
+                made = {}
+                for look in chosen:
+                    todo = options.todo(look)
+                    tell(main_window.fantasy_job.Team(look.id, "done" if todo else "skipped", ""))
+                    if todo:
+                        built = fantasy_kits(work.tmp_path / str(len(work.jobs)), "p1", "g1")
+                        made[look.id] = main_window.fantasy_job.Made(look, data, {}, built, ("p1", "g1"), True)
+                return made
+
+        return Job()
+
+
+@pytest.fixture
+def fantasy(tmp_path, monkeypatch):
+    return FantasyWork(tmp_path, monkeypatch)
+
+
+def until(qtbot, w, stage):
+    qtbot.waitUntil(lambda: w.fantasy_window.stage == stage, timeout=5000)
+
+
+def test_fantasy_kits_from_the_team_page_to_deploy(qtbot, game, dialogs, closed_game, fantasy, home):
+    w = bologna(qtbot, game)
+    assert not w.fantasy_progress_action.isEnabled() and w.fantasy_button.isHidden()
+    w.page.fantasy_button.click()
+    assert w.fantasy_window.isVisible()
+    until(qtbot, w, "choice")
+    assert w.fantasy_window.title.text() == "1 league, 1 team: 1 to make" and fantasy.pools == [None]
+    fantasy.hold.clear()
+    w.fantasy_window.start_button.click()
+    assert w.fantasy_button.text() == "Fantasy kits: 0 of 1" and not w.fantasy_button.isHidden()
+    w.fantasy_window.close_button.click()
+    w.make_fantasy_kits([98])  # one work at a time
+    assert "being made" in w.statusBar().currentMessage() and w.fantasy_window.isVisible() and len(fantasy.pools) == 1
+    fantasy.hold.set()
+    until(qtbot, w, "over")
+    assert fantasy.jobs == [(game, home / "fantasy", [186], main_window._workers())]
+    assert w.fantasy_button.text() == "Fantasy kits: 1 team to accept" and w.staging.changes == []
+    w.fantasy_window.hide()
+    w.fantasy_button.click()
+    assert w.fantasy_window.isVisible()
+    w.fantasy_window.accept_button.click()
+    assert w.fantasy_button.isHidden() and w.fantasy_progress_action.isEnabled()
+    assert w.statusBar().currentMessage() == "The new kits of 1 team wait for Deploy."
+    assert [(c.kit.slot, c.pending) for c in w.page.cards] == [("p1", True), ("g1", True)]
+    w.deploy_action.trigger()
+    folder = game / "SiderAddons" / "content" / "kits" / "FLKitsManager" / "186 Bologna FC"
+    assert (folder / "p1" / "fantasy.txt").is_file()
+
+
+def test_teams_ticked_in_the_list_get_fantasy_kits(qtbot, game, dialogs, fantasy):
+    w = make_window(qtbot)
+    assert not w.choose_teams_action.isEnabled()
+    w.open_game(kit_game(game))
+    w.show_side(False)
+    w.choose_teams_action.trigger()
+    assert w.tree.choosing and not w.sides.isHidden()
+    w.tree.ticked = {186, 98}
+    w.tree._count()
+    w.tree.make_button.click()
+    until(qtbot, w, "choice")
+    assert len(w.fantasy_window.rows) == 2 and w.tree.choosing  # still there, for a change of mind
+    w.fantasy_window.start_button.click()
+    assert not w.tree.choosing and not w.choose_teams_action.isChecked()
+    until(qtbot, w, "over")
+    dialogs.answers = [False]
+    w.make_fantasy_kits([98])
+    assert "made for 1 team are not accepted yet" in dialogs.asked[-1] and w.fantasy_window.stage == "over"
+    w.make_fantasy_kits([98])
+    until(qtbot, w, "choice")
+    assert list(w.fantasy_window.rows) == [98]
+    w.fantasy_window.cancel_button.click()
+    assert not w.fantasy_progress_action.isEnabled()
+
+
+def test_a_choice_cancelled_while_the_kits_are_looked_at(qtbot, game, fantasy, monkeypatch):
+    later = []
+    w = bologna(qtbot, game)
+    monkeypatch.setattr(main_window, "run_in_thread", lambda work, done, failed: later.append(lambda: done(work())))
+    w.make_fantasy_kits([186])
+    w.fantasy_window.cancel_button.click()
+    w.make_fantasy_kits([98])
+    later[0]()  # the first answer comes late
+    assert w.fantasy_window.stage == "looking"
+    later[1]()
+    assert list(w.fantasy_window.rows) == [98]
+
+
+def test_kits_that_cannot_be_read(qtbot, game, dialogs, fantasy):
+    w = bologna(qtbot, game)
+    fantasy.wrong = OSError("locked")
+    w.make_fantasy_kits([186])
+    qtbot.waitUntil(lambda: dialogs.warnings == ["The kits of the teams cannot be read: locked"])
+    assert w.fantasy_window.stage == "empty"
+    w.tree.fake_action.setChecked(True)
+    qtbot.waitUntil(lambda: len(dialogs.warnings) == 2)
+    assert not w.tree.fake_action.isChecked()
+
+
+def test_the_teams_with_fake_kits_are_looked_for_when_asked(qtbot, game, fantasy, monkeypatch):
+    w = bologna(qtbot, game)
+    w.tree.fake_action.setChecked(True)
+    qtbot.waitUntil(lambda: w.tree.fake == {186})
+    assert w.tree.shown == {186}
+    later = []
+    monkeypatch.setattr(main_window, "run_in_thread", lambda work, done, failed: later.append(lambda: done(work())))
+    w.reload()
+    w.reload()
+    later[0]()  # of the catalog before
+    assert w.tree.fake is None
+    later[1]()
+    assert w.tree.fake == {186}
+
+
+def test_many_teams_are_looked_at_by_more_processes(fantasy, monkeypatch, tmp_path):
+    monkeypatch.setattr(main_window, "ProcessPoolExecutor", lambda n: contextlib.nullcontext(f"{n} processes"))
+    team = main_window.catalog.Team
+    main_window._looks(tmp_path, [team(i, "T", "T", None, None, None) for i in range(31)])
+    assert fantasy.pools == [f"{main_window._workers()} processes"]
+
+
+def test_kits_accepted_that_cannot_be_staged(qtbot, game, fantasy, monkeypatch):
+    w = make_window(qtbot, game_dir=kit_game(game))
+    w.make_fantasy_kits([186])
+    until(qtbot, w, "choice")
+    w.fantasy_window.start_button.click()
+    until(qtbot, w, "over")
+
+    def broken(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(main_window.accept, "stage", broken)
+    w.fantasy_window.accept_button.click()
+    assert "disk full" in w.fantasy_window.items[186].toolTip(2) and len(w.fantasy_window.ready()) == 1
+
+
+def test_closing_the_app_with_fantasy_kits_not_finished_asks(qtbot, game, dialogs, fantasy):
+    w = bologna(qtbot, game)
+    w.show()
+    w.make_fantasy_kits([186])
+    until(qtbot, w, "choice")
+    fantasy.hold.clear()
+    w.fantasy_window.start_button.click()
+    dialogs.answers = [False]
+    assert not w.close() and dialogs.asked[-1].startswith("Fantasy kits are being made.")
+    fantasy.hold.set()
+    until(qtbot, w, "over")
+    assert not fantasy.stopped.is_set()
+    dialogs.answers = [False, True]
+    assert not w.close() and "made for 1 team are not accepted yet" in dialogs.asked[-1]
+    assert w.close() and w.fantasy_window.stop.is_set()
+    assert make_window(qtbot).close()  # nothing to ask

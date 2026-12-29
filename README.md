@@ -25,6 +25,7 @@
    - [Replace one kit or logo](#replace-one)
    - [Kits from photos](#kits-from-photos)
    - [Replace many: import kits and logos](#replace-many)
+   - [Fantasy kits in the window](#fantasy-window)
    - [Export kits](#export)
    - [Deploy and what the app writes](#what-the-app-writes)
    - [Claude (optional)](#claude-optional)
@@ -54,7 +55,7 @@ A Windows app to manage the kits and logos installed in **SP Football Life 2027*
   Claude can also check the kits made against their photos and correct them, for one kit or a whole team.
 - **Convert** whole Football Manager 3D packs, and **list** which kits every team of the game has: from the command line
   ([packs](#fm-packs), [list](#status)).
-- **Invent** kits for the teams that wear generic ones: [fantasy kits](#fantasy-kits), only from the command line.
+- **Invent** kits for the teams that wear generic ones: [in the window](#fantasy-window) or from the [command line](#fantasy-kits).
 - **Posters** of the kits of every league, in the game or in a kit pack: [a script](#posters) for the command line.
 - **Logos**: see and replace the crests of the teams and the logos of the competitions (finding them on the web with
   Claude comes later).
@@ -291,6 +292,26 @@ waits for Deploy, like a single replacement.
 A pack can have kits, logos or both: the kit dialog comes first, then the logo dialog. A password-protected zip has
 to be extracted first, then imported as a folder.
 
+<a id="fantasy-window"></a>
+
+### 🎨 Fantasy kits in the window
+
+Invented but believable kits, in the club's own colours, for the teams that wear fake ones. **They carry real makers and
+sponsors: for your own game only, never in a published pack.**
+
+1. **Choose the teams** in the list on the left: right click on a team, a league or a country → `Make fantasy kits…`; or
+   `Fantasy kits…` on the team's page. For more leagues at once: Fantasy → **Choose teams**, tick them (the ticks stay while you search)
+   and `Make kits…`. The search finds leagues and countries too; Sources → `Only teams with fake kits` shows who needs them.
+2. **The page** says, team by team, what it wears now and what would be made: only the fake kits (the real ones stay), all of
+   them, or also those that are fantasy already. Nothing starts before `Start`.
+3. **The same page then shows the work**: a row for each team, the sites that do not answer (asked 6 times, then the
+   sponsor is written in letters), what to look at. A team that fails does not stop the others (`Retry failed`). Closing the page does
+   not stop the work: the button in the status bar opens it again. `Cancel` keeps the teams finished.
+4. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away.
+
+The first time in a country the makers, sponsors and logos are looked for on the web (Wikidata, Wikimedia Commons), and it takes a
+while; the answers are kept in `%APPDATA%\FLKitsManager\fantasy`.
+
 <a id="export"></a>
 
 ### 📤 Export kits
@@ -501,7 +522,7 @@ real shirts were kept and only the generic ones made anew counts where the real 
 The `fantasy` command makes invented but believable kits for the teams that wear generic ones (Mod Studio's drawn kits,
 a missing goalkeeper's kit...). A team with some real shirts keeps them; only its generic ones are made, with the same
 sponsors, maker and number font. **They carry real makers and sponsors: for your own game only, never in a published
-pack.** There is no window for it: only this command. The whole method is in
+pack.** The same work is in the app's window, [here](#fantasy-window). The whole method is in
 [`docs/fantasy-kits.md`](docs/fantasy-kits.md).
 
 All the steps in one command, for a league; nothing goes into the game until `install`:
@@ -677,7 +698,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
-| `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source |
+| `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits |
 | `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
 | `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folders map.txt names for each team, the kits from photos; the one in the game now, the filter of the team list |
 | `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
@@ -696,6 +717,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude_run.py` | A Claude run (`claude -p`, stream-json): answer, tokens, usage limits; the run log and estimates |
 | `flkm/claude_dialog.py` | The window before every Claude run: model, estimate, usage, limits, Run |
 | `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
+| `flkm/fantasy_window.py` | The page of the fantasy kits: what will be made, the progress, the kits to accept |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
 | `flkm/render.py` | Kit pictures from a texture in the two views: mannequin and texture |
 | `flkm/mannequin.py` | The mannequin: the game's kit models wearing a kit (the kit's own models, long sleeves for goalkeepers), front, side and back |

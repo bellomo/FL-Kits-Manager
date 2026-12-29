@@ -256,6 +256,7 @@ class TeamPage(QWidget):
     crest_replace_requested = Signal()
     crest_discard_requested = Signal()
     photos_requested = Signal()  # Kits from photos…
+    fantasy_requested = Signal()  # Fantasy kits…
     check_requested = Signal(str, str)  # slot, model: Check with Claude… of a kit made from photos
     team_check_requested = Signal(str)  # model: Check kits with Claude… (all the team's kits made from photos)
     version_chosen = Signal(str, str)  # slot, version: the version of a kit the game is to have
@@ -343,6 +344,11 @@ class TeamPage(QWidget):
         self.photos_button = QPushButton("Kits from photos…")
         self.photos_button.setToolTip("Make the team's kits from photos of the real ones (installed by Deploy)")
         self.photos_button.clicked.connect(self.photos_requested)
+        self.fantasy_button = QPushButton("Fantasy kits…")
+        self.fantasy_button.setToolTip(
+            "Invent believable kits for this team, in its own colours: first a page that says which would be made"
+        )
+        self.fantasy_button.clicked.connect(self.fantasy_requested)
         self.team_check_button = QPushButton("Check kits with Claude…")
         self.team_check_button.setToolTip(
             "Claude compares each kit of the team made from photos with its photos and corrects it (choose the model; "
@@ -354,7 +360,13 @@ class TeamPage(QWidget):
         self.team_check_button.setVisible(False)  # only a team with kits made from photos
         top = QHBoxLayout()
         top.addLayout(names, 1)
-        for button in (self.photos_button, self.team_check_button, self.mannequin_button, self.texture_button):
+        for button in (
+            self.photos_button,
+            self.fantasy_button,
+            self.team_check_button,
+            self.mannequin_button,
+            self.texture_button,
+        ):
             top.addWidget(button)
         rows = QVBoxLayout()  # the crest row below takes the whole width: its buttons end at the right edge
         rows.addLayout(top)
