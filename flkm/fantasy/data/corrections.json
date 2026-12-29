@@ -112,6 +112,7 @@
   "Willowvale Motor Industries": "Willowvale"
  },
  "no_sponsor": {
+  "IT": ["Mateba", "Perazzi", "A. Uberti, Srl.", "Federazione Cricket Italiana", "Diadora", "Lotto Sport Italia", "Macron"],
   "AS": ["YIFY", "aussieBum", "American Apparel Inc.", "Champion USA"],
   "AT": ["Maḥmīyat Umm al-Rayḥān", "Aspangbahn"],
   "BJ": ["Organisation commune Bénin-Niger", "Union of Media Professionals of Benin"],
@@ -243,7 +244,11 @@
   "Iran": {"Azadegan League": 1},
   "Iraq": {"Iraq Stars League": 0, "Iraqi Premier Division League": 1},
   "Israel": {"Liga Leumit": 1},
-  "Italy": {"Serie C Girone C": 2},
+  "Italy": {
+    "Serie C Girone A": 2, "Serie C Girone B": 2, "Serie C Girone C": 2,
+    "Serie D Girone A": 3, "Serie D Girone B": 3, "Serie D Girone C": 3, "Serie D Girone D": 3, "Serie D Girone E": 3,
+    "Serie D Girone F": 3, "Serie D Girone G": 3, "Serie D Girone H": 3, "Serie D Girone I": 3
+  },
   "Jamaica": {"JFF Championship": 1, "Jamaica Premier League": 0},
   "Jordan": {"Jordanian Pro League": 0},
   "Kazakhstan": {"Kazakhstan First League": 1, "Kazakhstan Premier League": 0},
@@ -1148,6 +1153,11 @@
   "wp_financial_times": "a square in place of FT"
  },
  "no_logo": {
+  "wd_massimo_zanetti_beverage_group": "a signature",
+  "wp_segafredo_zanetti": "a man's signature, not the coffee's",
+  "wp_playlife": "upside down",
+  "wp_corsica_ferries_sardinia_ferries": "the flag of its ships",
+  "wd_bio_fuel_systems": "white on a grey square",
   "wd_zotter": "its thin letters are lost on dark cloth, in colour and in one colour",
   "wd_20th_century_studios": "dark on black, nothing is seen",
   "wd_butlers_chocolates": "a page of text",

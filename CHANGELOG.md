@@ -54,6 +54,7 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - `fantasy`: the small shops of a town, which are invented, have an invented logo too: a drawing of the trade with
   the name, or a badge (`shops.py`); `prepare --again` gives it to the ones written in letters.
 - `fantasy`: the questions to Wikimedia say the program's page, as its rules ask: the logos come about five times faster.
+- `fantasy`: Italy's Serie C is a third level in all its three groups, and Serie D a fourth: smaller companies.
 - `fantasy`: the sponsors in letters written by hand for 23 teams of Belarus and New Zealand are gone: they covered
   the logos found.
 - `fantasy`: what is no sponsor in a country is never picked (`no_sponsor`, in place of `swap`): the company put in its
