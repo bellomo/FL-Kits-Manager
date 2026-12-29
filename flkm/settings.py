@@ -10,6 +10,7 @@ OLD_VIEWS = {"folded": "mannequin", "unrolled": "texture"}  # the views of 0.0.1
 FONT_SIZES = tuple(range(8, 29))  # text sizes the user can choose, in points
 # kits from photos: photos or Football Manager images mapped onto the game's models, or kits drawn from the photos
 KIT_METHODS = ("mapping", "fm", "drawn")
+POSTER_FORMATS = ("png", "webp", "jpg")
 CHECK_MODELS = ("haiku", "sonnet", "opus")
 
 
@@ -23,6 +24,7 @@ class Settings:
     fantasy_check: bool = False  # Claude looks at the fantasy kits just made
     fantasy_check_model: str = "sonnet"  # which one (CHECK_MODELS)
     poster_folder: str | None = None  # where the posters are saved, chosen last time
+    poster_format: str = "png"  # their files (POSTER_FORMATS), chosen last time
 
 
 def home() -> Path:
@@ -59,7 +61,9 @@ def load() -> Settings:
     check = data.get("fantasy_check") is True, model if model in CHECK_MODELS else "sonnet"
     folder = data.get("poster_folder")
     folder = folder if isinstance(folder, str) else None  # only this setting is lost
-    return Settings(game_dir, view, font_size, claude_path, kit_method, *check, folder)
+    kind = data.get("poster_format")
+    kind = kind if kind in POSTER_FORMATS else "png"
+    return Settings(game_dir, view, font_size, claude_path, kit_method, *check, folder, kind)
 
 
 def save(s: Settings) -> None:

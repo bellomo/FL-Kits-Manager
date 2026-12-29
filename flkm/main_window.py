@@ -154,7 +154,8 @@ def _count(kit_count: int, logo_count: int, team_count: int = 0) -> str:
 
 
 def _workers() -> int:
-    """how many processes paint the fantasy kits: a core stays free for the app"""
+    """how many processes paint the fantasy kits, and how many kits of a poster are drawn at once: a core stays free for
+    the app"""
     return max(2, min(fantasy_job.JOBS, (os.cpu_count() or 2) - 1))
 
 
@@ -1430,6 +1431,7 @@ class MainWindow(QMainWindow):
         if not folder:
             return
         button, said, game = self.fantasy_window.poster_button, [], self.game_dir
+        kind = self.settings.poster_format
         button.setEnabled(False)
         self.statusBar().showMessage("Making the posters…")
 
@@ -1444,14 +1446,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("The posters were not made.")
             QMessageBox.warning(self, APP_NAME, message)
 
-        run_in_thread(lambda: make_poster.make_new(game, made, Path(folder), said.append, _workers()), done, failed)
+        run_in_thread(
+            lambda: make_poster.make_new(game, made, Path(folder), kind, said.append, _workers()), done, failed
+        )
 
     # --- posters -----------------------------------------------------------------------------------------------------
 
     def _poster_page(self) -> PosterWindow:
         if self.poster_window is None:
-            self.poster_window = PosterWindow(self._do_posters, self, self.settings.poster_folder or "")
+            self.poster_window = PosterWindow(
+                self._do_posters, self, self.settings.poster_folder or "", self.settings.poster_format
+            )
             self.poster_window.folder_used.connect(lambda folder: self._save(poster_folder=folder))
+            self.poster_window.kind_used.connect(lambda kind: self._save(poster_format=kind))
             self.poster_window.begun.connect(lambda: self.tree.choose(False))
         return self.poster_window
 
@@ -1468,9 +1475,9 @@ class MainWindow(QMainWindow):
             w.choose(sources.Chosen(self.catalog, team_ids).leagues)
         self._show_poster_window()
 
-    def _do_posters(self, teams, view, out, tell, stop):
+    def _do_posters(self, teams, view, out, kind, tell, stop):
         """in the thread of the page"""
-        make_poster.make_chosen(self.game_dir, teams, view, out, tell, stop, _workers())
+        make_poster.make_chosen(self.game_dir, teams, view, out, kind, tell, stop, _workers())
 
     def _fantasy_progress(self) -> None:
         w = self.fantasy_window

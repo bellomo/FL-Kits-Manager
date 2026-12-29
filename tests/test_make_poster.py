@@ -93,14 +93,14 @@ def test_the_leagues_of_new_fantasy_kits(game, made, shirts, tmp_path):
     built = write_kits(tmp_path / "new", 3)
     said = []
     new = {3: SimpleNamespace(built=built, slots=("p1", "p2", "p3", "g1"))}
-    assert make_poster.make_new(game, new, tmp_path / "out", said.append, 1) == 0
+    assert make_poster.make_new(game, new, tmp_path / "out", "png", said.append, 1) == 0
     assert made() == ["Italy - Italy D1.png"] and said == ["Italy - Italy D1.png: 3 teams"]
     assert {k.team_id for k in shirts.asked[0] if k.file.is_relative_to(built)} == {3}
 
 
 def chosen(game, out, ids, view=View(), stop=None):
     said = []
-    make_poster.make_chosen(game, ids, view, out, said.append, stop or threading.Event(), 1)
+    make_poster.make_chosen(game, ids, view, out, "png", said.append, stop or threading.Event(), 1)
     assert all((p.file is not None and p.file.is_file()) == (p.state == "done") for p in said)
     return [(p.key[1], p.state, p.text) for p in said]
 
@@ -292,6 +292,33 @@ def test_posters_already_made_are_not_made_again(run, made, tmp_path):
     assert not any("teams" in line for line in run("--since", "2000-01-01 00:00"))
     assert any("3 teams" in line for line in run("--since", "2020-01-01 00:00"))
     assert any("3 teams" in line for line in run())
+
+
+@pytest.mark.parametrize("kind, name", [("png", "PNG"), ("webp", "WEBP"), ("jpg", "JPEG")])
+def test_the_format_of_the_files(run, pack, tmp_path, kind, name):
+    asked = ("--folder", str(pack), "--country", "Kenya", "--format", kind)
+    assert f"Kenya - NSL.{kind}: 1 teams" in run(*asked)
+    file = tmp_path / "out" / f"Kenya - NSL.{kind}"
+    with Image.open(file) as im:
+        assert (im.format, im.size) == (name, (2560, 1440))
+    assert not any("teams" in line for line in run(*asked, "--missing"))
+    run(*asked, "--fantasy")
+    assert [f.name for f in file.parent.iterdir()] == [f"Kenya - NSL{TAG}.{kind}"]  # the one of before goes
+
+
+def test_a_poster_in_another_format_stays(run, made, pack, tmp_path):
+    run("--folder", str(pack), "--country", "Kenya")
+    run("--folder", str(pack), "--country", "Kenya", "--format", "webp")
+    assert made() == ["Kenya - NSL.png"] and (tmp_path / "out" / "Kenya - NSL.webp").is_file()
+
+
+def test_old_posters_are_said_only_in_the_format_asked(run, pack, tmp_path):
+    (tmp_path / "out").mkdir()
+    for name in ("Gone.png", "Lost.webp"):
+        (tmp_path / "out" / name).write_bytes(b"x")
+        os.utime(tmp_path / "out" / name, (1e9, 1e9))
+    said = run("all", "--folder", str(pack), "--format", "webp")
+    assert [line for line in said if "older" in line] == ["older than this run: Lost.webp"]
 
 
 def test_the_poster_with_the_other_name_goes(run, made, pack):

@@ -1,4 +1,4 @@
-r"""Posters (PNG) of the kits, league by league: of the ones in the game, or of a kit pack in a folder.
+r"""Posters of the kits, league by league: of the ones in the game, or of a kit pack in a folder.
 
     python -m flkm poster [leagues|origins|nations|summary|all ...] --out <folder>                      the game's
     python -m flkm poster [leagues|origins|nations|summary|all ...] --out <folder> --folder <kit pack>  a pack's
@@ -7,6 +7,7 @@ r"""Posters (PNG) of the kits, league by league: of the ones in the game, or of 
 the teams of --team.
 --turned: the shirts a little towards the left sleeve, to show its sponsor too. --wear shorts (or socks): the kits worn
 with the shorts (and the socks); --side back (or both): from behind (or from both sides).
+--format webp (or jpg): files about six (or three) times smaller than the usual png.
 
   leagues  a poster for each league: the home, away and third shirt of every team (the default)
   origins  for each league, the shirts inspired by the towns and where their motifs come from (posters/origins.py):
@@ -38,7 +39,9 @@ from flkm.posters.shirts import Shirts, View
 
 KINDS = ("leagues", "origins", "nations", "summary")
 JOBS = 12
-AT_ONCE = 3  # posters put together at the same time, on shirts drawn by JOBS processes
+AT_ONCE = 3  # posters put together at the same time, on shirts drawn JOBS at a time
+# the format of the files -> how they are written: png loses nothing, in the others the eye sees no difference
+FORMATS = {"png": {}, "webp": {"quality": 90}, "jpg": {"quality": 92, "subsampling": 0}}
 SIDES = {"front": ("front",), "back": ("back",), "both": ("front", "back")}
 TAG = " [100% Fantasy]"  # in the name of the file, when every kit of the league is an invented one
 NATIONS = sources.NATIONS
@@ -81,7 +84,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--wear", choices=("shirt", "shorts", "socks"), default="shirt", help="shorts, or shorts and socks too"
     )
     p.add_argument("--side", choices=tuple(SIDES), default="front", help="the front of the kits, the back or both")
-    p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
+    p.add_argument("--format", choices=tuple(FORMATS), default="png", help="of the files (default: png, the largest)")
+    p.add_argument("--jobs", type=int, default=JOBS, help=f"kits drawn at the same time (default: {JOBS})")
     a = p.parse_args(argv)
     if wrong := [k for k in a.kinds if k not in (*KINDS, "all")]:
         p.error(f"not a kind of poster: {', '.join(wrong)} ({', '.join(KINDS)}, all)")
@@ -110,10 +114,9 @@ class Maker:
 
     def __init__(self, args, source, shirts, say):
         self.args, self.source, self.shirts, self.say = args, source, shirts, say
-        self.out, self.seen = (
-            Path(args.out),
-            args.view.name,
-        )  # in the name of the file: beside the ones of the other views
+        self.out = Path(args.out)
+        self.seen = args.view.name  # in the name of the file: beside the ones of the other views
+        self.end = f".{args.format}"
         self.badge = args.badge or self._badge()
         self.whole = {k: len(v) for k, v in source.leagues.items()}
         self.chosen, self.zones = self._chosen()
@@ -166,7 +169,7 @@ class Maker:
 
     def file(self, country: str, name: str, more: str = "") -> Path:
         tag = TAG if self.source.fantasy(country, name) else ""
-        return self.out / f"{file_name(self.label(country, name) + more)}{self.seen}{tag}.png"
+        return self.out / f"{file_name(self.label(country, name) + more)}{self.seen}{tag}{self.end}"
 
     def done(self, file: Path) -> bool:
         """there already, and not to be made again"""
@@ -177,10 +180,10 @@ class Maker:
 
     def save(self, picture, file: Path, what: str) -> Path:
         file.parent.mkdir(parents=True, exist_ok=True)
-        picture.save(file)
+        picture.convert("RGB").save(file, **FORMATS[self.args.format])
         stem = file.stem
         other = stem.removesuffix(TAG) if stem.endswith(TAG) else stem + TAG  # as it was before the league changed
-        file.with_name(f"{other}.png").unlink(missing_ok=True)
+        file.with_name(f"{other}{self.end}").unlink(missing_ok=True)
         self.say(f"{file.name}: {what}")
         return file
 
@@ -216,7 +219,7 @@ class Maker:
         return [lambda z=z, v=self.zones[z]: self._zone(z, v, sources.part(len(v), whole[z])) for z in asked]
 
     def _zone(self, zone: str, teams, more: str) -> None:
-        file = self.out / NATIONS / f"{NATIONS} - {zone}{more}{self.seen}.png"
+        file = self.out / NATIONS / f"{NATIONS} - {zone}{more}{self.seen}{self.end}"
         if self.done(file):
             return
         if worn := self._worn(teams, zone):
@@ -273,9 +276,9 @@ class Maker:
         title = a.title or (self.source.name if pack else "All-fantasy leagues")
         whole = not pack and not a.title and not a.team and len(self.chosen) == len(self.source.leagues)
         file = self.out / (
-            f"All fantasy leagues{self.seen}{TAG}.png"
+            f"All fantasy leagues{self.seen}{TAG}{self.end}"
             if whole
-            else f"{file_name(title)} - {len(rows)} leagues{self.seen}.png"
+            else f"{file_name(title)} - {len(rows)} leagues{self.seen}{self.end}"
         )
         if self.done(file):
             return None
@@ -291,9 +294,9 @@ class Maker:
         return self.save(picture, file, f"{len(rows)} leagues")
 
 
-def make_new(game, made: dict, out: Path, say, jobs: int = JOBS) -> int:
+def make_new(game, made: dict, out: Path, kind: str, say, jobs: int = JOBS) -> int:
     """a poster for each league of some new fantasy kits (fantasy/job.py: team id -> Made), with the kits the other
-    teams wear in the game; how many were not made"""
+    teams wear in the game, as files of that kind (FORMATS); how many were not made"""
     cat = catalog.load(game)
     ids = ",".join(str(i) for i in made)
     args = parse_args(
@@ -306,6 +309,8 @@ def make_new(game, made: dict, out: Path, say, jobs: int = JOBS) -> int:
             "--whole",
             "--badge",
             "WITH NEW|FANTASY KITS",
+            "--format",
+            kind,
             "--jobs",
             str(jobs),
         ]
@@ -324,12 +329,12 @@ class Poster:
     file: Path | None = None  # done: the picture
 
 
-def make_chosen(game, teams, view: View, out: Path, tell, stop, jobs: int = JOBS) -> None:
-    """a poster for each league (sources.Chosen) of the teams chosen, by id, as the game dresses them: tell(Poster) says
-    how each goes; stop (an Event): no other is begun"""
+def make_chosen(game, teams, view: View, out: Path, kind: str, tell, stop, jobs: int = JOBS) -> None:
+    """a poster for each league (sources.Chosen) of the teams chosen, by id, as the game dresses them, as files of that
+    kind (FORMATS): tell(Poster) says how each goes; stop (an Event): no other is begun"""
     cat = catalog.load(game)
     source = sources.Chosen(cat, teams)
-    args = parse_args(["leagues", "--out", str(out)])
+    args = parse_args(["leagues", "--out", str(out), "--format", kind])
     args.view = view
 
     def one(shirts, key) -> None:
@@ -374,7 +379,9 @@ def main(argv: list[str], out=print) -> int:
         out(f"error: {e}")
         return 1
     if "all" in args.asked and not (args.country or args.league or args.team or args.missing):
-        old = [f for f in sorted(maker.out.rglob("*.png")) if f.stat().st_mtime < (args.since or start).timestamp()]
+        old = [
+            f for f in sorted(maker.out.rglob(f"*{maker.end}")) if f.stat().st_mtime < (args.since or start).timestamp()
+        ]
         for f in [
             f for f in old if _VIEW.search(f.stem.removesuffix(TAG)).group() == maker.seen
         ]:  # of leagues that are no longer there: not deleted

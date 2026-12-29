@@ -1,14 +1,15 @@
 """The posters of a folder, one at a time: back, forward, and play, that shows the next one every few seconds."""
 
-import struct
 from pathlib import Path
 
+from PIL import Image
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from flkm.posters import art, summary
 from flkm.posters.sources import NATIONS
+from flkm.settings import POSTER_FORMATS
 
 SIZES = ((art.W, art.H), (summary.W, summary.H))  # of the posters: other pictures of the folder are not shown
 PAUSE = 3000  # ms each one is shown while they play
@@ -16,9 +17,9 @@ PAUSE = 3000  # ms each one is shown while they play
 
 def _size(file: Path) -> tuple:
     try:
-        with file.open("rb") as f:
-            return struct.unpack(">II", f.read(24)[16:])  # where a PNG says it
-    except (OSError, struct.error):
+        with Image.open(file) as im:  # only its first bytes are read
+            return im.size
+    except (OSError, ValueError, Image.DecompressionBombError):
         return ()
 
 
@@ -29,8 +30,8 @@ def posters_in(folder: Path | None) -> list[Path]:
     return [
         f
         for d in (folder, folder / NATIONS)
-        for f in sorted(d.glob("*.png"), key=lambda f: f.name.lower())
-        if _size(f) in SIZES
+        for f in sorted(d.glob("*.*"), key=lambda f: f.name.lower())
+        if f.suffix.lower()[1:] in POSTER_FORMATS and _size(f) in SIZES
     ]
 
 
@@ -108,7 +109,7 @@ class PosterView(QWidget):
             self.name.setText("No posters in this folder yet")
         else:
             wrong = " (cannot be read)" if self.whole.isNull() else ""
-            self.name.setText(f"{self.files.index(self.file) + 1} of {len(self.files)}: {self.file.stem}{wrong}")
+            self.name.setText(f"{self.files.index(self.file) + 1} of {len(self.files)}: {self.file.name}{wrong}")
         self._fit()
 
     def _fit(self) -> None:

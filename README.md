@@ -334,7 +334,7 @@ like a team's real shirts are only looked at, not corrected.
 
 ### 🖼️ Posters in the window
 
-A picture (PNG, 2560x1440) for each league, with the home, away and third kit of the teams chosen, as they wear them now. The
+A picture (2560x1440) for each league, with the home, away and third kit of the teams chosen, as they wear them now. The
 game is only read.
 
 1. **Choose the teams** in the list on the left, as for the fantasy kits: right click on a team, a league or a country →
@@ -347,14 +347,15 @@ game is only read.
    | What | the shirt only; shirt and shorts; shirt, shorts and socks, as they are worn |
    | Seen from | the front, the back, or both |
    | Turned a little | towards the left sleeve, to show its sponsor too; else straight |
-   | Folder | where the posters are saved; one of the same teams and options made there before is replaced |
+   | Files | PNG (nothing is lost, about 4 MB a league), WebP (about six times smaller, no difference to the eye) or JPEG (about three times smaller, every program opens it) |
+   | Folder | where the posters are saved; one of the same teams, options and format made there before is replaced |
 
 3. `Start` turns the page into the progress: each poster done, or failed and why, and the teams left out because they have no kits.
    `Cancel` finishes the posters begun and makes no other. Closing the page does not stop the work: Poster →
    **Posters…** opens it again. `Other options` goes back to the choices, for the same teams.
 4. **Look at them** on the right of the page: each poster is shown as soon as it is done, and so is the one of the row you
    click. `Back` and `Forward` go through all the posters of the folder, also the ones made before; `Play` shows them one after
-   the other, 3 seconds each, until `Pause`. Without choosing teams: Poster → **Posters…**. The folder is remembered.
+   the other, 3 seconds each, until `Pause`. Without choosing teams: Poster → **Posters…**. The folder and the format are remembered.
 
 The options are in the name of the file, so posters of different kinds stay side by side; with only some teams of a league,
 so is their number. The first posters of a kind take longer: the game's collars are measured, once.
@@ -652,7 +653,7 @@ country or the company, and every answer is kept. The exit code is 0, or 1 on an
 
 ### 🖼️ Posters
 
-The `poster` command draws a poster (PNG) of every league, with the shirts of every team. Without `--folder` the kits are
+The `poster` command draws a poster of every league, with the shirts of every team. Without `--folder` the kits are
 the ones **the game** uses now, whatever they are; with it, the ones of **a kit pack** in a folder, installed or not. The ones
 of the game are made [in the window](#poster-window) too.
 
@@ -695,7 +696,8 @@ shirts, the collars, the logos), and is only read.
 | `--logos <folder>` | logos the game does not have, `<country> - <league>.png` |
 | `--fantasy` | the pack's kits are all invented: the banner and the names of the files say so |
 | `--teams <list.json>` | leagues made of teams of several folders: `{"<country> - <league>": [[<id>, "<name>", "<folder>"]]}` |
-| `--jobs N` | processes at the same time (default 12) |
+| `--format png` | the files: `png` (default, about 4 MB each), `webp` (about six times smaller) or `jpg` (about three times) |
+| `--jobs N` | kits drawn at the same time (default 12) |
 
 #### The files of the origins
 

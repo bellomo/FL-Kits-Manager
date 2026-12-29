@@ -2097,8 +2097,8 @@ def test_teams_ticked_in_the_list_get_fantasy_kits(qtbot, game, dialogs, fantasy
 def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch):
     asked, go = [], threading.Event()
 
-    def make_chosen(folder, teams, view, out, tell, stop, jobs):
-        asked.append((folder, sorted(teams), view, out))
+    def make_chosen(folder, teams, view, out, kind, tell, stop, jobs):
+        asked.append((folder, sorted(teams), view, out, kind))
         go.wait(5)
 
     monkeypatch.setattr(main_window.make_poster, "make_chosen", make_chosen)
@@ -2117,7 +2117,7 @@ def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch
     page.start_button.click()
     assert not w.tree.choosing and not w.choose_posters_action.isChecked()
     qtbot.waitUntil(lambda: asked != [])
-    assert asked[0] == (game, [98, 186], View(), tmp_path)
+    assert asked[0] == (game, [98, 186], View(), tmp_path, "png")
     w.make_posters([186])
     assert "wait" in w.statusBar().currentMessage() and page.stage == "running"
     dialogs.answers = [False]
@@ -2140,14 +2140,16 @@ def test_the_posters_made_before_can_be_looked_at(qtbot, game, dialogs, tmp_path
     w.posters_action.trigger()  # also without a game
     assert w.poster_window.isVisible() and "No posters" in w.poster_window.posters.name.text()
     w.poster_window.folder_used.emit(str(tmp_path))
+    w.poster_window.kind_used.emit("jpg")
     w = make_window(qtbot)
     w.posters_action.trigger()
-    assert w.poster_window.posters.name.text() == "1 of 1: Laos" and w.poster_window.stage == "empty"
+    assert w.poster_window.posters.name.text() == "1 of 1: Laos.png" and w.poster_window.stage == "empty"
+    assert w.poster_window.kind() == "jpg"
 
 
 def test_closing_the_app_stops_the_posters(qtbot, game, dialogs, tmp_path, monkeypatch):
     stopped = []
-    monkeypatch.setattr(main_window.make_poster, "make_chosen", lambda *a: stopped.append(a[5].wait(5)))
+    monkeypatch.setattr(main_window.make_poster, "make_chosen", lambda *a: stopped.append(a[6].wait(5)))
     w = make_window(qtbot)
     w.open_game(kit_game(game))
     w.make_posters([186])
@@ -2195,8 +2197,8 @@ def test_claude_looks_at_the_fantasy_kits(qtbot, game, dialogs, fantasy, home, m
 def test_posters_of_the_new_fantasy_kits(qtbot, game, dialogs, fantasy, tmp_path, monkeypatch):
     asked, answers = [], [0, 1, ValueError("no room")]
 
-    def make_new(folder, made, out, say, jobs):
-        asked.append((folder, list(made), out))
+    def make_new(folder, made, out, kind, say, jobs):
+        asked.append((folder, list(made), out, kind))
         say("error: a poster was not made: disk")
         if isinstance(what := answers.pop(0), Exception):
             raise what
@@ -2213,8 +2215,9 @@ def test_posters_of_the_new_fantasy_kits(qtbot, game, dialogs, fantasy, tmp_path
     button.click()
     assert asked == []  # no folder chosen
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path / "posters"))
+    w._save(poster_format="webp")  # chosen the last time in the page of the posters
     button.click()
-    assert button.isEnabled() and asked == [(game, [186], tmp_path / "posters")] and dialogs.warnings == []
+    assert button.isEnabled() and asked == [(game, [186], tmp_path / "posters", "webp")] and dialogs.warnings == []
     assert "posters" in w.statusBar().currentMessage()
     for text in ("error: a poster was not made: disk", "no room"):
         button.click()

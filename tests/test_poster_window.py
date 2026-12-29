@@ -27,8 +27,8 @@ class Work:
     def __init__(self, *said, error=None):
         self.asked, self.said, self.error, self.go = [], said, error, threading.Event()
 
-    def __call__(self, ids, view, folder, tell, stop):
-        self.asked.append((ids, view, folder))
+    def __call__(self, ids, view, folder, kind, tell, stop):
+        self.asked.append((ids, view, folder, kind))
         for poster in self.said:
             tell(poster)
         self.go.wait(5)
@@ -93,9 +93,14 @@ def test_the_options_reach_the_work_and_the_page_follows_it(qtbot, page, tmp_pat
     w.wear_buttons["socks"].click()
     w.side_buttons["front", "back"].click()
     w.turned_box.click()
+    assert w.kind() == "png"
+    w.kind_buttons["webp"].click()
+    used = []
+    w.kind_used.connect(used.append)
     w.start_button.click()
     qtbot.waitUntil(lambda: w.items[OTHER].text(2) == "working")
-    assert w.work.asked == [([1, 2, 9], View("socks", ("front", "back"), True), tmp_path)] and begun == [1]
+    assert w.work.asked == [([1, 2, 9], View("socks", ("front", "back"), True), tmp_path, "webp")] and begun == [1]
+    assert used == ["webp"]
     assert w.items[ITALY].text(2) == f"done: {left_out}" and w.overall.value() == 1 and not w.choice.isVisible()
     opened = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile())))
@@ -111,7 +116,7 @@ def test_a_poster_is_shown_when_it_is_done(qtbot, page, tmp_path):
     for name in ("a", "b", "old"):
         Image.new("P", (2560, 1440)).save(tmp_path / f"{name}.png")
     w = page(Work(Poster(ITALY, "done", "b.png", tmp_path / "b.png")))
-    assert w.posters.name.text() == "1 of 3: a"  # the ones there before can be looked at
+    assert w.posters.name.text() == "1 of 3: a.png"  # the ones there before can be looked at
     w._clicked(w.items[ITALY])  # not made yet
     assert w.posters.file.stem == "a"
     used = []

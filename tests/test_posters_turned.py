@@ -90,6 +90,14 @@ def test_the_back_is_seen_from_behind_and_the_lower_parts_when_asked(files):
     assert whole[0]["lower"] > 0 < short[0]["lower"] and shirt[1] > short[1] > whole[1]
 
 
+def test_a_smaller_picture_shows_the_same(files):
+    turned.measured(files, [1])
+    whole, half = turned.shirt(texture(), 1), turned.shirt(texture().resize((fm.TEXELS // 2,) * 2), 1, step=2)
+    assert abs(half.width - whole.width / 2) <= 1 and abs(half.height - whole.height / 2) <= 1
+    a, b = (np.asarray(im.resize((40, 60), Image.BOX).convert("RGB")).astype(int) for im in (whole, half))
+    assert np.abs(a - b).mean() < 8
+
+
 def test_each_collar_is_measured_once(files, home):
     asked = []
 

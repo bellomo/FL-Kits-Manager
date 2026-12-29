@@ -1,6 +1,7 @@
 """Many shirts drawn at once, each with its own collar."""
 
 import struct
+import threading
 import zlib
 from types import SimpleNamespace
 
@@ -62,9 +63,9 @@ def drawn(monkeypatch):
         seen["measured"].append(collars)
         return {c: 1 if c == 77 else c for c in collars}
 
-    def draw(texture, collar):
-        seen["drawn"].append((texture.size, collar))
-        return texture.convert("RGBA").crop((0, 0, 1024, 2048))
+    def draw(texture, collar, step):
+        seen["drawn"].append((texture.width * step, collar))
+        return texture.convert("RGBA").crop((0, 0, texture.width // 2, texture.height))
 
     monkeypatch.setattr(cloth, "ready", lambda *a: seen.update(ready=seen["ready"] + 1))
     monkeypatch.setattr(shirt, "measured", measured)
@@ -83,14 +84,16 @@ def test_kits_of_files_and_of_the_game_are_drawn(tmp_path, drawn):
     with shirts.Shirts(files(parameters([("2_DEF_1st.bin", 5)]))) as s:
         made = s.make(kits, 200)
     assert drawn["ready"] == 1 and drawn["measured"] == [[77, 5]]
-    assert drawn["drawn"] == [((fm.TEXELS, fm.TEXELS), 1), ((fm.TEXELS, fm.TEXELS), 5)]
+    assert drawn["drawn"] == [(fm.TEXELS, 1), (fm.TEXELS, 5)]
     assert [im.size for im in made] == [(100, 200)] * 2 and made[0].getpixel((50, 100))[0] > 200
 
 
 def test_turned_shirts_come_from_the_other_view(monkeypatch, drawn):
     data = build_ftex(2, 8, 8, [dxt1_block(0xF800) * 4])
     monkeypatch.setattr(shirts.turned, "measured", lambda files, collars, run, angle, wear: dict.fromkeys(collars, 3))
-    monkeypatch.setattr(shirts.turned, "shirt", lambda im, collar, angle, wear: Image.new("RGBA", (10 * collar, 60)))
+    monkeypatch.setattr(
+        shirts.turned, "shirt", lambda im, collar, angle, wear, step: Image.new("RGBA", (10 * collar, 60))
+    )
     with shirts.Shirts(files(), view=shirts.View(turned=True)) as s:
         made = s.make([Kit(2, "p1", "", found=SimpleNamespace(read=lambda: data))], 120)
     assert [im.size for im in made] == [(60, 120)] and drawn["measured"] == []
@@ -114,7 +117,7 @@ def test_what_each_view_draws(monkeypatch, drawn, view, expected):
         asked.append((angle, wear))
         return {c: c for c in collars}
 
-    def draw(texture, collar, angle, wear):
+    def draw(texture, collar, angle, wear, step):
         assert (angle, wear) in expected
         return Image.new("RGBA", (30, 60), (0, 0, 200 if angle in (180, -149) else 0, 255))
 
@@ -142,29 +145,35 @@ def test_the_name_of_a_view():
     assert [v.fan for v, _ in VIEWS] == [True, True, True, False, False, False]
 
 
-def test_a_texture_of_the_right_size_is_not_resized(monkeypatch, drawn):
-    whole = Image.new("RGB", (fm.TEXELS, fm.TEXELS))
-    monkeypatch.setattr(shirts.ftex, "parse", lambda data: None)
-    monkeypatch.setattr(shirts.ftex, "to_image", lambda tex, opaque: whole)
-    monkeypatch.setattr(whole, "resize", None)
-    assert shirts.draw((b"", 1, 100, [shirts.shirt.shirt])).size == (50, 100)
+RED, BLUE = (255, 0, 0), (0, 0, 255)
 
 
-def test_more_processes_are_closed_at_the_end(monkeypatch, drawn):
-    calls = []
+@pytest.mark.parametrize(
+    "mips, height, drawn_at, colour",
+    [
+        ([RED, BLUE], 100, (8, 2), BLUE),  # small: half the size, from the texture's own smaller picture
+        ([RED], 100, (8, 2), RED),  # it has none: the whole one, made smaller
+        ([RED, BLUE], shirts.SMALL + 1, (16, 1), RED),
+    ],
+)
+def test_a_small_picture_is_drawn_from_a_smaller_texture(monkeypatch, mips, height, drawn_at, colour):
+    monkeypatch.setattr(fm, "TEXELS", 16)
+    blocks = [dxt1_block({RED: 0xF800, BLUE: 0x001F}[c]) * (16 >> 2 * i) for i, c in enumerate(mips)]
+    seen = []
 
-    class Pool:
-        def __init__(self, jobs, initializer):
-            calls.append(jobs)
+    def view(texture, collar, step):
+        seen.append((texture.width, step))
+        return texture
 
-        def map(self, work, jobs):
-            calls.append(len(jobs))
-            return map(work, jobs)
+    picture = shirts.draw((build_ftex(2, 16, 16, blocks), 1, height, [view]))
+    assert seen == [drawn_at] and picture.height == height
+    assert picture.getpixel((5, 5))[:3] == colour
 
-        def shutdown(self, cancel_futures):
-            calls.append("closed")
 
-    monkeypatch.setattr(shirts, "ProcessPoolExecutor", Pool)
-    with shirts.Shirts(files(), 4) as s:
-        assert s.make([], 100) == []
-    assert calls == [4, 0, "closed"]
+def test_shirts_are_drawn_at_the_same_time(monkeypatch, drawn):
+    both = threading.Barrier(2)
+    monkeypatch.setattr(shirt, "shirt", lambda im, collar, step: both.wait(5) and im or im)
+    data = build_ftex(2, 8, 8, [dxt1_block(0xF800) * 4])
+    kits = [Kit(i, "p1", "", found=SimpleNamespace(read=lambda: data)) for i in (1, 2)]
+    with shirts.Shirts(files(), 2) as s:
+        assert len(s.make(kits, 50)) == 2  # each waits for the other: one after the other they would never end

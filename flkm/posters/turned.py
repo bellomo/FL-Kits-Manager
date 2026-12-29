@@ -76,18 +76,18 @@ def measured(files, collars, run=map, angle: int = TURN, wear: str = "shirt") ->
     return real
 
 
-@functools.lru_cache(8)
-def _view(collar, angle, wear):
+@functools.lru_cache(16)
+def _view(collar, angle, wear, step):
     with np.load(_file(collar, angle, wear)) as z:
         there = z["there"]
         box = tuple(slice(i.min(), i.max() + 1) for i in np.nonzero(there))  # a figure is narrow: less to keep
-        return {k: z[k][box] for k in z.files}
+        return {k: z[k][box][::step, ::step].copy() for k in z.files}  # copy: the whole one is not kept
 
 
-def shirt(texture: Image.Image, collar: int, angle: int = TURN, wear: str = "shirt") -> Image.Image:
+def shirt(texture: Image.Image, collar: int, angle: int = TURN, wear: str = "shirt", step: int = 1) -> Image.Image:
     """the shirt turned, also with the shorts (wear: shorts) and the socks (socks), RGBA, cropped; the collar is one
-    `measured` has measured for that angle and wear"""
-    return dressed(_view(collar, angle, wear), texture)
+    `measured` has measured for that angle and wear; step: as in shirt.shirt"""
+    return dressed(_view(collar, angle, wear, step), texture)
 
 
 def dressed(v: dict, texture: Image.Image) -> Image.Image:

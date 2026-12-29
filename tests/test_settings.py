@@ -61,6 +61,14 @@ def test_the_folder_of_the_posters_is_remembered(home):
     assert settings.load() == settings.Settings(font_size=14)
 
 
+def test_the_format_of_the_posters_is_remembered(home):
+    assert settings.load().poster_format == "png"
+    settings.save(settings.Settings(poster_format="webp"))
+    assert settings.load().poster_format == "webp"
+    (home / "settings.json").write_text('{"poster_format": "bmp", "font_size": 14}', encoding="utf-8")
+    assert settings.load() == settings.Settings(font_size=14)
+
+
 def test_text_size_is_remembered():
     assert settings.Settings().font_size is None  # the system's size
     settings.save(settings.Settings(font_size=14))

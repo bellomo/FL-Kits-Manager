@@ -1,11 +1,14 @@
-"""The shirts of many kits drawn at once, each with the collar the game gives it (shirt.py), by several processes."""
+"""The shirts of many kits drawn at once, each with the collar the game gives it (shirt.py).
+
+By threads, not by processes: numpy and Pillow let them work side by side, they start at once and share what is read
+of the collars. A small picture is drawn at half the size: four times faster, and it looks the same."""
 
 import functools
 import re
 import struct
 import threading
 import zlib
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from PIL import Image, ImageFilter
@@ -16,6 +19,7 @@ from flkm.game.kits import Kit
 from flkm.photokit import fm
 from flkm.posters import shirt, turned
 
+SMALL = 450  # pixels: kits up to this high are drawn at half the size, still larger than they are shown
 PARAMETERS = "common/character0/model/character/uniform/team/UniformParameter.bin"
 _RECORD = re.compile(rb"(\d+)_DEF_(\d)(?:st|nd|rd|th)(_realUni)?\.bin")
 _COLLAR = re.compile(r"^\s*Collar\s*=\s*(\d+)", re.MULTILINE)
@@ -84,15 +88,22 @@ SHAPES = {"shirt": (1.0, 0.9), "shorts": (0.74, 0.64), "socks": (0.44, 0.4)}  # 
 APART = 0.03  # between the front and the back of a kit, for one 1 high: the sleeves do not touch
 
 
+def _texture(data: bytes, size: int) -> Image.Image:
+    """the kit's texture, that many pixels wide: the smaller picture in the file itself when there is one"""
+    tex = ftex.parse(data)
+    mip = next((m.index for m in tex.mips if (tex.width >> m.index, tex.height >> m.index) == (size, size)), 0)
+    im = ftex.to_image(tex, mip, opaque=True)
+    return im if im.size == (size, size) else im.resize((size, size), Image.LANCZOS)
+
+
 def draw(job) -> Image.Image:
     """a kit; of two views (its front and its back) the second is beside the first, a little apart"""
     data, collar, height, views = job
-    im = ftex.to_image(ftex.parse(data), opaque=True)
-    if im.size != (fm.TEXELS, fm.TEXELS):
-        im = im.resize((fm.TEXELS, fm.TEXELS), Image.LANCZOS)
+    step = 2 if height <= SMALL else 1
+    im = _texture(data, fm.TEXELS // step)
     made = []
     for view in views:
-        s = view(im, collar)
+        s = view(im, collar, step=step)
         s = s.resize((round(s.width * height / s.height), height), Image.LANCZOS)
         made.append(s.filter(ImageFilter.UnsharpMask(1.2, 60, 2)))
     if len(made) == 1:
@@ -106,23 +117,22 @@ def draw(job) -> Image.Image:
 
 
 class Shirts:
-    """draws kits with that many processes (1: in this one); several threads may ask at once"""
+    """draws kits that many at the same time; several threads may ask at once"""
 
     def __init__(self, files, jobs: int = 1, view: View = View()):
         cloth.ready(files)
         self.files, self.own, self.lock = files, game_collars(files), threading.Lock()
         self.view = view
-        self.pool = ProcessPoolExecutor(jobs, initializer=cloth.ready) if jobs > 1 else None
+        self.pool = ThreadPoolExecutor(jobs)
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_) -> None:
-        if self.pool:
-            self.pool.shutdown(cancel_futures=True)
+        self.pool.shutdown(cancel_futures=True)
 
     def make(self, kits: list[Kit], height: int) -> list[Image.Image]:
-        run = self.pool.map if self.pool else map
+        run = self.pool.map
         collars = [collar_of(k, self.own) for k in kits]
         with self.lock:
             real, views = {}, []

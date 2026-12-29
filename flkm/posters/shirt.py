@@ -6,6 +6,7 @@ collar_NNN is worn with the shirt (mannequin.py) and every pixel of the neck tak
 uses them."""
 
 import functools
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ S = fm.SIZE * K
 AX = fm.AXIS
 N, SIDE, MID = 1400, 0.32, 1.49  # the view of the neck: pixels, side and the centre's height in metres
 TOP, HALF = 125, 75  # the part of the template round the neck: rows from the top, columns beside the axis
+_MAPS = threading.Lock()
 
 
 def _inverse(pixels, us, vs):
@@ -32,8 +34,13 @@ def _inverse(pixels, us, vs):
     return f((gx + 0.5) / K - 0.5, (gy + 0.5) / K - 0.5)
 
 
-@functools.cache
 def _maps():
+    with _MAPS:  # asked by many threads at once: made by the first
+        return _made_maps()
+
+
+@functools.cache
+def _made_maps():
     """(the texel u, v of each pixel; inside the outline; shades)"""
     body = _inverse(fm.body_pixels, np.arange(560, 1490, 8), np.arange(fm.SHOULDER, 1900, 8))
     right = _inverse(fm._right_sleeve, np.arange(1270, 1575, 5), np.arange(fm.SHOULDER - 24, 1225, 5))
@@ -171,7 +178,7 @@ def measured(files, collars, run=map) -> dict[int, int]:
     return real
 
 
-@functools.lru_cache(8)
+@functools.lru_cache(32)
 def _collar(n):
     with np.load(cache() / f"{n}.npz") as z:
         return {k: z[k] for k in z.files}

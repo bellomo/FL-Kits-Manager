@@ -1,10 +1,10 @@
 """The page of the posters: one window, that stays open beside the app.
 
 At first it sums up what was chosen, a poster for each league with its teams, and asks how the kits are to be shown: the
-shirt alone or with the shorts and the socks, from the front, from behind or both, straight or turned a little; and the
-folder. Start turns it into the progress of the work (make_poster.make_chosen, in a thread): each poster waiting,
-working, done, failed and why, or cancelled. Beside it the posters of the folder can be looked at (poster_view.py): each
-new one is shown as soon as it is done. Closing the window does not stop the work."""
+shirt alone or with the shorts and the socks, from the front, from behind or both, straight or turned a little; the
+format of the files and the folder. Start turns it into the progress of the work (make_poster.make_chosen, in a
+thread): each poster waiting, working, done, failed and why, or cancelled. Beside it the posters of the folder can be
+looked at (poster_view.py): each new one is shown as soon as it is done. Closing the window does not stop the work."""
 
 import threading
 from collections.abc import Callable
@@ -47,6 +47,11 @@ SIDES = {  # View.sides -> the same
     ("back",): ("Back", "The kits seen from behind, with the sponsors of the back"),
     ("front", "back"): ("Front and back", "Each kit twice, from the front and from behind: smaller"),
 }
+KINDS = {  # the format of the files (settings.POSTER_FORMATS) -> the same
+    "png": ("PNG", "Nothing is lost: about 4 MB for the poster of a league"),
+    "webp": ("WebP", "About six times smaller than PNG, and the eye sees no difference"),
+    "jpg": ("JPEG", "About three times smaller than PNG: every program opens it"),
+}
 COLOURS = {"done": "#2e7d32", "failed": "#c62828", "cancelled": "#808080"}
 
 
@@ -60,13 +65,14 @@ class _Signals(QObject):
 
 
 class PosterWindow(QDialog):
-    """work(ids of the teams, view, folder, tell, stop) makes the posters, in a thread of its own: tell(Poster) says how
-    each goes, stop (an Event) ends it"""
+    """work(ids of the teams, view, folder, format, tell, stop) makes the posters, in a thread of its own: tell(Poster)
+    says how each goes, stop (an Event) ends it"""
 
     begun = Signal()  # Start: the choice was carried out
     folder_used = Signal(str)  # Start, or a folder chosen: the one to begin with the next time
+    kind_used = Signal(str)  # Start: the same, of the format of the files
 
-    def __init__(self, work: Callable, parent: QWidget | None = None, folder: str = ""):
+    def __init__(self, work: Callable, parent: QWidget | None = None, folder: str = "", kind: str = "png"):
         super().__init__(parent)
         self.setWindowTitle("Posters")
         self.setMinimumSize(1100, 560)
@@ -94,6 +100,8 @@ class PosterWindow(QDialog):
         self.turned_box = QCheckBox("Turned a little")
         self.turned_box.setToolTip("Towards the left sleeve, to show its sponsor too; else straight")
         grid.addWidget(self.turned_box, 2, 1, 1, 3)
+        self.kind_buttons = self._radios(grid, 3, "Files", KINDS)
+        self.kind_buttons[kind].setChecked(True)
         self.folder_row = QWidget()
         row = QHBoxLayout(self.folder_row)
         row.setContentsMargins(0, 0, 0, 0)
@@ -183,6 +191,9 @@ class PosterWindow(QDialog):
         )
         return View(wear, sides, self.turned_box.isChecked())
 
+    def kind(self) -> str:
+        return next(k for k, b in self.kind_buttons.items() if b.isChecked())
+
     def folder(self) -> Path | None:
         text = self.folder_edit.text().strip()
         return Path(text) if text else None
@@ -231,8 +242,9 @@ class PosterWindow(QDialog):
         self._show_state()
         self.begun.emit()
         self.folder_used.emit(str(self.folder()))
+        self.kind_used.emit(self.kind())
         ids = [t.id for teams in self.leagues.values() for t in teams]
-        args = ids, self.view(), self.folder(), self.signals.said.emit, self.stop
+        args = ids, self.view(), self.folder(), self.kind(), self.signals.said.emit, self.stop
         threading.Thread(target=self._work, args=args, daemon=True).start()
 
     def _work(self, *args) -> None:
