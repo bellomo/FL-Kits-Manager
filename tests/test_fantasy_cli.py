@@ -8,6 +8,7 @@ import pytest
 from fake_cloth import wear
 from fake_fantasy import logos, make, painted
 from PIL import Image
+from test_fantasy_job import small
 from test_fantasy_logofiles import word
 
 from flkm import cli, fantasy_cli, mannequin, status
@@ -75,27 +76,38 @@ def test_every_step_from_the_scan_to_the_game_and_back(run, monkeypatch):
 
 
 def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
-    def paint_group(job):  # small pictures: what the painting gives is tested above
-        _, out, _, group = job
-        for t, slots in group:
-            made = out / str(t["id"])
-            made.mkdir(parents=True, exist_ok=True)
-            for s in slots:
-                Image.new("RGB", (256, 256), "navy").save(made / f"{s}.png")
-            (made / "kit.json").write_text(json.dumps({s: {"collar": 20} for s in ("p1", "p2", "p3", "g1", "g2")}))
-        return [(t["id"], None) for t, _ in group]
-
-    monkeypatch.setattr(painting, "paint_group", paint_group)
+    monkeypatch.setattr(painting, "paint_group", small(trouble=(102,)))
     before = run.map.read_bytes()
     logos(run.data)
     monkeypatch.setattr(mannequin, "use", lambda files: True)
     argv = ("make", "--offline", "--league", "first league")  # capitals do not count
     code, said = run(*argv)
-    assert code == 0 and "nothing is in the game" in said[-1]
-    steps = ["== scan", "== prepare", "== paint", "== sheet", "== build"]
-    assert [s for s in said if s.startswith("==")] == steps
+    assert code == 1 and "nothing is in the game" in said[-1] and "1 with something wrong" in said[-1]
+    assert "== Serbia: painting First League" in said and "  102 Real Test: failed: ValueError: no" in said
+    assert any(s.startswith("  103 Ghost: skipped: ") for s in said)
+    assert "  101 Rudar Test: unreadable: p2: hard to read, sponsor" in said
+    assert (run.data / "fantasy/Serbia/sheets/kits_1.png").is_file()
     assert (run.data / "fantasy/Serbia/install/Serbia/First League/Rudar Test/p1/config.txt").is_file()
     assert run.map.read_bytes() == before and not (run.map.parent / install.TOP).exists()
+
+
+def test_one_team_and_what_there_is_not_to_make(run, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", small())
+    monkeypatch.setattr(mannequin, "use", lambda files: True)
+    logos(run.data)
+    code, said = run("make", "--offline", "--team", "102", "--country", "Serbia")
+    assert code == 0 and "  102 Real Test: done: p3, g1, g2" in said and not any("101" in s for s in said)
+    assert "  102 Real Test: done: p1, p2, p3, g1, g2" in run("make", "--offline", "--team", "102", "--real")[1]
+    assert run("make", "--offline", "--team", "103")[1][-1].startswith("nothing to make")
+    assert "no such team" in run("make", "--offline", "--league", "Nowhere")[1][0]
+
+
+def test_a_site_that_does_not_answer_is_said(run):
+    said = []
+    command = fantasy_cli.Command(fantasy_cli.parse_args(["make"]), said.append)
+    command._heard(fantasy_cli.job.Wait("a.org", 40), {})
+    command._heard(fantasy_cli.job.Team(1, "working", "painting p1"), {1: "A"})
+    assert said == ["  a.org does not answer: asked again in 40 s"]
 
 
 def test_a_league_by_itself(run):
@@ -258,7 +270,7 @@ def test_what_prepare_leaves_out_is_said(run):
 def test_the_fonts_cut_again_from_the_game_are_used_in_place_of_the_apps(run, monkeypatch):
     used = []
     monkeypatch.setattr(fantasy_cli.fontstore, "give", lambda teams, info: used.append(len(info)) or {101: None})
-    monkeypatch.setattr(fantasy_cli, "build_team", lambda job: (101, None))
+    monkeypatch.setattr(fantasy_cli.job, "build_team", lambda job: (101, None))
     painted(run.data)
     assert run("build")[0] == 0
     assert run("fonts") == (0, ["2 fonts"])
@@ -313,7 +325,7 @@ def test_defaults():
         ["paint", "--replay"],
         ["paint", "--seed", "-1"],
         ["paint", "--jobs", "0"],
-        ["make", "--team", "1"],
+        ["make", "--replay", "--out", "x"],
         ["prepare", "--again", "--league", "A"],
     ],
 )

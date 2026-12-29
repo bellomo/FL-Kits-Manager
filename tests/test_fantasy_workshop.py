@@ -115,7 +115,7 @@ def test_teams_by_what_they_have(work):
         ("coherent", "Serbia"): [(102, ["p3", "g1", "g2"])],
         ("fantasy", "Serbia"): [(101, workshop.ALL)],
     }
-    assert work.skipped == ["103 Ghost: the game's own kits, no kitserver folder"]
+    assert work.skipped == [(103, "Ghost", "the game's own kits, no kitserver folder")]
     assert work.teams(GENERIC, ["Mali"]) == {}
     assert work.teams({"102": {"p4": "S"}}) == {}  # nothing of what is made
 
@@ -167,7 +167,7 @@ def test_teams_that_cannot_be_prepared(work, monkeypatch):
     work.country("fantasy", "Serbia", rows)
     monkeypatch.setattr(workshop.coherent, "team_of", lambda *a: None)
     work.country("coherent", "Serbia", [rows[0]])
-    assert [s.split(": ")[1] for s in work.skipped] == [
+    assert [why for *_, why in work.skipped] == [
         "no crest in the game",
         "no kit to read its colours from",
         "its real shirts cannot be read",

@@ -100,10 +100,14 @@ def _team(job) -> tuple[int, dict]:
     return team_id, dict(sorted(found.items(), key=lambda x: (x[0][0] == "g", x[0])))
 
 
-def scan(kit_map, pool) -> dict[int, dict[str, str]]:
+def scan(kit_map, pool, only=None) -> dict[int, dict[str, str]]:
     """team id -> {generic shirt: why}, only teams with one; kit_map without the fantasy lines (install.base_map);
-    pool: something with map (a process pool)"""
+    pool: something with map (a process pool); only: these teams (None: all)"""
     made = {e.folder for e in kit_map.entries.values() if e.drawn}
     drawn = drawn_files(kit_map.kits_folder, made)
-    jobs = [(t, kit_map.path_of(t), drawn) for t in kit_map.entries if kit_map.path_of(t).is_dir()]
+    jobs = [
+        (t, kit_map.path_of(t), drawn)
+        for t in kit_map.entries
+        if (only is None or t in only) and kit_map.path_of(t).is_dir()
+    ]
     return {t: found for t, found in pool.map(_team, jobs) if found}

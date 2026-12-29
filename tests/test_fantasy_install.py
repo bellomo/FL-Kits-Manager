@@ -105,6 +105,19 @@ def test_the_other_teams_never_change(monkeypatch):
         install.with_teams(['2, "B"', ""], {1: (Path("X"), "n")})
 
 
+def test_which_kits_of_a_folder_are_invented(tmp_path):
+    for s in ("p1", "p3", "g1", "other"):
+        (tmp_path / s).mkdir()
+    (tmp_path / "p3" / install.MARK).write_text("")
+
+    def found(line):
+        return install.fantasy_slots(kitmap.parse(line).entries[1], tmp_path)
+
+    assert found('1, "FantasyKits\\X"   # X - fantasy kit') == ["g1", "p1", "p3"]
+    assert found('1, "FantasyKits\\X"   # X - fantasy: p3, g1 | was: "fan\\X"') == ["g1", "p3"]
+    assert found('1, "FLKitsManager\\1 X"') == ["p3"]  # the app's mark
+
+
 def test_no_map_and_names_of_folders(tmp_path):
     assert install.read(tmp_path / "none.txt") == [""]
     assert install.map_file(tmp_path / "game").parts[-3:] == ("content", "kits", "map.txt")

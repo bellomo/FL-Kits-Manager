@@ -13,8 +13,11 @@ Two kinds of teams:
 
 ## The steps
 
-`make` runs them all in order, from `scan` to `build`, and leaves the game as it is:
-`install` is always a command of its own. With `--league` every step works on that league only. `prepare` then keeps the
+`make` does them all but `install` (`job.py`: a country at a time, several teams at once) and leaves the game as it is.
+It starts from the kits the teams wear now: the fake ones are made; with `--redo` also those that are fantasy already
+(their colours come from the kits under them), with `--real` every kit. `--team` makes only those teams: the others of
+the league stay as they are, and what they have (sponsors, makers, motifs, designs) counts as given. A team that fails
+does not stop the others. `install` is always a command of its own. With `--league` every step works on that league only. `prepare` then keeps the
 other leagues of the country's `teams.json`, and counts their sponsors, makers and motifs as used.
 
 | Step | Reads | Makes (in the data folder) |

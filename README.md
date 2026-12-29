@@ -509,7 +509,9 @@ All the steps in one command, for a league; nothing goes into the game until `in
 .\.venv\Scripts\python -m flkm fantasy install --country Mali --league "Ligue 1 Mali"   # after a look at the sheets
 ```
 
-`make` runs `scan`, `prepare`, `paint`, `sheet` and `build`. One by one, for a country:
+`make` goes from the fake kits the teams wear now to the folders ready for the game, with the control sheets; it says
+the problems as it goes. `--team 123,456` makes only those teams (the others of the league stay as they are),
+`--redo` also the kits that are fantasy already, `--real` every kit, the real ones too. One by one, for a country:
 
 ```powershell
 $game = "D:\Program Files\SP Football Life 2027"
@@ -661,6 +663,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/posters/shirts.py`, `shirt.py`, `turned.py`, `art.py` | Posters: many shirts at once; a shirt from its texture with the game's collar, from the front or turned; background, lettering and banner |
 | `flkm/status.py` | The `status` command: which kits every team has and from where, by league |
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
+| `flkm/fantasy/job.py` | Fantasy kits for the teams chosen, from what they wear to the folders ready: progress, problems, stop |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
 | `flkm/fantasy/recipes.py`, `prints.py`, `drawn.py`, `traced.py`, `patterns.py`, `masks.py`, `variants.py`, `motifs.py`, `drawings.py`, `cloth.py`, `fabric.py`, `signs.py`, `details.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, each maker's own signs, labels, seams, stars and the other small things, the cloth's grain, the finished texture |

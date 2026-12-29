@@ -11,6 +11,7 @@ A country's folder may be anywhere one or two levels under the data folder; team
 before teams.json."""
 
 import json
+from concurrent.futures import Future
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +43,24 @@ from flkm.photokit import kitfolder, texture
 
 ALL = list(KITS)
 WHITE, DARK, GOLD = (np.array(c, float) for c in ((244, 244, 242), (22, 23, 26), (212, 175, 55)))
+
+
+class Inline:
+    """a pool of one: in this process"""
+
+    def map(self, f, jobs):
+        return map(f, jobs)
+
+    def submit(self, f, job) -> Future:
+        done = Future()
+        done.set_result(f(job))
+        return done
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
 
 
 def ready(data: Path) -> None:
@@ -147,12 +166,14 @@ def club_colours(kit: dict[str, dict], crest: Image.Image) -> dict[str, str]:
 class Prepare:
     """from the generic shirts of scan.json to the teams.json of each country"""
 
-    def __init__(self, data: Path, game: Path, web: Web, say=print, banks=False):
+    def __init__(self, data: Path, game: Path, web: Web, say=print, banks=False, sources=None):
+        """sources: team id -> the folder its real shirts are read in, when it is not the one of the map"""
         self.data, self.web, self.say = data, web, say
         self.catalog = catalog.load(game)
         self.map = install.base_map(install.map_file(game))
+        self.sources = sources or {}
         self.chooser = brands.Chooser(web, data / "logos", say, banks)
-        self.skipped: list[str] = []
+        self.skipped: list[tuple[int, str, str]] = []  # (id, name, why) of the teams left out
         self.letters: set[str] = set()  # the companies written in letters
         self.counted: set[int] = set()  # the teams of beside
         self.motifs: dict[tuple[str, str], dict] = {}  # (country, league) -> what cities.motif keeps
@@ -186,7 +207,7 @@ class Prepare:
                 continue
             folder = self.map.path_of(t.id)
             if folder is None or not folder.is_dir():
-                self.skipped.append(f"{t.id} {t.name}: the game's own kits, no kitserver folder")
+                self.skipped.append((t.id, t.name, "the game's own kits, no kitserver folder"))
                 continue
             todo = [s for s in (*SHIRTS, "g1") if s in todo]
             todo += ["g2"] if "g1" in todo else []  # the goalkeeper's two are of one design
@@ -201,7 +222,7 @@ class Prepare:
     def _crest(self, team: dict, folder: Path) -> Image.Image | None:
         found = logos.find_crest(self.catalog.files, team["id"])
         if not found:
-            self.skipped.append(f"{team['id']} {team['name']}: no crest in the game")
+            self.skipped.append((team["id"], team["name"], "no crest in the game"))
             return None
         crest = crests.off_paper(logos.picture(found).convert("RGBA"))
         file = folder / "crests" / f"{team['id']}.png"
@@ -209,20 +230,29 @@ class Prepare:
         crest.save(file)
         return crest
 
-    def country(self, kind: str, country: str, teams: list[dict], leagues=None) -> Path:
+    def country(self, kind: str, country: str, teams: list[dict], leagues=None, among=False) -> Path:
         """one country's teams.json (and crests); corrections included. leagues: only those are made anew, the others
-        prepared before stay"""
+        prepared before stay; among: only these teams are, all the others stay (and none of these is of the other kind
+        any more)"""
         folder = self.data / kind / install.safe(country)
         ready_ = [(t, crest) for t in teams if (crest := self._crest(t, folder))]
         made = self._invented(ready_) if kind == "fantasy" else self._coherent([t for t, _ in ready_])
         file = folder / "teams.json"
-        if leagues and file.is_file():
-            before = json.loads(file.read_text(encoding="utf-8"))
-            made = sorted(
-                [*(t for t in before if not in_league(t, leagues)), *made], key=lambda t: (t["league"], t["id"])
-            )
-        write(file, made)
+        if among:
+            ids = {t["id"] for t in teams}
+            made += [t for t in _rows(file) if t["id"] not in ids]
+            other = self.data / ("coherent" if kind == "fantasy" else "fantasy") / folder.name / "teams.json"
+            if any(t["id"] in ids for t in _rows(other)):
+                write(other, [t for t in _rows(other) if t["id"] not in ids])
+        elif leagues:
+            made += [t for t in _rows(file) if not in_league(t, leagues)]
+        write(file, sorted(made, key=lambda t: (t["league"], t["id"])) if among or leagues else made)
         return folder
+
+    def _under(self, team_id: int) -> Path:
+        """where the colours of the club are read: the kits under the invented ones, while they are there"""
+        folder = self.map.path_of(team_id)
+        return folder if folder and folder.is_dir() else self.sources.get(team_id, folder)
 
     def _invented(self, teams) -> list[dict]:
         chosen = self.chooser.choose([t for t, _ in teams])
@@ -230,10 +260,10 @@ class Prepare:
             self.letters |= {row["brand_info"][s]["name"] for s in corrections.MARKS if "text" in row.get(s, {})}
         out = []
         for t, crest in teams:
-            found = {k.slot: k for k in kits.folder_kits(t["id"], self.map.path_of(t["id"]), "")}
+            found = {k.slot: k for k in kits.folder_kits(t["id"], self._under(t["id"]), "")}
             colours = kit_colours(found)
             if not colours:
-                self.skipped.append(f"{t['id']} {t['name']}: no kit to read its colours from")
+                self.skipped.append((t["id"], t["name"], "no kit to read its colours from"))
                 continue
             town = cities.motif(self.web, t["name"], self.web.iso_of(t["country"]), self._motifs(t))
             row = t | {"colours": club_colours(colours, crest), "motif": town} | chosen[t["id"]]
@@ -304,14 +334,18 @@ class Prepare:
         out = []
         for t in teams:
             hand = corrections.coherent(t["id"])
-            folder, marks = self.map.path_of(t["id"]), self.data / "logos"
+            folder, marks = self.sources.get(t["id"]) or self.map.path_of(t["id"]), self.data / "logos"
             made = coherent.team_of(t, folder, t["todo"], hand, logos_of(self.data), marks)
             if made is None:
-                self.skipped.append(f"{t['id']} {t['name']}: its real shirts cannot be read")
+                self.skipped.append((t["id"], t["name"], "its real shirts cannot be read"))
                 continue
             made["plans"] = {s: {k: runs._plain(v) for k, v in p.items()} for s, p in made["plans"].items()}
             out.append(made)
         return out
+
+
+def _rows(file: Path) -> list[dict]:
+    return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else []
 
 
 def kit_real(folder: Path, todo) -> bool:

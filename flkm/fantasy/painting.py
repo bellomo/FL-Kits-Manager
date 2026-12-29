@@ -19,6 +19,26 @@ from flkm.fantasy.workshop import in_league, logos_of, teams_of
 SHARES, KEEPERS, COHERENT = 3, 30, 12
 
 
+_listener: dict = {"said": lambda what: None, "stopped": lambda: False}
+
+
+def listen(said, stopped) -> None:
+    """in this process: said((team id, slot)) hears of every kit as it begins, stopped() ends a run between two kits"""
+    _listener.update(said=said, stopped=stopped)
+
+
+def remembered(folder: Path, league: str, ids, kind: str) -> dict | None:
+    """what a run for some teams of a league must know of the others, painted before: their last run's memory (kind: p
+    the shirts, g the keepers), all but its very last kit; None without others"""
+    found = []
+    for t in teams_of(folder):
+        file = folder / "out" / str(t["id"]) / "memory.json"
+        if t["league"] == league and t["id"] not in ids and file.is_file():
+            known = json.loads(file.read_text(encoding="utf-8"))
+            found += [m for s, m in known.items() if s[0] == kind]
+    return max(found, key=lambda m: sum(n for *_, n in m["used"]), default=None)
+
+
 def _by_league(teams) -> list[list[dict]]:
     leagues: dict = {}
     for t in teams:
@@ -30,10 +50,10 @@ def _parts(teams, n) -> list[list[dict]]:
     return [teams[i : i + n] for i in range(0, len(teams), n)]
 
 
-def groups(folder: Path, what="all", alone=False, leagues=None) -> tuple[list, list]:
+def groups(folder: Path, what="all", alone=False, leagues=None, ids=None) -> tuple[list, list]:
     """(shirts, keepers): each a list of runs, a run [(team, slots)]; keepers come after the shirts. what: all, shirts
-    or keepers; leagues: only theirs (None: all)"""
-    teams = [t for t in teams_of(folder) if in_league(t, leagues)]
+    or keepers; leagues: only theirs (None: all); ids: only these teams (None: all)"""
+    teams = [t for t in teams_of(folder) if in_league(t, leagues) and (ids is None or t["id"] in ids)]
     if any("plans" not in t and not set(SHIRTS) <= set(t["todo"]) for t in teams):
         raise FantasyError(f"{folder}: prepared without the plans of the real shirts: run the prepare step again")
     invented = [t for t in teams if "plans" not in t]
@@ -64,13 +84,19 @@ def _known(run: Run, team: dict, slots, out: Path) -> None:
 
 
 def paint_group(job) -> list[tuple[int, str | None]]:
-    """one run: [(team id, what went wrong or None)]"""
-    data, out, seed, group = job
+    """one run: [(team id, what went wrong or None)]; a stopped one leaves out the teams it did not finish. A fifth
+    part of the job: what it remembers from the start (remembered)"""
+    data, out, seed, group, *memory = job
     run, logos, done = Run(seed), logos_of(data), []
+    if memory and memory[0]:
+        run = Run.recall(memory[0] | {"seed": seed, "plans": {}}, 0)
     for team, slots in group:
         try:
             _known(run, team, slots, out)
             for s in slots:
+                if _listener["stopped"]():
+                    return done
+                _listener["said"]((team["id"], s))
                 paint.paint(run, team, s, out, logos)
             done.append((team["id"], None))
         except Exception:  # noqa: BLE001 one team's trouble must not stop the others

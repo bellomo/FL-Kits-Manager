@@ -1,0 +1,351 @@
+"""The work on the teams chosen (fantasy/job.py), on a fake game: what they wear, what is made, what is said."""
+
+import json
+import threading
+from concurrent.futures import Future
+
+import pytest
+from fake_cloth import wear
+from fake_fantasy import logos, make
+from PIL import Image
+
+from flkm import catalog
+from flkm.fantasy import FantasyError, cloth, install, job, painting, workshop
+from flkm.fantasy.job import Options, Problem, Step, Team, Wait
+from flkm.fantasy.plan import KITS
+from flkm.game import kitmap
+
+SHIRTS = ("p1", "p2", "p3")
+
+
+def small(painted_teams=None, trouble=()):
+    """in place of the painting: small pictures, and a word for the listener as the real one has"""
+
+    def paint_group(work):
+        _, out, seed, group, *memory = work
+        done = []
+        for t, slots in group:
+            made = out / str(t["id"])
+            made.mkdir(parents=True, exist_ok=True)
+            file = made / "kit.json"
+            known = json.loads(file.read_text()) if file.is_file() else {}
+            for s in slots:
+                if painting._listener["stopped"]():
+                    return done
+                painting._listener["said"]((t["id"], s))
+                Image.new("RGB", (256, 256), "navy").save(made / f"{s}.png")
+                known[s] = {"collar": 20, "lost": {"sponsor": ["mono", 0.5]} if s == "p2" else {}}
+            file.write_text(json.dumps(known))
+            if painted_teams is not None:
+                painted_teams.append((t["id"], slots, seed, memory[0]))
+            done.append((t["id"], "Traceback\n  in x\nValueError: no" if t["id"] in trouble else None))
+        return done
+
+    return paint_group
+
+
+@pytest.fixture
+def world(game, tmp_path, monkeypatch):
+    wear(monkeypatch, whole=True)
+    make(game, monkeypatch)
+    monkeypatch.setattr(cloth, "ready", lambda files=None: None)
+    data = tmp_path / "data"
+    logos(data)
+
+    def looks(**more):
+        return job.looks(game, catalog.load(game).teams, **more)
+
+    def run(chosen=None, options=Options(), get=None, **more):
+        said = []
+        chosen = looks().values() if chosen is None else chosen
+        work = job.Job(game, data, chosen, options, said.append, jobs=1, get=get, **more)
+        made = work.run()
+        return made, said
+
+    run.looks, run.game, run.data, run.map = looks, game, data, install.map_file(game)
+    yield run
+    painting.listen(lambda what: None, lambda: False)
+
+
+def last(said) -> dict:
+    """team -> its last word"""
+    return {e.id: (e.state, e.text) for e in said if isinstance(e, Team)}
+
+
+# ---------------------------------------------------------------- what the teams wear
+
+
+def test_what_the_teams_wear_now(world):
+    looks = world.looks()
+    gen, real, ghost = looks[101], looks[102], looks[103]
+    assert (gen.fake, gen.fantasy, gen.real) == (("p1", "p2", "g1"), (), ())
+    assert (real.fake, real.real) == (("p3", "g1"), ("p1",))
+    assert gen.text() == "fake: p1, p2, g1" and real.text() == "fake: p3, g1 · real: p1"
+    assert ghost.folder is None and ghost.text() == "the game's own kits"
+    known = world.looks(generic={101: {"p1": "S"}})  # a scan made before: the kits are not looked at again
+    assert known[101].fake == ("p1",) and known[101].real == ("g1", "p2")[::-1]
+
+
+def test_the_kits_already_fantasy_are_known(world):
+    folder = world.map.parent / "gen"
+    (folder / "p1" / install.MARK).write_text("")
+    assert world.looks()[101].fantasy == ("p1",) and world.looks()[101].fake == ("p2", "g1")
+
+
+def test_which_kits_are_made():
+    def todo(look, **options):
+        return Options(**options).todo(look)
+
+    def look(folder="there", **kits):
+        return job.Look(1, "A", "L", "C", **kits, folder=folder)
+
+    mixed = look(fake=("p3", "g1"), real=("p1", "p2"))
+    assert todo(mixed) == ("p3", "g1", "g2")  # the goalkeeper's two are of one design
+    assert todo(mixed, real=True) == tuple(KITS)
+    assert todo(look(fake=("p3",), real=("p1", "g1"))) == ("p3",)
+    assert todo(look(fake=("p1", "p2"), real=("g1",))) == tuple(KITS)  # no shirt of its own stays
+    done = look(fantasy=SHIRTS, fake=("g1",))
+    assert todo(done) == ("g1", "g2") and todo(done, fantasy=True) == tuple(KITS)
+    assert todo(look(real=SHIRTS)) == () == todo(look(folder=None), real=True)
+    assert todo(look(fake=("p4",), real=("p1",))) == ()  # a kit that is not among those made
+    why = Options().why_not
+    assert why(look(folder=None)) == job.NO_FOLDER and "real kits" in why(look(real=SHIRTS))
+    assert why(look(fantasy=SHIRTS)) == "fantasy kits already"
+
+
+# ---------------------------------------------------------------- the work
+
+
+def test_from_the_teams_chosen_to_their_folders(world, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", small())
+    before = world.map.read_bytes()
+    made, said = world()
+    assert last(said) == {
+        101: ("done", ", ".join(KITS)),
+        102: ("done", "p3, g1, g2"),
+        103: ("skipped", job.NO_FOLDER),
+    }
+    assert (made[101].whole, made[102].whole) == (True, False)
+    assert (made[101].built / "p3" / "config.txt").is_file() and (made[102].built / "p1").is_dir()
+    assert made[101].pictures.name == "101" and made[102].slots == ("p3", "g1", "g2")
+    assert world.map.read_bytes() == before and not (world.map.parent / install.TOP).exists()
+    assert "Serbia: painting First League" in [e.text for e in said if isinstance(e, Step)]
+    assert Team(101, "working", "painting p1") in said
+    problems = [e for e in said if isinstance(e, Problem)]
+    assert Problem(101, "unreadable", "p2: hard to read, sponsor") in problems
+
+
+def test_only_the_teams_chosen_are_touched(world, monkeypatch):
+    painted = []
+    monkeypatch.setattr(painting, "paint_group", small(painted))
+    world()
+    folder = world.data / "fantasy" / "Serbia"
+    rows = json.loads((folder / "teams.json").read_text(encoding="utf-8"))
+    mate = rows[0] | {"id": 7, "name": "Mate"}
+    workshop.write(folder / "teams.json", [*rows, mate])
+    memory = {"seed": 3, "used": [["rc", "sash", 2]], "colours": {}, "plans": {}}
+    workshop.write(folder / "out" / "7" / "memory.json", {"p3": memory})
+    painted.clear()
+    asked = []
+    real = workshop.Prepare.beside
+    monkeypatch.setattr(workshop.Prepare, "beside", lambda self, *a: asked.append(real(self, *a)))
+    world([world.looks()[101]], Options(seed=5))
+    assert asked == [1]  # what the mate has counts as given
+    assert [t["id"] for t in json.loads((folder / "teams.json").read_text(encoding="utf-8"))] == [7, 101]
+    shirts, keepers = painted
+    assert shirts == (101, ["p1", "p2", "p3"], 5, memory) and keepers[1] == ["g1", "g2"] and keepers[3] is None
+
+
+def test_every_kit_of_a_team_with_real_ones(world, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", small())
+    look = world.looks()[102]
+    assert world([look])[0][102].whole is False
+    made, _ = world([look], Options(real=True))
+    assert made[102].whole and made[102].slots == tuple(KITS)
+    rows = (world.data / "coherent" / "Serbia" / "teams.json").read_text(encoding="utf-8")
+    assert json.loads(rows) == []  # it is no longer one made like its real shirts
+
+
+def test_the_colours_come_from_the_kits_under_the_fantasy_ones(world, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", small())
+    made, _ = world([world.looks()[101]])
+    first = json.loads((world.data / "fantasy" / "Serbia" / "teams.json").read_text(encoding="utf-8"))
+    app = world.map.parent / kitmap.APP_FOLDER / "101 Rudar"
+    app.parent.mkdir()
+    made[101].built.rename(app)
+    for s in KITS:
+        (app / s / install.MARK).write_text("")
+    text = kitmap.with_app_block(world.map.read_text(encoding="utf-8-sig"), [(101, app.name)])
+    world.map.write_text(text, encoding="utf-8")
+    look = world.looks()[101]
+    assert look.fantasy == tuple(KITS) and look.folder == app
+    assert last(world([look])[1]) == {101: ("skipped", "fantasy kits already")}
+    assert install.base_map(world.map).entries[101].folder == "gen"
+    again, _ = world([look], Options(fantasy=True))
+    assert again[101].slots == tuple(KITS)
+    now = json.loads((world.data / "fantasy" / "Serbia" / "teams.json").read_text(encoding="utf-8"))
+    assert now[0]["colours"] == first[0]["colours"]
+
+
+def test_a_real_shirt_among_the_apps_kits_keeps_its_place_in_the_map(world):
+    app = world.map.parent / kitmap.APP_FOLDER / "101 Rudar"
+    (app / "p1").mkdir(parents=True)
+    text = kitmap.with_app_block(world.map.read_text(encoding="utf-8-sig"), [(101, app.name)])
+    world.map.write_text(text, encoding="utf-8")
+    assert install.base_map(world.map).path_of(101) == app
+    (app / "p1" / install.MARK).write_text("")
+    assert install.base_map(world.map).path_of(101).name == "gen"
+
+
+def test_colours_of_a_team_whose_kits_before_are_gone(world):
+    work = workshop.Prepare(world.data, world.game, None, sources={103: "there", 101: "other"})
+    assert work._under(103) == "there" and work._under(101).name == "gen"
+    assert work._under(5) is None
+
+
+# ---------------------------------------------------------------- what goes wrong
+
+
+def test_a_team_that_fails_does_not_stop_the_others(world, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", small(trouble=(102,)))
+    made, said = world()
+    assert last(said)[102] == ("failed", "ValueError: no") and list(made) == [101]
+    monkeypatch.setattr(job.kitfiles, "all_new", lambda *a: 1 / 0)
+    assert "ZeroDivisionError" in last(world([world.looks()[101]])[1])[101][1]
+
+
+def test_a_kit_that_was_not_painted(world, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", lambda work: [(t["id"], None) for t, _ in work[3]])
+    assert last(world([world.looks()[101]])[1])[101] == ("failed", f"not painted: {', '.join(KITS)}")
+
+
+def test_a_country_that_cannot_be_prepared(world, monkeypatch):
+    def country(*a, **k):
+        raise FantasyError("trouble")
+
+    monkeypatch.setattr(workshop.Prepare, "country", country)
+    assert last(world()[1])[101] == ("failed", "trouble")
+
+
+def test_a_team_left_out_while_it_is_prepared(world, monkeypatch):
+    monkeypatch.setattr(workshop.coherent, "team_of", lambda *a: None)
+    monkeypatch.setattr(painting, "paint_group", small())
+    made, said = world()
+    assert last(said)[102] == ("skipped", "its real shirts cannot be read") and list(made) == [101]
+
+
+def test_nothing_to_make(world):
+    made, said = world([world.looks()[103]])
+    assert made == {} and said == [Team(103, "skipped", job.NO_FOLDER)]
+
+
+# ---------------------------------------------------------------- the user stops it; the sites
+
+
+def test_stopped_while_painting(world, monkeypatch):
+    stop = threading.Event()
+    kits = []
+
+    def paint(*a):
+        kits.append(a[2])
+        stop.set()
+
+    monkeypatch.setattr(painting.paint, "paint", paint)
+    made, said = world([world.looks()[101]], stop=stop)
+    assert kits == ["p1"] and made == {} and last(said) == {101: ("cancelled", "")}
+
+
+def test_stopped_before_it_begins(world):
+    stop = threading.Event()
+    stop.set()
+    assert last(world(stop=stop)[1])[101] == ("cancelled", "")
+
+
+def test_a_site_that_does_not_answer_is_said_and_can_be_left(world):
+    class Clock(threading.Event):
+        def wait(self, seconds=None):
+            waited.append(seconds)
+            return len(waited) > 2 or super().is_set()
+
+    waited, asked = [], []
+
+    def get(url, params=None, sleep=None, **more):
+        asked.append(url)
+        sleep(job.PAUSE)
+        sleep(40)
+        sleep(60)
+
+    said = world([world.looks()[101]], get=get, stop=Clock())[1]
+    waits = [e for e in said if isinstance(e, Wait)]
+    assert [w.seconds for w in waits] == [40, 60] and waits[0].site in asked[0]  # not the pause after an answer
+    assert last(said) == {101: ("cancelled", "")} and len(asked) == 1
+
+
+def test_a_logo_no_site_told_of(world):
+    said = []
+    work = job.Job(world.game, world.data, [], tell=said.append)
+    info = {"sponsor": {"name": "Alfa"}}
+    work._letters(
+        {"id": 1, "sponsor": {"text": "ALFA"}, "back_sponsor": {"logo": "x"}, "brand_info": info}, {"Alfa": 1}
+    )
+    assert said == [Problem(1, "letters", "chest: Alfa in letters, no site answered about its logo")]
+
+
+# ---------------------------------------------------------------- several processes
+
+
+class Halted:
+    """a pool whose jobs never end by themselves"""
+
+    def __init__(self):
+        self.futures = []
+
+    def submit(self, f, work):
+        self.futures.append(Future())
+        return self.futures[-1]
+
+
+def test_the_processes_are_told_to_stop(world, monkeypatch):
+    work = job.Job(world.game, world.data, [])
+    work.said, work.halt = job.queue.SimpleQueue(), threading.Event()
+    pool, group = Halted(), [({"id": 1}, ["p1"])]
+    leagues = {n: job._League({}, [[(n, group)], []]) for n in ("A", "B")}
+    monkeypatch.setattr(work, "_leagues", lambda places: leagues)
+    monkeypatch.setattr(work, "_fonts", lambda folders: ({}, None, {}))
+
+    def end_one():
+        work.stop.set()
+        pool.futures[0].set_result([])
+
+    timer = threading.Timer(0.4, end_one)
+    timer.start()
+    with pytest.raises(job.Stopped):
+        work._paint(pool, "Serbia", [])
+    assert work.halt.is_set() and pool.futures[1].cancelled()
+
+
+def test_real_processes_speak_and_work(world, monkeypatch):
+    """two processes: what they say comes back"""
+    monkeypatch.setattr(job, "_start", _listen)
+    work = job.Job(world.game, world.data, [], jobs=2)
+    with work._pool() as pool:
+        assert pool.submit(_speak, 7).result() is False
+        assert work.said.get(timeout=20) == (7, "p1")
+        work.halt.set()
+        assert pool.submit(_speak, 8).result() is True
+
+
+def _listen(data, said, stop):
+    painting.listen(said.put, stop.is_set)
+
+
+def test_a_process_is_ready_to_paint_before_it_works(world, monkeypatch):
+    ready, said = [], job.queue.SimpleQueue()
+    monkeypatch.setattr(workshop, "ready", ready.append)
+    job._start(world.data, said, threading.Event())
+    assert ready == [world.data] and _speak(3) is False and said.get() == (3, "p1")
+
+
+def _speak(n):
+    painting._listener["said"]((n, "p1"))
+    return painting._listener["stopped"]()

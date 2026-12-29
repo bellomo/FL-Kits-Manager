@@ -65,6 +65,19 @@ def world(tmp_path, monkeypatch):
     return data, [team(tmp_path, i) | {"todo": ALL} for i in (7, 8)]
 
 
+def test_a_run_begins_from_what_the_teams_painted_before_have(world, tmp_path):
+    data, (a, b) = world
+    folder = country(tmp_path, [a, b])
+    out = folder / "out"
+    painting.paint_group((data, out, 0, [(a, ["p1", "p2"])]))
+    first = painting.remembered(folder, b["league"], {8}, "p")
+    assert first["used"] and painting.remembered(folder, b["league"], {8}, "g") is None
+    assert painting.remembered(folder, b["league"], {7, 8}, "p") is None  # no others
+    assert painting.paint_group((data, out, 0, [(b, ["p1"])], first)) == [(8, None)]
+    known = json.loads((out / "8" / "memory.json").read_text())["p1"]["used"]
+    assert known == first["used"]  # what the other team has counts from the start
+
+
 def png(folder, t, s):
     return (folder / str(t) / f"{s}.png").read_bytes()
 

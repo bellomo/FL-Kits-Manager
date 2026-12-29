@@ -1,0 +1,416 @@
+"""Fantasy kits for the teams chosen, from the kits they wear to the folders ready for the game: what the window and
+`fantasy make` run. No Qt here, and nothing is written in the game.
+
+`looks` says what each team wears now (fake, fantasy already, real); Options.todo which of its kits are made. A Job
+prepares a country at a time (makers and sponsors are shared out among its teams), then paints and builds its leagues,
+several teams at once. It says what it does as it goes, to `tell`:
+
+  Step(text)                    what is being done now
+  Wait(site, seconds)           a site did not answer: asked again after that time (fetch tries 6 times, then goes on)
+  Team(id, state, text)         working, done, failed, skipped or cancelled; text: at what, or why
+  Problem(id, kind, text)       something to look at in a team that goes on: letters, unreadable
+
+`stop` (an Event) ends it between two kits, also while it waits for a site: the teams finished stay good, the others are
+cancelled. The other teams of a league are not touched: their makers, sponsors, motifs and designs count as given."""
+
+import multiprocessing
+import queue
+import threading
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from flkm.fantasy import FantasyError, cloth, corrections, fontstore, install, kitfiles, paint, painting, scan, workshop
+from flkm.fantasy.plan import KITS, SHIRTS
+from flkm.fantasy.web import PAUSE, Web, fetch
+from flkm.game import kitmap
+from flkm.game.files import GameFiles
+
+JOBS = 8
+NO_FOLDER = "the game's own kits: no kit folder to start from"
+PLACES = {  # where a mark is, for the user
+    "sponsor": "chest",
+    "back_sponsor": "back, under the number",
+    "top_sponsor": "back, over the number",
+    "sleeve_sponsor": "sleeve",
+    "second_sponsor": "chest, second",
+    "third_sponsor": "chest, third",
+    "shoulder_sponsor": "shoulders",
+    "shorts_sponsor": "shorts",
+    "shorts_back_sponsor": "shorts, behind",
+}
+
+
+class Stopped(Exception):
+    """the user stopped the work"""
+
+
+@dataclass(frozen=True)
+class Step:
+    text: str
+
+
+@dataclass(frozen=True)
+class Wait:
+    site: str
+    seconds: float
+
+
+@dataclass(frozen=True)
+class Team:
+    id: int
+    state: str
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class Problem:
+    id: int
+    kind: str
+    text: str
+
+
+# ---------------------------------------------------------------- what the teams wear, and what is to be made
+
+
+@dataclass(frozen=True)
+class Look:
+    """a team and the kits it wears now, by what they are"""
+
+    id: int
+    name: str
+    league: str
+    country: str
+    fake: tuple[str, ...] = ()  # generic ones
+    fantasy: tuple[str, ...] = ()  # invented ones, made before
+    real: tuple[str, ...] = ()
+    folder: Path | None = None  # where they are
+
+    def text(self) -> str:
+        said = [f"{what}: {', '.join(some)}" for what in ("fake", "fantasy", "real") if (some := getattr(self, what))]
+        return " · ".join(said) or "the game's own kits"
+
+
+@dataclass(frozen=True)
+class Options:
+    fantasy: bool = False  # also the kits that are fantasy already
+    real: bool = False  # every kit, the real ones too
+    banks: bool = False
+    seed: int = 0
+
+    def todo(self, look: Look) -> tuple[str, ...]:
+        """the team's kits to make; all of them when no shirt of its own stays"""
+        if look.folder is None:
+            return ()
+        if self.real:
+            return tuple(KITS)
+        wanted = {*look.fake, *(look.fantasy if self.fantasy else ())} & set(KITS)
+        if not wanted:
+            return ()
+        if not set(SHIRTS) & ({*look.fake, *look.fantasy, *look.real} - wanted):
+            return tuple(KITS)
+        if "g1" in wanted:  # the goalkeeper's two are of one design
+            wanted.add("g2")
+        return tuple(s for s in KITS if s in wanted)
+
+    def why_not(self, look: Look) -> str:
+        """why no kit of the team is made"""
+        if look.folder is None:
+            return NO_FOLDER
+        return "fantasy kits already" if look.fantasy else "real kits: left as they are"
+
+
+def looks(game: Path, teams, pool=None, generic: dict | None = None) -> dict[int, Look]:
+    """what each of the catalog's teams wears now; generic: what a scan of the game found, else they are looked at
+    here, in `pool` (something with map)"""
+    now = kitmap.load(install.map_file(game))
+    where = {t.id: f for t in teams if (f := now.path_of(t.id)) is not None and f.is_dir()}
+    if generic is None:
+        generic = scan.scan(now, pool or workshop.Inline(), set(where))
+    out = {}
+    for t in teams:
+        folder = where.get(t.id)
+        name, league, country = t.name.strip(), t.league or "No league", t.country or "No country"
+        if folder is None:
+            out[t.id] = Look(t.id, name, league, country)
+            continue
+        have = [d.name for d in sorted(folder.iterdir()) if scan.SHIRT.fullmatch(d.name)]
+        made = install.fantasy_slots(now.entries[t.id], folder)
+        fake = [s for s in generic.get(t.id, {}) if s not in made]
+        real = [s for s in have if s not in made and s not in fake]
+        order = {s: i for i, s in enumerate(KITS)}
+        parts = (tuple(sorted(p, key=lambda s: order.get(s, 99))) for p in (fake, made, real))
+        out[t.id] = Look(t.id, name, league, country, *parts, folder)
+    return out
+
+
+# ---------------------------------------------------------------- the work
+
+
+@dataclass(frozen=True)
+class Made:
+    """a team's kits, ready"""
+
+    look: Look
+    country: Path  # its folder of the work
+    team: dict  # its row of teams.json
+    built: Path  # its kitserver folder
+    slots: tuple[str, ...]  # the kits made
+    whole: bool  # all its kits are new: the folder takes the place of the one it has
+
+    @property
+    def pictures(self) -> Path:
+        return self.country / "out" / str(self.look.id)
+
+
+@dataclass
+class _League:
+    """the runs of a league still to do, in order: the shirts, then the keepers"""
+
+    teams: dict[int, tuple]  # id -> (folder, team, rel)
+    rounds: list[list]
+    running: set = field(default_factory=set)
+    failed: dict[int, str] = field(default_factory=dict)
+
+
+def measured(game: Path) -> None:
+    """the shirt's geometry, measured once from the game's models and then kept"""
+    cloth.ready(None if cloth.cache_file().is_file() else GameFiles(game))
+
+
+def build_team(job) -> tuple[int, str | None]:
+    folder, team, rel, source, font, store, info = job
+    made, target = folder / "out" / str(team["id"]), folder / "install" / rel
+    try:
+        lost = [s for s in team["todo"] if not (made / f"{s}.png").is_file()]
+        if lost:
+            raise FantasyError(f"not painted: {', '.join(lost)}")
+        if kitfiles.first_real(source, team["todo"]):
+            kitfiles.beside_real(made, source, target, team["id"], team["todo"])
+        else:
+            kitfiles.all_new(made, source, target, team["id"], font, store, info)
+    except Exception as e:  # noqa: BLE001 one team's trouble must not stop the others
+        return team["id"], str(e) if isinstance(e, FantasyError) else repr(e)
+    return team["id"], None
+
+
+def _start(data: Path, said, stop) -> None:
+    """in every process that works"""
+    workshop.ready(data)
+    painting.listen(said.put, stop.is_set)
+
+
+class Job:
+    def __init__(self, game, data, chosen, options=Options(), tell=print, stop=None, jobs=JOBS, get=fetch, beside=()):
+        """chosen: the Looks of the teams; get: fetches a page (None: only what was asked before); beside: other
+        folders of work whose kits are in the game"""
+        self.game, self.data, self.options, self.tell = Path(game), Path(data), options, tell
+        self.chosen = list(chosen)
+        self.stop = stop or threading.Event()
+        self.jobs, self.get, self.beside = jobs, get, beside
+        self.made: dict[int, Made] = {}
+        self.ended: set[int] = set()  # the teams that have their last word
+
+    # ------------------------------------------------ what it says
+
+    def _team(self, team_id: int, state: str, text: str = "") -> None:
+        if state != "working":
+            self.ended.add(team_id)
+        self.tell(Team(team_id, state, text))
+
+    def _check(self) -> None:
+        if self.stop.is_set():
+            raise Stopped
+
+    def _wait(self, site: str, seconds: float) -> None:
+        if seconds > PAUSE:
+            self.tell(Wait(site, seconds))
+        if self.stop.wait(seconds):
+            raise Stopped
+
+    def _fetch(self, url, params=None, **more) -> bytes:
+        self._check()
+        site = urlsplit(url).netloc
+        return self.get(url, params, sleep=lambda s: self._wait(site, s), **more)
+
+    # ------------------------------------------------ the run
+
+    def run(self) -> dict[int, Made]:
+        """the teams made; every team chosen has had its Team event when it returns"""
+        rows: dict = {}
+        self.sources = {}
+        base = install.base_map(install.map_file(self.game))
+        for look in self.chosen:
+            todo = self.options.todo(look)
+            if not todo:
+                self._team(look.id, "skipped", self.options.why_not(look))
+                continue
+            whole = not set(SHIRTS) - set(todo)
+            before = base.path_of(look.id)  # under the fantasy kits, if it wears them
+            self.sources[look.id] = before if whole and before and before.is_dir() else look.folder
+            row = {"id": look.id, "name": look.name, "league": look.league, "country": look.country}
+            kind = "fantasy" if whole else "coherent"
+            rows.setdefault(look.country, {}).setdefault(kind, []).append(row | {"todo": list(todo)})
+        try:
+            if rows:
+                self._countries(rows)
+        except Stopped:
+            pass
+        finally:
+            for look in self.chosen:
+                if look.id not in self.ended:
+                    self._team(look.id, "cancelled")
+        return self.made
+
+    def _countries(self, rows: dict) -> None:
+        self.tell(Step("Getting ready"))
+        measured(self.game)
+        workshop.use_own(self.data)
+        get = self._fetch if self.get else None
+        web = Web(self.data / "brands_cache", get, lambda text: None, lambda s: self._wait("Wikimedia", s))
+        work = workshop.Prepare(self.data, self.game, web, lambda text: None, self.options.banks, self.sources)
+        ids = {look.id for look in self.chosen}
+        for folder in (self.data, *self.beside):
+            work.beside(Path(folder), ids)
+        with self._pool() as pool:
+            for country, kinds in sorted(rows.items()):
+                self._check()
+                try:
+                    places = self._prepare(work, country, kinds)
+                except FantasyError as e:
+                    for t in [t for some in kinds.values() for t in some]:
+                        self._team(t["id"], "failed", str(e))
+                    continue
+                self._paint(pool, country, places)
+
+    def _pool(self):
+        if self.jobs == 1:
+            workshop.ready(self.data)
+            self.said, self.halt = queue.SimpleQueue(), self.stop
+            painting.listen(self.said.put, self.stop.is_set)
+            return workshop.Inline()
+        spawn = multiprocessing.get_context("spawn")
+        self.said, self.halt = spawn.Queue(), spawn.Event()
+        return ProcessPoolExecutor(self.jobs, spawn, _start, (self.data, self.said, self.halt))
+
+    def _prepare(self, work, country: str, kinds: dict) -> list[tuple]:
+        """(folder, team, rel) of the country's teams, with their makers, sponsors and colours"""
+        self.tell(Step(f"{country}: colours, makers and sponsors"))
+        out = []
+        for kind, teams in kinds.items():
+            for t in teams:
+                self._team(t["id"], "working", "colours, maker and sponsors")
+            teams = sorted(teams, key=lambda t: (t["league"], t["id"]))
+            folder = work.country(kind, country, teams, among=True)
+            mine = {t["id"] for t in teams}
+            out += [p for p in workshop.places([folder]) if p[1]["id"] in mine]
+        for team_id, _, why in work.skipped:
+            self._team(team_id, "skipped", why)
+        work.skipped.clear()
+        for _, t, _ in out:
+            self._letters(t, work.web.unknown)
+        return out
+
+    def _letters(self, team: dict, unknown: dict) -> None:
+        for mark in corrections.MARKS:
+            if "text" in team.get(mark, {}):
+                name = team["brand_info"].get(mark, {}).get("name", team[mark]["text"])
+                why = "no site answered about its logo" if name in unknown else "no logo found"
+                self.tell(Problem(team["id"], "letters", f"{PLACES[mark]}: {name} in letters, {why}"))
+
+    # ------------------------------------------------ paint and build
+
+    def _leagues(self, places: list[tuple]) -> dict[str, _League]:
+        out: dict[str, _League] = {}
+        for p in places:
+            out.setdefault(p[1]["league"], _League({}, [[], []])).teams[p[1]["id"]] = p
+        for name, league in out.items():
+            for folder in sorted({p[0] for p in league.teams.values()}):
+                for n, runs in enumerate(painting.groups(folder, leagues=[name], ids=set(league.teams))):
+                    kind = "pg"[n]
+                    memory = painting.remembered(folder, name, set(league.teams), kind)
+                    league.rounds[n] += [(self.data, folder / "out", self.options.seed, g, memory) for g in runs]
+        return out
+
+    def _paint(self, pool, country: str, places: list[tuple]) -> None:
+        leagues = self._leagues(places)
+        self.fonts = self._fonts({p[0] for p in places})
+        self.tell(Step(f"{country}: painting {', '.join(leagues)}"))
+        running: dict = {}
+
+        def go_on(name: str) -> None:
+            """the league's next runs, when those before are over; then its teams are built"""
+            league = leagues[name]
+            while league.rounds and not league.running:
+                for job in league.rounds.pop(0):
+                    future = pool.submit(painting.paint_group, job)
+                    running[future] = name
+                    league.running.add(future)
+            if not league.running:
+                self._build(pool, league)
+
+        try:
+            for name in leagues:
+                go_on(name)
+            while running:
+                done, _ = wait(running, 0.2, FIRST_COMPLETED)
+                self._heard()
+                if self.stop.is_set():
+                    self.halt.set()
+                for future in done:
+                    name = running.pop(future)
+                    leagues[name].running.discard(future)
+                    leagues[name].failed |= {i: why for i, why in future.result() if why}
+                    self._check()
+                    go_on(name)
+        except BaseException:
+            self.halt.set()  # the others stop at their next kit
+            for future in running:
+                future.cancel()
+            raise
+
+    def _heard(self) -> None:
+        while True:
+            try:
+                team_id, slot = self.said.get_nowait()
+            except queue.Empty:
+                return
+            self._team(team_id, "working", f"painting {slot}")
+
+    def _fonts(self, folders) -> tuple:
+        store = fontstore.store(self.data)
+        info = fontstore.load(store)
+        given: dict = {}
+        for folder in sorted(folders):  # a league's teams share out the fonts: all of them, also when few are asked
+            given |= fontstore.give(workshop.teams_of(folder), info)
+        return given, store, info
+
+    def _build(self, pool, league: _League) -> None:
+        given, store, info = self.fonts
+        self._heard()
+        jobs = []
+        for team_id, (folder, team, rel) in league.teams.items():
+            if why := league.failed.get(team_id):
+                self._team(team_id, "failed", why.strip().splitlines()[-1])
+                continue
+            self._team(team_id, "working", "building")
+            jobs.append((folder, team, rel, self.sources[team_id], given[team_id], store, info))
+        looks = {look.id: look for look in self.chosen}
+        for (folder, team, rel, *_), (team_id, error) in zip(jobs, pool.map(build_team, jobs)):
+            if error:
+                self._team(team_id, "failed", error)
+                continue
+            made = Made(
+                looks[team_id], folder, team, folder / "install" / rel, tuple(team["todo"]), "plans" not in team
+            )
+            self.made[team_id] = made
+            for slot, marks in unreadable(made.pictures, team["todo"]).items():
+                self.tell(Problem(team_id, "unreadable", f"{slot}: hard to read, {', '.join(marks)}"))
+            self._team(team_id, "done", ", ".join(team["todo"]))
+
+
+def unreadable(pictures: Path, slots) -> dict[str, list[str]]:
+    """slot -> the marks the cloth would hide, of the kits painted there"""
+    known = {s: kitfiles.of_kit(pictures, s) for s in slots}
+    return {s: marks for s, info in known.items() if (marks := paint.hard_to_read(info))}

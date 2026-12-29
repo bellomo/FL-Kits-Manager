@@ -3,8 +3,10 @@ r"""The `fantasy` command: invented kits, for the user alone, in place of the ge
     python -m flkm fantasy <step> [--game <game folder>] [--data <folder>] [--country A,B] [--league NAME]
                                [--team 1,2] [--jobs N]
 
-The short way: `make` runs scan, prepare, paint, sheet and build, one after the other, and nothing goes
-into the game. --league: every step only for that league; more than once for more leagues.
+The short way: `make`, from the fake kits the teams wear now to the folders ready for the game, and the control sheets;
+nothing goes into the game. --country, --league (more than once for more leagues), --team: only those; the other teams
+of a league stay as they are, and what they have is not given again. --redo: also the kits that are fantasy already;
+--real: every kit, the real ones too.
 
 The steps, in order (each can be run again; what a step makes is in the data folder, workshop.py says where):
   scan      which teams have generic shirts, and which shirts (reads the game)             -> scan.json
@@ -43,12 +45,12 @@ from pathlib import Path
 
 from PIL import Image
 
-from flkm import mannequin, settings
+from flkm import catalog, mannequin, settings
 from flkm.fantasy import (
     FantasyError,
-    cloth,
     fontstore,
     install,
+    job,
     kitfiles,
     logofiles,
     paint,
@@ -62,7 +64,7 @@ from flkm.game import kitmap
 from flkm.game.files import GameFiles
 
 STEPS = ("make", "scan", "fonts", "prepare", "logo", "paint", "sheet", "build", "install", "check", "undo")
-JOBS = 8
+JOBS = job.JOBS
 
 
 def names(value: str) -> list[str]:
@@ -87,6 +89,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     p.add_argument("--offline", action="store_true", help="prepare, logo: nothing is asked on the web")
     p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
+    p.add_argument("--redo", action="store_true", help="make: also the kits that are fantasy already")
+    p.add_argument("--real", action="store_true", help="make: every kit of the teams, the real ones too")
     p.add_argument("--again", action="store_true", help="prepare: only the logos, of the teams prepared already")
     p.add_argument("--beside", type=names, default=[], help="prepare: other data folders, of kits in the game already")
     p.add_argument("--name", help="logo: its name")
@@ -108,26 +112,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         p.error("--box is x0,y0,x1,y1")
     if args.replay and not args.out:
         p.error("--replay needs --out: the pictures made again go there")
-    if args.step == "make" and (args.team or args.out or args.replay or args.again or args.only != "all"):
-        p.error("make goes with none of --team, --out, --replay, --again, --only")
+    if args.step == "make" and (args.out or args.replay or args.again or args.only != "all"):
+        p.error("make goes with none of --out, --replay, --again, --only")
     if args.league and args.again:
         p.error("--again works on whole countries, not with --league")
     if args.seed < 0 or args.jobs < 1:
         p.error("--seed is 0 or more, --jobs 1 or more")
     return args
-
-
-class _Inline:
-    """a pool of one: in this process"""
-
-    def map(self, f, jobs):
-        return map(f, jobs)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
 
 
 class Command:
@@ -142,21 +133,17 @@ class Command:
     def game(self) -> Path:
         return settings.game_folder(self.args.game)
 
-    def _measured(self) -> None:
-        """the shirt's geometry, measured once from the game's models and then kept"""
-        cloth.ready(None if cloth.cache_file().is_file() else GameFiles(self.game))
-
     def pool(self):
         if self.args.jobs == 1:
             workshop.use_own(self.data)
-            return _Inline()
+            return workshop.Inline()
         return ProcessPoolExecutor(self.args.jobs, initializer=workshop.use_own, initargs=(self.data,))
 
     def painters(self):
-        self._measured()
+        job.measured(self.game)
         if self.args.jobs == 1:
             workshop.ready(self.data)
-            return _Inline()
+            return workshop.Inline()
         return ProcessPoolExecutor(self.args.jobs, initializer=workshop.ready, initargs=(self.data,))
 
     def folders(self) -> list[Path]:
@@ -192,11 +179,40 @@ class Command:
     # ---------------------------------------------------------------- the steps
 
     def make(self) -> str:
-        """every step but install: from the game's generic shirts to the folders ready for it"""
-        for step in ("scan", "prepare", "paint", "sheet", "build"):
-            self.say(f"== {step}")
-            self.say(getattr(self, step)())
-        return f"done, in {self.data}; nothing is in the game: look at the sheets, then run install"
+        """from the kits the teams wear to the folders ready for the game (job.py), and the control sheets"""
+        a = self.args
+        teams = [
+            t
+            for t in catalog.load(self.game).teams
+            if (not a.country or t.country in a.country)
+            and workshop.in_league({"league": t.league or "No league"}, a.league)
+            and (not a.team or t.id in a.team)
+        ]
+        if not teams:
+            raise FantasyError("no such team in the game: are they the game's names?")
+        with self.pool() as pool:
+            chosen = job.looks(self.game, teams, pool).values()
+        names_ = {look.id: look.name for look in chosen}
+        options = job.Options(a.redo, a.real, a.banks, a.seed)
+        get = None if a.offline else fetch
+        made = job.Job(
+            self.game, self.data, chosen, options, lambda e: self._heard(e, names_), None, a.jobs, get, a.beside
+        ).run()
+        if not made:
+            return "nothing to make: no fake kits there (--redo: also those that are fantasy already; --real: all)"
+        a.team = list(made)
+        self.sheet()
+        return f"{len(made)} teams done, in {self.data}; nothing is in the game: look at the sheets, then run install"
+
+    def _heard(self, event, names_: dict) -> None:
+        if isinstance(event, job.Step):
+            self.say(f"== {event.text}")
+        elif isinstance(event, job.Wait):
+            self.say(f"  {event.site} does not answer: asked again in {event.seconds:.0f} s")
+        elif isinstance(event, job.Problem) or event.state != "working":
+            what = event.kind if isinstance(event, job.Problem) else event.state
+            self.say(f"  {event.id} {names_[event.id]}: {what}: {event.text}")
+            self.wrong += what == "failed"
 
     def scan(self) -> str:
         base = install.base_map(install.map_file(self.game))
@@ -215,7 +231,7 @@ class Command:
         return Web(self.data / "brands_cache", None if self.args.offline else fetch, self.say)
 
     def prepare(self) -> str:
-        self._measured()
+        job.measured(self.game)
         workshop.use_own(self.data)
         generic = workshop.generic_shirts(self.data)
         if self.args.team:
@@ -243,8 +259,8 @@ class Command:
             letters = workshop.in_letters(folder)
             if letters:
                 self.say(f"  written in letters, no logo: {', '.join(letters)}")
-        for line in work.skipped:
-            self.say(f"left out: {line}")
+        for team_id, name, why in work.skipped:
+            self.say(f"left out: {team_id} {name}: {why}")
         for why in [*work.web.missed.values(), *work.unanswered()]:
             self.say(f"  no answer: {why}")
         return f"{teams} teams prepared"
@@ -338,7 +354,7 @@ class Command:
             given |= fontstore.give(workshop.teams_of(d), info)
         jobs = [(d, t, rel, base.path_of(t["id"]), given[t["id"]], store, info) for d, t, rel in self.places()]
         with self.pool() as pool:
-            n = self.told(pool.map(build_team, jobs))
+            n = self.told(pool.map(job.build_team, jobs))
         return f"{n} teams built"
 
     def install(self) -> str:
@@ -376,22 +392,6 @@ class Command:
             return "no fantasy kits in map.txt"
         self.say(f"map.txt as it was: {backup}")
         return "the teams are back to the kits they had"
-
-
-def build_team(job) -> tuple[int, str | None]:
-    folder, team, rel, source, font, store, info = job
-    made, target = folder / "out" / str(team["id"]), folder / "install" / rel
-    try:
-        lost = [s for s in team["todo"] if not (made / f"{s}.png").is_file()]
-        if lost:
-            raise FantasyError(f"not painted: {', '.join(lost)}")
-        if kitfiles.first_real(source, team["todo"]):
-            kitfiles.beside_real(made, source, target, team["id"], team["todo"])
-        else:
-            kitfiles.all_new(made, source, target, team["id"], font, store, info)
-    except Exception as e:  # noqa: BLE001 one team's trouble must not stop the others
-        return team["id"], repr(e)
-    return team["id"], None
 
 
 def check_team(job) -> tuple[int, str | None]:

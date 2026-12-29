@@ -9,7 +9,7 @@ import datetime
 import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from flkm.fantasy import FantasyError
 from flkm.game import kitmap, process
@@ -24,6 +24,9 @@ BLOCKS = (
     ),
 )
 APP = "# >>> FL Kits Manager"
+MARK = "fantasy.txt"  # in the folder of a kit the app has deployed: it is an invented one
+_SLOT = re.compile(r"[pg]\d")
+_ANEW = re.compile(r"- fantasy: ([a-z0-9, ]+)")  # the note of a line: which of the folder's kits are
 _LINE = re.compile(r"\s*(\d+)\s*,")
 
 
@@ -62,8 +65,34 @@ def without(lines: list[str], ids=None) -> list[str]:
 
 
 def base_map(file: Path, ids=None) -> kitmap.KitMap:
-    """the map as it is without the fantasy lines"""
-    return kitmap.parse("\n".join(without(read(file), ids)), kits_folder=file.parent)
+    """the map as it is without the fantasy lines, and without the app's for a team whose shirts there are all
+    invented: the kits under them"""
+    text = "\n".join(without(read(file), ids))
+    found = kitmap.parse(text, kits_folder=file.parent)
+    under = kitmap.parse(kitmap.with_app_block(text, [])).entries
+    for t, entry in list(found.entries.items()):
+        if _top(entry) == kitmap.APP_FOLDER and t in under and (folder := found.path_of(t)).is_dir():
+            if all(s in fantasy_slots(entry, folder) for s in _slots(folder) if s[0] == "p"):
+                found.entries[t] = under[t]
+    return found
+
+
+def _top(entry: kitmap.Entry) -> str:
+    return next(iter(PureWindowsPath(entry.folder).parts), "")
+
+
+def _slots(folder: Path) -> list[str]:
+    return sorted(d.name for d in folder.iterdir() if _SLOT.fullmatch(d.name))
+
+
+def fantasy_slots(entry: kitmap.Entry, folder: Path) -> list[str]:
+    """the invented kits in a team's folder: those its line names (all, when it names none), or those the app marked
+    when it deployed them"""
+    if _top(entry) == TOP:
+        named = _ANEW.search(entry.comment)
+        only = named and named.group(1).replace(" ", "").split(",")
+        return [s for s in _slots(folder) if not only or s in only]
+    return [s for s in _slots(folder) if (folder / s / MARK).is_file()]
 
 
 def _last(lines: list[str]) -> list[str]:

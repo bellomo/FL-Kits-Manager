@@ -194,12 +194,13 @@ def slots_of(made: Path) -> list[str]:
     return [s for s in KITS if (made / f"{s}.png").is_file()]
 
 
-def _info(made: Path, slot: str) -> dict:
+def of_kit(made: Path, slot: str) -> dict:
+    """what kit.json says of a painted kit"""
     return json.loads((made / "kit.json").read_text(encoding="utf-8"))[slot]
 
 
 def _collar(made: Path, slot: str) -> dict[str, str]:
-    n = str(_info(made, slot)["collar"])
+    n = str(of_kit(made, slot)["collar"])
     return {"Collar": n, "WinterCollar": n} | ({"LongSleevesType": LONG_SLEEVES} if slot[0] == "g" else {})
 
 
@@ -306,7 +307,7 @@ def wrong(made: Path, now: Path, todo) -> list[str]:
         # a name kept from the real shirt may be of a file it never had: only the slot's own files must be there
         there = all(f.is_file() for f in files if s in f.stem)
         whole = values.get("KitFile") and files[0].is_file() and there and len(set(own)) == len(own)
-        if not whole or values.get("Collar") != str(_info(made, s)["collar"]) or not listed:
+        if not whole or values.get("Collar") != str(of_kit(made, s)["collar"]) or not listed:
             bad.append(s)
             continue
         seen = kits.Kit(0, s, "", file=files[0]).picture(2048).convert("RGB").resize((256, 256), Image.BOX)
