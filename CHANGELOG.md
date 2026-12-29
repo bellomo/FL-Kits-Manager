@@ -21,7 +21,11 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   and the socks beside it. The mannequin is on the posters' stadium too.
 - **Posters in the window**: a menu of their own, beside Fantasy. The teams are chosen in the same way (right click, or check boxes);
   a page asks what is shown (shirt, shorts, socks), from the front, from behind or both, straight or turned a little, and follows
-  the work. The script has the same options: `--wear`, `--side`, `--turned`.
+  the work. The command has the same options: `--wear`, `--side`, `--turned`.
+- **Command line, one way for all**: the posters are a command too, `poster`, also from the exe (`flkm\make_poster.py` still works).
+  `--help` lists the commands and a wrong one is said. `--game` may be left out everywhere, and `--country`, `--league`, `--team`
+  mean the same in `fantasy`, `poster`, `status` and `fm build`: only those teams. For the posters `--team` used to mean the
+  whole leagues of the teams: that is `--team ... --whole` now. Options from a file (`@file`) in every command.
 - The search of the team list finds leagues and countries too; Sources → **Only teams with fake kits**.
 - A deploy can put in **all the kits of a team at once**, in place of those it has (for the fantasy kits); Undo gives the old
   ones back. The kits the app installs as fantasy are known as such by `status`, the posters and `fantasy make`, until another

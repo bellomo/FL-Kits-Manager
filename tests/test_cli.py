@@ -1,6 +1,7 @@
 """Entry point: `--smoke-test` opens the main window and quits with exit code 0 (CI runs the built exe with it to
 prove the bundle starts)."""
 
+import io
 import sys
 
 import pytest
@@ -85,6 +86,56 @@ def test_main_creates_the_application_when_there_is_none(app, monkeypatch):
     monkeypatch.setattr(cli, "QApplication", NoApp)
     assert cli.main(["--smoke-test"]) == 0
     assert created == [sys.argv[:1]]
+
+
+@pytest.mark.parametrize(
+    "name, module",
+    [
+        ("kits", "kits_cli"),
+        ("fantasy", "fantasy_cli"),
+        ("fm", "fm_cli"),
+        ("poster", "make_poster"),
+        ("status", "status"),
+    ],
+)
+def test_a_command_runs_without_the_window(name, module, monkeypatch):
+    asked = []
+    monkeypatch.setattr(getattr(cli, module), "main", lambda argv: asked.append(argv) or 3)
+    monkeypatch.setattr(cli, "MainWindow", None)
+    assert cli.main([name, "--out", "x"]) == 3 and asked == [["--out", "x"]]
+
+
+def test_what_a_command_prints_is_utf8(monkeypatch):
+    """names of every country, also into a file or a pipe"""
+    told = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", told)
+    monkeypatch.setattr(cli.status, "main", lambda argv: print("Beşiktaş") or 0)
+    assert cli.main(["status"]) == 0
+    told.flush()
+    assert told.buffer.getvalue().decode("utf-8").strip() == "Beşiktaş"
+    monkeypatch.setattr(sys, "stdout", None)  # the exe without a pipe
+    assert cli.main(["status"]) == 0
+
+
+def test_help_lists_the_commands(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--help"])
+    said = capsys.readouterr().out
+    assert e.value.code == 0 and all(f"  {name} " in said for name in ("kits", "fantasy", "fm", "poster", "status"))
+
+
+@pytest.mark.parametrize(
+    "argv, why",
+    [
+        (["posters"], "no command posters: they are kits, fantasy, fm, poster, status"),
+        (["--game", "D:\\FL", "poster"], "the command goes first: poster"),
+    ],
+)
+def test_a_wrong_command_opens_no_window(argv, why, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "MainWindow", None)
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 2 and why in capsys.readouterr().err
 
 
 def test_check_model_says_whether_the_model_opens(monkeypatch):

@@ -95,11 +95,11 @@ def test_one_team_and_what_there_is_not_to_make(run, monkeypatch):
     monkeypatch.setattr(painting, "paint_group", small())
     monkeypatch.setattr(mannequin, "use", lambda files: True)
     logos(run.data)
-    code, said = run("make", "--offline", "--team", "102", "--country", "Serbia")
+    code, said = run("make", "--offline", "--team", "102", "--country", "serbia")
     assert code == 0 and "  102 Real Test: done: p3, g1, g2" in said and not any("101" in s for s in said)
     assert "  102 Real Test: done: p1, p2, p3, g1, g2" in run("make", "--offline", "--team", "102", "--real")[1]
     assert run("make", "--offline", "--team", "103")[1][-1].startswith("nothing to make")
-    assert "no such team" in run("make", "--offline", "--league", "Nowhere")[1][0]
+    assert "no league Nowhere" in run("make", "--offline", "--league", "Nowhere")[1][0]
 
 
 def test_a_site_that_does_not_answer_is_said(run):

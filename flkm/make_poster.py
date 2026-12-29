@@ -1,8 +1,10 @@
 r"""Posters (PNG) of the kits, league by league: of the ones in the game, or of a kit pack in a folder.
 
-    python flkm\make_poster.py [leagues|origins|nations|summary|all ...] --out <folder>                      the game's
-    python flkm\make_poster.py [leagues|origins|nations|summary|all ...] --out <folder> --folder <kit pack>  a pack's
+    python -m flkm poster [leagues|origins|nations|summary|all ...] --out <folder>                      the game's
+    python -m flkm poster [leagues|origins|nations|summary|all ...] --out <folder> --folder <kit pack>  a pack's
 
+--country, --league, --team: only those teams, as in the other commands; with --whole, the whole leagues (and zones) of
+the teams of --team.
 --turned: the shirts a little towards the left sleeve, to show its sponsor too. --wear shorts (or socks): the kits worn
 with the shorts (and the socks); --side back (or both): from behind (or from both sides).
 
@@ -14,8 +16,8 @@ with the shorts (and the socks); --side back (or both): from behind (or from bot
   all      all of them (origins: only with --texts and --drawings)
 
 The folders a pack may have are in posters/sources.py. The game is needed for a pack too: the shape of the shirts, the
-collars and the logos are its own; it is only read. Arguments can be in a file, one on each line: `make_poster.py
-@<file>`. Exit code 0, or 1 on an error or when a poster was not made.
+collars and the logos are its own; it is only read. `python flkm\make_poster.py ...` is
+the same command. Exit code 0, or 1 on an error or when a poster was not made.
 """
 
 import argparse
@@ -29,9 +31,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from flkm import catalog, settings
+from flkm import catalog, commands, settings
 from flkm.fantasy import FantasyError
-from flkm.fantasy_cli import names, numbers
 from flkm.posters import PosterError, league, nations, origins, sources, summary
 from flkm.posters.shirts import Shirts, View
 
@@ -55,17 +56,13 @@ def lines(value: str) -> tuple[str, str]:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(
-        prog="make_poster.py", description="Posters of the kits, by league.", fromfile_prefix_chars="@"
-    )
-    p.convert_arg_line_to_args = lambda line: [line] if line.strip() and line[0] != "#" else []
+    p = commands.parser("poster", "Posters of the kits, by league. The game is only read.")
     p.add_argument("kinds", nargs="*", metavar="kind", help=f"{', '.join(KINDS)} or all (default: leagues)")
     p.add_argument("--out", required=True, help="folder the posters are written into")
     p.add_argument("--folder", help="a kit pack's folder: its kits in place of the ones in the game")
-    p.add_argument("--game", help="folder of SP Football Life 2027, only read (default: the one the window uses)")
-    p.add_argument("--country", type=names, help="only these countries, with commas")
-    p.add_argument("--league", action="append", help="only this league (more than once for more)")
-    p.add_argument("--team", type=numbers, help="only the leagues with these teams, by id, with commas")
+    commands.add_game(p)
+    commands.add_teams(p)
+    p.add_argument("--whole", action="store_true", help="--team: the whole leagues of those teams")
     p.add_argument("--zone", action="append", help="nations: only this zone (more than once for more)")
     p.add_argument("--missing", action="store_true", help="only the posters that are not there yet")
     p.add_argument("--since", type=datetime.fromisoformat, help='not the ones made after then ("2026-12-27 18:00")')
@@ -118,7 +115,8 @@ class Maker:
             args.view.name,
         )  # in the name of the file: beside the ones of the other views
         self.badge = args.badge or self._badge()
-        self.chosen = self._leagues()
+        self.whole = {k: len(v) for k, v in source.leagues.items()}
+        self.chosen, self.zones = self._chosen()
         self._motifs = functools.cache(lambda country: origins.motifs(args.drawings, country))
         self.known = origins.texts(args.texts) if args.texts and args.drawings else {}
 
@@ -127,19 +125,33 @@ class Maker:
             return "KITS AS WORN", "IN THE GAME"
         return ("ALL-FANTASY", "VERSION") if self.args.fantasy else ("KIT PACK", self.source.name.upper())
 
-    def _leagues(self) -> dict:
-        a, every = self.args, self.source.leagues
-        chosen, teams = every, set(a.team or [])
-        for asked, of, what in ((a.country, 0, "country"), (a.league, 1, "league")):
-            wanted = {sources.same(n): n for n in asked or []}
-            if lost := [n for f, n in wanted.items() if not any(sources.same(k[of]) == f for k in chosen)]:
-                raise PosterError(
-                    f"no {what} {', '.join(lost)}. There are: {', '.join(sorted({k[of] for k in chosen}))}"
-                )
-            chosen = {k: v for k, v in chosen.items() if not wanted or sources.same(k[of]) in wanted}
-        if teams:
-            chosen = {k: v for k, v in chosen.items() if teams & {t.id for t in v}}
-        return chosen
+    def _chosen(self) -> tuple[dict, dict]:
+        """the leagues, and the zones of the national teams, with the teams asked"""
+        a, src = self.args, self.source
+        chosen, nationals = src.leagues, src.nationals
+        if a.team:
+            every = [*(t for v in chosen.values() for t in v), *nationals, *src.others]
+            teams = commands.teams_there(a.team, (t.id for t in every))
+            if others := [t for t in src.others if t.id in teams]:
+                chosen = src.leagues = chosen | {("", sources.OTHER): others}
+        if a.country:
+            wanted = commands.named(
+                a.country, [*(c for c, _ in chosen), *(t.country or "" for t in nationals)], "country"
+            )
+            chosen = {k: v for k, v in chosen.items() if sources.same(k[0]) in wanted}
+            nationals = [t for t in nationals if sources.same(t.country or "") in wanted]
+        if a.league:
+            wanted = commands.named(a.league, [league for _, league in chosen], "league")
+            chosen = {k: v for k, v in chosen.items() if sources.same(k[1]) in wanted}
+        zones = nations.by_zone(nationals)
+        if a.team:
+            chosen, zones = ({k: self._of(v, teams) for k, v in x.items()} for x in (chosen, zones))
+            chosen, zones = ({k: v for k, v in x.items() if v} for x in (chosen, zones))
+        return chosen, zones
+
+    def _of(self, league: list, teams: set) -> list:
+        mine = [t for t in league if t.id in teams]
+        return league if mine and self.args.whole else mine
 
     def emblem(self, country: str, name: str):
         own = Path(self.args.logos) / f"{file_name(self.label(country, name))}.png" if self.args.logos else None
@@ -178,7 +190,10 @@ class Maker:
         return [(n, kits) for n, kits in worn if kits]
 
     def leagues(self) -> list:
-        return [lambda k=k, teams=teams: self._league(k, teams) for k, teams in self.chosen.items()]
+        return [lambda k=k, v=v: self._league(k, v, self._part(k, v)) for k, v in self.chosen.items()]
+
+    def _part(self, key, teams) -> str:
+        return sources.part(len(teams), self.whole.get(key, 0))
 
     def _league(self, key, teams, more: str = "") -> None:
         file = self.file(*key, more)
@@ -191,14 +206,14 @@ class Maker:
             self.save(picture, file, f"{len(worn)} teams")
 
     def nations(self) -> list:
-        zones = nations.by_zone(self.source.nationals)
-        asked = self.args.zone or list(zones)
-        if lost := [z for z in asked if z not in zones]:
+        asked = self.args.zone or list(self.zones)
+        if lost := [z for z in asked if z not in self.zones]:
             raise PosterError(f"no national teams of {', '.join(lost)}")
-        return [lambda z=z: self._zone(z, zones[z]) for z in asked]
+        whole = {z: len(v) for z, v in nations.by_zone(self.source.nationals).items()}
+        return [lambda z=z, v=self.zones[z]: self._zone(z, v, sources.part(len(v), whole[z])) for z in asked]
 
-    def _zone(self, zone: str, teams) -> None:
-        file = self.out / NATIONS / f"{NATIONS} - {zone}{self.seen}.png"
+    def _zone(self, zone: str, teams, more: str) -> None:
+        file = self.out / NATIONS / f"{NATIONS} - {zone}{more}{self.seen}.png"
         if self.done(file):
             return
         if worn := self._worn(teams, zone):
@@ -221,7 +236,7 @@ class Maker:
             found = origins.varied(found)[: origins.MOST]
         for n in range(0, len(found), origins.MOST):
             some, page = found[n : n + origins.MOST], n // origins.MOST + 1
-            file = self.file(*key, " - origins" + (f" {page}" if page > 1 else ""))
+            file = self.file(*key, self._part(key, teams) + " - origins" + (f" {page}" if page > 1 else ""))
             if not self.done(file):
                 picture = origins.poster(some, self.shirts, self.emblem(*key), key[1], key[0], self.badge)
                 self.save(picture, file, f"{len(some)} teams")
@@ -253,7 +268,7 @@ class Maker:
         if not rows:
             return self.say("summary: no league to show")
         title = a.title or (self.source.name if pack else "All-fantasy leagues")
-        whole = not pack and not a.title and len(self.chosen) == len(self.source.leagues)
+        whole = not pack and not a.title and not a.team and len(self.chosen) == len(self.source.leagues)
         file = self.out / (
             f"All fantasy leagues{self.seen}{TAG}.png"
             if whole
@@ -279,7 +294,18 @@ def make_new(game, made: dict, out: Path, say, jobs: int = JOBS) -> int:
     cat = catalog.load(game)
     ids = ",".join(str(i) for i in made)
     args = parse_args(
-        ["leagues", "--out", str(out), "--team", ids, "--badge", "WITH NEW|FANTASY KITS", "--jobs", str(jobs)]
+        [
+            "leagues",
+            "--out",
+            str(out),
+            "--team",
+            ids,
+            "--whole",
+            "--badge",
+            "WITH NEW|FANTASY KITS",
+            "--jobs",
+            str(jobs),
+        ]
     )
     with Shirts(cat.files, jobs) as shirts:
         return run(Maker(args, sources.New(cat, made), shirts, say).leagues(), say)
@@ -337,6 +363,8 @@ def main(argv: list[str], out=print) -> int:
         with Shirts(cat.files, args.jobs, args.view) as shirts:
             maker = Maker(args, source, shirts, out)
             works = [w for kind in args.kinds for w in getattr(maker, kind)()]
+            if not works:
+                raise PosterError("nothing to make: no such teams, leagues or zones")
             out(f'to go on if it stops: --since "{args.since or start}"')
             wrong = run(works, out)
     except (PosterError, FantasyError, OSError, ValueError) as e:

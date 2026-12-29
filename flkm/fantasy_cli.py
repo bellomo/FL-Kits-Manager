@@ -45,7 +45,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from flkm import catalog, mannequin, settings
+from flkm import catalog, commands, mannequin, settings
 from flkm.fantasy import (
     FantasyError,
     fontstore,
@@ -67,37 +67,26 @@ STEPS = ("make", "scan", "fonts", "prepare", "logo", "paint", "sheet", "build", 
 JOBS = job.JOBS
 
 
-def names(value: str) -> list[str]:
-    return [v.strip() for v in value.split(",") if v.strip()]
-
-
-def numbers(value: str) -> list[int]:
-    try:
-        return [int(v) for v in names(value)]
-    except ValueError as e:
-        raise argparse.ArgumentTypeError(f"whole numbers, with commas between them; not: {value}") from e
-
-
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog="FLKitsManager fantasy", description="Invented kits in place of the generic ones.")
+    p = commands.parser("fantasy", "Invented kits in place of the generic ones.")
     p.add_argument("step", choices=STEPS)
-    p.add_argument("--game", help="folder of SP Football Life 2027 (default: the one the window uses)")
+    commands.add_game(p)
+    commands.add_teams(p)
     p.add_argument("--data", help="folder of the work (default: fantasy, in the app's data folder)")
-    p.add_argument("--country", type=names, help="only these countries, with commas (default: all)")
-    p.add_argument("--league", action="append", help="only this league, by its name in the game; may be repeated")
-    p.add_argument("--team", type=numbers, help="only these teams, by id")
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     p.add_argument("--offline", action="store_true", help="prepare, logo: nothing is asked on the web")
     p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
     p.add_argument("--redo", action="store_true", help="make: also the kits that are fantasy already")
     p.add_argument("--real", action="store_true", help="make: every kit of the teams, the real ones too")
     p.add_argument("--again", action="store_true", help="prepare: only the logos, of the teams prepared already")
-    p.add_argument("--beside", type=names, default=[], help="prepare: other data folders, of kits in the game already")
+    p.add_argument(
+        "--beside", type=commands.names, default=[], help="prepare: other data folders, of kits in the game already"
+    )
     p.add_argument("--name", help="logo: its name")
     p.add_argument("--file", help="logo: the picture")
     p.add_argument("--commons", help="logo: its title on Wikimedia Commons")
     p.add_argument("--on-white", action="store_true", help="logo: the white between its letters goes too")
-    p.add_argument("--box", type=numbers, help="logo: only this part, in hundredths: x0,y0,x1,y1")
+    p.add_argument("--box", type=commands.numbers, help="logo: only this part, in hundredths: x0,y0,x1,y1")
     p.add_argument("--only", choices=("all", "shirts", "keepers"), default="all", help="paint: only these kits")
     p.add_argument("--seed", type=int, default=0, help="paint: other kits for the same teams (default 0)")
     p.add_argument("--alone", action="store_true", help="paint: each team by itself")
@@ -181,15 +170,7 @@ class Command:
     def make(self) -> str:
         """from the kits the teams wear to the folders ready for the game (job.py), and the control sheets"""
         a = self.args
-        teams = [
-            t
-            for t in catalog.load(self.game).teams
-            if (not a.country or t.country in a.country)
-            and workshop.in_league({"league": t.league or "No league"}, a.league)
-            and (not a.team or t.id in a.team)
-        ]
-        if not teams:
-            raise FantasyError("no such team in the game: are they the game's names?")
+        teams = commands.chosen(catalog.load(self.game).teams, a)
         with self.pool() as pool:
             chosen = job.looks(self.game, teams, pool).values()
         names_ = {look.id: look.name for look in chosen}
@@ -406,7 +387,7 @@ def main(argv: list[str], out=print) -> int:
     command = Command(args, out)
     try:
         last = getattr(command, args.step)()
-    except (FantasyError, OSError) as e:
+    except (FantasyError, commands.NotThere, OSError) as e:
         out(f"error: {e}")
         return 1
     out(last if not command.wrong else f"{last}; {command.wrong} with something wrong")

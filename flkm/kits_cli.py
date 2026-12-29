@@ -1,7 +1,7 @@
 """The `kits` command: a team's kits from photos in a terminal, without the window (also to try the kit making in
 Claude sessions on real photos).
 
-    python -m flkm kits --game <game folder> --team <id> --photos <folder> --out <folder>
+    python -m flkm kits --team <id> --photos <folder> --out <folder> [--game <game folder>]
                         [--method mapping|fm|drawn|fm27-3d|fm24-3d] [--kits home,away,third,gk] [--preview]
                         [--makers <folder>] [--team-folder]
 
@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from flkm import mannequin, render
+from flkm import commands, mannequin, render, settings
 from flkm.game import kitmap, kits
 from flkm.game.files import GameFiles
 from flkm.photokit import PhotoKitError, kitfolder, models
@@ -49,8 +49,8 @@ def _kits(value: str) -> list[str]:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog="FLKitsManager kits", description="A team's kits from photos, into a folder.")
-    p.add_argument("--game", required=True, help="folder of SP Football Life 2027 (only read)")
+    p = commands.parser("kits", "A team's kits from photos, into a folder. The game is only read.")
+    commands.add_game(p)
     p.add_argument("--team", required=True, type=int, help="id of the team in the game")
     p.add_argument("--photos", required=True, help="folder of the photos (or the app's work folder of the team)")
     p.add_argument("--out", required=True, help="folder for the textures, notes and previews")
@@ -147,7 +147,7 @@ def make(args: argparse.Namespace, say, steps=print) -> None:
     makers = Path(args.makers) if args.makers else out / "makers"
     makers.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
-    game = open_game(args.game)
+    game = open_game(settings.game_folder(args.game))
     kit_models = team_models(game, args.team)
     made = photo_team.make_team(
         game,

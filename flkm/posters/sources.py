@@ -45,11 +45,18 @@ def _by_league(teams) -> dict[Key, list[Team]]:
     return dict(sorted(out.items()))
 
 
+def part(n: int, whole: int) -> str:
+    """for the name of the file: only n teams of a league that has more"""
+    return f" - {n} team{'' if n == 1 else 's'}" if n < whole else ""
+
+
 class Game:
     def __init__(self, cat: Catalog):
         self.cat, self.files, self.name = cat, cat.files, "Football Life 2027"
         self.leagues = _by_league(t for t in cat.teams if t.country)
         self.nationals = [t for t in cat.teams if t.league == NATIONAL_TEAM]
+        placed = {t.id for v in self.leagues.values() for t in v} | {t.id for t in self.nationals}
+        self.others = [t for t in cat.teams if t.id not in placed]  # of no league
 
     def kits(self, team: Team) -> list[Kit]:
         return self.cat.kits(team.id)
@@ -105,8 +112,7 @@ class Chosen(Game):
 
     def part(self, key: Key) -> str:
         """for the name of the file, when only some teams of the league are there: not the one of the whole league"""
-        n = len(self.leagues[key])
-        return f" - {n} team{'' if n == 1 else 's'}" if n < self.whole.get(key, 0) else ""
+        return part(len(self.leagues[key]), self.whole.get(key, 0))
 
 
 class Folder:
@@ -118,7 +124,7 @@ class Folder:
         self._folders: dict[int, Path] = {}  # team id -> its folder
         teams = [self._team(d) for d in self._scan()]
         self.nationals = [t for t in teams if t.league == NATIONAL_TEAM]
-        self.leagues = _by_league(teams)
+        self.leagues, self.others = _by_league(teams), []
         self.listed = self._listed(Path(listed)) if listed else {}
         self.leagues = dict(sorted((self.leagues | self.listed).items()))
         if not self.leagues and not self.nationals:

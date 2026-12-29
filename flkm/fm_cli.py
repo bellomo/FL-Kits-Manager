@@ -2,8 +2,8 @@ r"""The `fm` command: whole Football Manager packs, without the window (one team
 
     python -m flkm fm ids     --clubs <tsv,tsv...> --out <ids.tsv> [--review <tsv>] [--manual <tsv>] [--game <folder>]
     python -m flkm fm scan    --pack <folder> --ids <ids.tsv> --out <list.tsv> [--check]
-    python -m flkm fm build   --list <list.tsv> --out <folder> [--layout fm27-3d|fm24-3d] [--team 1,2] [--model N]
-                              [--jobs N]
+    python -m flkm fm build   --list <list.tsv> --out <folder> [--layout fm27-3d|fm24-3d] [--country A,B]
+                              [--league NAME] [--team 1,2] [--model N] [--jobs N]
     python -m flkm fm measure --pack <folder> --out <template.npz>
 
   ids      which FM club each team of the game is, by name and league (fm_ids.py), from tables of FM clubs; the pairs
@@ -21,8 +21,8 @@ The game is only read and nothing is installed. Exit code 0, or 1 on an error or
 import argparse
 from pathlib import Path
 
-from flkm import catalog, fm_ids, fm_packs, settings
-from flkm.fantasy_cli import JOBS, names, numbers
+from flkm import catalog, commands, fm_ids, fm_packs, settings
+from flkm.fantasy_cli import JOBS
 from flkm.photokit import PhotoKitError, fm3d, fm_measure
 
 NEEDS = {"ids": ("clubs",), "scan": ("pack", "ids"), "build": ("list",), "measure": ("pack",)}
@@ -30,11 +30,11 @@ EVERY = 50  # teams between two lines that say how far it is
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog="FLKitsManager fm", description="Whole Football Manager packs.")
+    p = commands.parser("fm", "Whole Football Manager packs. The game is only read.")
     p.add_argument("step", choices=tuple(NEEDS))
     p.add_argument("--out", required=True, help="what the step writes: a table, a folder (build), the measures")
-    p.add_argument("--game", help="folder of SP Football Life 2027, only read (default: the one the window uses)")
-    p.add_argument("--clubs", type=names, help="ids: tables of FM clubs (country, comp, league, fm_id, name)")
+    commands.add_game(p)
+    p.add_argument("--clubs", type=commands.names, help="ids: tables of FM clubs (country, comp, league, fm_id, name)")
     p.add_argument("--review", help="ids: decisions on the pairs to check (fl_id, fm_id, decision: ok or no)")
     p.add_argument("--manual", help="ids: pairs made by hand, a table like the one written")
     p.add_argument("--pack", help="scan, measure: folder of the pack, unpacked")
@@ -42,7 +42,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--check", action="store_true", help="scan: also the pairs still to check")
     p.add_argument("--list", help="build: the list of the step scan, or one by hand (fl_id, slot, image)")
     p.add_argument("--layout", choices=tuple(fm3d.LAYOUTS), default="fm27-3d", help="build: the FM version's layout")
-    p.add_argument("--team", type=numbers, help="build: only these teams, by id")
+    commands.add_teams(p, "build: ")
     p.add_argument("--model", type=int, help="build: the team whose home kit the teams without kits are made like")
     p.add_argument("--jobs", type=int, default=JOBS, help=f"build: processes at the same time (default: {JOBS})")
     args = p.parse_args(argv)
@@ -88,11 +88,12 @@ def told(say):
 
 def build(args, say) -> int:
     found = fm_packs.read_list(args.list)
-    if args.team:
-        found = {t: kits for t, kits in found.items() if t in args.team}
+    cat = catalog.load(settings.game_folder(args.game))
+    if args.country or args.league or args.team:
+        asked = {t.id for t in commands.chosen(cat.teams, args)}
+        found = {t: kits for t, kits in found.items() if t in asked}
         if not found:
             raise PhotoKitError(f"none of those teams is in {Path(args.list).name}")
-    cat = catalog.load(settings.game_folder(args.game))
     made = fm_packs.build(cat, found, args.out, args.layout, say, args.jobs, told(say), args.model)
     say(f"{len(made)} teams of {len(found)}, {sum(map(len, made.values()))} kits: {args.out}")
     return 0 if len(made) == len(found) else 1
@@ -110,6 +111,6 @@ def main(argv: list[str], out=print) -> int:
     args = parse_args(argv)
     try:
         return {"ids": ids, "scan": scan, "build": build, "measure": measure}[args.step](args, out)
-    except (PhotoKitError, OSError) as e:
+    except (PhotoKitError, commands.NotThere, OSError) as e:
         out(f"error: {e}")
         return 1

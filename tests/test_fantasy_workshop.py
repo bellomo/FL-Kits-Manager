@@ -28,7 +28,7 @@ def test_the_countries_folders(tmp_path):
     a, b = teams_file(tmp_path, "fantasy/Mali", [ROW]), teams_file(tmp_path, "coherent/Mali", [ROW])
     c = teams_file(tmp_path, "Chad", [ROW])
     assert workshop.folders(tmp_path) == sorted([a, b, c])
-    assert workshop.folders(tmp_path, ["Mali"]) == [b, a] and workshop.folders(tmp_path, ["fantasy/Mali"]) == [a]
+    assert workshop.folders(tmp_path, ["malì"]) == [b, a] and workshop.folders(tmp_path, ["fantasy/Mali"]) == [a]
     with pytest.raises(FantasyError, match="Nowhere"):
         workshop.folders(tmp_path, ["Nowhere"])
 

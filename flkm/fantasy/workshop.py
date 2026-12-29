@@ -85,8 +85,8 @@ def folders(data: Path, only=None) -> list[Path]:
     found = sorted({f.parent for p in ("*/teams*.json", "*/*/teams*.json") for f in data.glob(p)})
     if only is None:
         return found
-    names = {install.safe(n) for n in only}
-    chosen = [d for d in found if d.name in names or d.relative_to(data).as_posix() in only]
+    names = {catalog._fold(install.safe(n)) for n in only}
+    chosen = [d for d in found if catalog._fold(d.name) in names or d.relative_to(data).as_posix() in only]
     if not chosen:
         raise FantasyError(f"nothing prepared for {', '.join(only)} in {data}")
     return chosen
@@ -106,8 +106,8 @@ def teams_of(folder: Path) -> list[dict]:
 
 
 def in_league(team: dict, leagues=None) -> bool:
-    """is it a team of those leagues (None: any)? Capitals do not count"""
-    return not leagues or team["league"].casefold() in {name.casefold() for name in leagues}
+    """is it a team of those leagues (None: any)? Capitals and accents do not count"""
+    return not leagues or catalog._fold(team["league"]) in map(catalog._fold, leagues)
 
 
 def places(where: list[Path]) -> list[tuple[Path, dict, Path]]:
@@ -203,7 +203,12 @@ class Prepare:
             todo = generic.get(str(t.id))
             country = t.country or "No country"
             league = t.league or "No league"
-            if not todo or only and country not in only or not in_league({"league": league}, leagues):
+            if (
+                not todo
+                or only
+                and catalog._fold(country) not in map(catalog._fold, only)
+                or not in_league({"league": league}, leagues)
+            ):
                 continue
             folder = self.map.path_of(t.id)
             if folder is None or not folder.is_dir():

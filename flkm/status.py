@@ -1,6 +1,6 @@
 """The `status` command: which kits every team of the game has now, and where they come from, as a list by league.
 
-    python -m flkm status [--game <game folder>] --out <file.md>
+    python -m flkm status [--game <game folder>] [--country A,B] [--league NAME] [--team 1,2] --out <file.md>
 
 Everything is read in the game (map.txt, the teams' kit folders); nothing is written there. A team counts once, by the
 folder its line of map.txt names (KINDS). A team in FantasyKits whose real shirts were kept, and only its generic ones
@@ -9,13 +9,12 @@ The fantasy kits the app deployed are marked in their folders (fantasy/install.p
 as a fantasy one.
 """
 
-import argparse
 import datetime
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from flkm import catalog, settings
+from flkm import catalog, commands, settings
 from flkm.catalog import NATIONAL_TEAM
 from flkm.fantasy.install import TOP as FANTASY
 from flkm.fantasy.install import fantasy_slots
@@ -83,15 +82,17 @@ def _named(team: catalog.Team, kind: str, anew: tuple, cat: catalog.Catalog) -> 
     return f"{text} {slots['p']}+{slots['g']}" + (f" [fantasy: {', '.join(anew)}]" if anew else "")
 
 
-def counts(cat: catalog.Catalog) -> Counter:
-    """how many teams of each kind, in the order of KINDS"""
-    found = Counter(of_team(cat, t)[0] for t in cat.teams)
+def counts(cat: catalog.Catalog, teams=None) -> Counter:
+    """how many teams (default: all) of each kind, in the order of KINDS"""
+    found = Counter(of_team(cat, t)[0] for t in (cat.teams if teams is None else teams))
     return Counter({k: found[k] for k in KINDS if found[k]})
 
 
-def report(cat: catalog.Catalog, day: datetime.date) -> str:
-    teams = [(t, *of_team(cat, t)) for t in cat.teams]
-    kinds, total = list(counts(cat).items()), len(teams)
+def report(cat: catalog.Catalog, day: datetime.date, some=None) -> str:
+    """the list, of some teams or of all"""
+    teams = [(t, *of_team(cat, t)) for t in (cat.teams if some is None else some)]
+    kinds, total = list(counts(cat, some).items()), len(teams)
+    which = "all " if total == len(cat.teams) else ""
     leagues = defaultdict(list)
     for row in teams:
         leagues[_place(row[0])].append(row)
@@ -106,7 +107,7 @@ def report(cat: catalog.Catalog, day: datetime.date) -> str:
     out = [
         "# Kits in the game",
         "",
-        f"{day.isoformat()}, all {total} teams, read in map.txt by FL Kits Manager (`python -m flkm status`).",
+        f"{day.isoformat()}, {which}{total} teams, read in map.txt by FL Kits Manager (`python -m flkm status`).",
         "",
         *_table(
             ["Kits", "Teams", "Leagues", "Share"],
@@ -138,17 +139,19 @@ def report(cat: catalog.Catalog, day: datetime.date) -> str:
 
 
 def main(argv: list[str], out=print) -> int:
-    p = argparse.ArgumentParser(prog="FLKitsManager status", description="The kits every team has now, by league.")
-    p.add_argument("--game", help="folder of SP Football Life 2027, only read (default: the one the window uses)")
+    p = commands.parser("status", "The kits every team has now, by league. The game is only read.")
+    commands.add_game(p)
+    commands.add_teams(p)
     p.add_argument("--out", required=True, help="the list, a Markdown file")
     args = p.parse_args(argv)
     try:
         cat = catalog.load(settings.game_folder(args.game))
-        Path(args.out).write_text(report(cat, datetime.date.today()), encoding="utf-8")
-    except OSError as e:
+        teams = commands.chosen(cat.teams, args)
+        Path(args.out).write_text(report(cat, datetime.date.today(), teams), encoding="utf-8")
+    except (commands.NotThere, OSError) as e:
         out(f"error: {e}")
         return 1
-    for kind, n in counts(cat).items():
+    for kind, n in counts(cat, teams).items():
         out(f"{KINDS[kind]}: {n}")
-    out(f"{len(cat.teams)} teams: {args.out}")
+    out(f"{len(teams)} teams: {args.out}")
     return 0

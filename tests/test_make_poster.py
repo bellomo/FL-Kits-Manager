@@ -243,9 +243,44 @@ def test_only_some_leagues(run, made, pack, tmp_path):
     run("--folder", str(pack), "--country", "kenya")
     assert made() == ["Kenya - NSL.png"]
     run("--folder", str(pack), "--league", "ITALY D1", "--team", "1")
-    assert made() == ["Italy - Italy D1.png", "Kenya - NSL.png"]
+    assert made() == ["Italy - Italy D1.png", "Kenya - NSL.png"]  # the only team the pack has of it
     said = run("--folder", str(pack), "--country", "Kenia", code=1)
     assert said == ["error: no country Kenia. There are: Italy, Kenya"]
+
+
+def test_only_some_teams(game, run, made, shirts):
+    kits = game / "SiderAddons" / "content" / "kits"
+    write_kits(kits / "I", 5)
+    with open(kits / "map.txt", "a", encoding="utf-8") as f:
+        f.write('5, "I"\n')
+    zone, asked = "Southern Europe and Mediterranean", ("leagues", "nations", "--team", "1,3,5")
+    run(*asked)
+    national = f"National teams/National teams - {zone}.png"
+    assert made() == ["Italy - Italy D1 - 2 teams.png", national]  # the zone has no other team
+    assert {k.team_id for kits in shirts.asked for k in kits} == {1, 3, 5}
+    run(*asked, "--whole")  # their whole leagues
+    assert "Italy - Italy D1.png" in made()
+    assert "error: no team 77" in run("--team", "1,77", code=1)
+    assert "error: nothing to make: no such teams, leagues or zones" in run("nations", "--team", "1", code=1)
+    run("nations", "--country", "italy")
+    assert len(made()) == 3
+    assert "error: nothing to make: no such teams, leagues or zones" in run(
+        "nations", "--country", "Italy", "--team", "1", code=1
+    )
+
+
+def test_a_team_of_no_league_by_its_id(run, made, monkeypatch):
+    lost = sources.Team(900, "Classics", "", None, None, None)
+    known = sources.Game.__init__
+
+    def game(self, cat):
+        known(self, cat)
+        self.others = [lost]
+
+    monkeypatch.setattr(sources.Game, "__init__", game)
+    monkeypatch.setattr(sources.Game, "kits", lambda self, team: [kit(team.id)])
+    run("--team", "900")
+    assert made() == ["Other teams.png"]
 
 
 def test_posters_already_made_are_not_made_again(run, made, tmp_path):

@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from conftest import build_ftex, dxt5_block, shirt_photo
-from flkm import cli, kits_cli
+from flkm import cli, kits_cli, settings
 from flkm.photokit import models
 from flkm.photokit.team import MadeTeam
 from flkm.game.files import GameFiles
@@ -57,6 +57,14 @@ def test_parse_args_kits_and_options():
         ["--game", "G", "--team", "1", "--photos", "P", "--out", "O", "--kits", "home,gk", "--preview", "--makers", "M"]
     )
     assert (a.kits, a.preview, a.makers) == (["home", "gk"], True, "M")
+
+
+def test_without_a_game_the_one_of_the_window(fake_game, photos, tmp_path):
+    argv = ["--team", "186", "--photos", str(photos), "--out", str(tmp_path / "out"), "--method", "drawn"]
+    code, lines = run(argv)
+    assert code == 1 and lines[-1] == "error: say where the game is with --game"
+    settings.save(settings.Settings(game_dir=str(fake_game)))
+    assert run(argv)[0] == 0
 
 
 def test_parse_args_rejects_an_unknown_kit():

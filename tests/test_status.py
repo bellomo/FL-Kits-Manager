@@ -105,6 +105,16 @@ def test_the_command_writes_the_list_and_only_reads_the_game(full, tmp_path):
     assert {p: p.stat().st_mtime_ns for p in full.rglob("*")} == before
 
 
+def test_only_some_teams(full, tmp_path):
+    said, out = [], tmp_path / "status.md"
+    argv = ["--game", str(full), "--out", str(out)]
+    assert status.main([*argv, "--country", "italy", "--league", "Italy D1", "--team", "1,2"], said.append) == 0
+    assert said == ["Football Manager 3D: 1", "Fantasy kits: 1", f"2 teams: {out}"]
+    text = out.read_text(encoding="utf-8")
+    assert "### Italy - Italy D1 (2)" in text and "Gamma" not in text and "National teams" not in text
+    assert status.main([*argv, "--team", "77"], said.append) == 1 and said[-1] == "error: no team 77"
+
+
 def test_without_a_game(tmp_path):
     said = []
     assert status.main(["--game", str(tmp_path), "--out", str(tmp_path / "s.md")], said.append) == 1

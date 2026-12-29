@@ -125,7 +125,7 @@ def test_build_is_an_error_when_a_team_is_not_made(italy, tmp_path):
 
 def test_build_without_the_teams_asked(italy, tmp_path):
     (tmp_path / "list.tsv").write_text("fl_id\tslot\timage\n1\tp1\ta.png\n", encoding="utf-8")
-    argv = ("build", "--game", italy, "--list", tmp_path / "list.tsv", "--out", tmp_path / "O", "--team", "5")
+    argv = ("build", "--game", italy, "--list", tmp_path / "list.tsv", "--out", tmp_path / "O", "--team", "4")
     assert run(*argv) == (1, ["error: none of those teams is in list.tsv"])
 
 
