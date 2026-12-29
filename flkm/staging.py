@@ -7,6 +7,8 @@
   <folder>/files/<slot>_<id>/<game path of each PNG>.
 - "source": where all the team's kits come from (slot "source", no files): a kitserver folder as map.txt names it,
   or "Game" for the game's own kits (kit_sources.py).
+- "team": all the kits of a team (slot "team"), <folder>/files/team_<id>/, a whole kitserver folder that takes the place
+  of the one the team has (fantasy kits).
 A new change for the same kit replaces the old one; a new logo keeps the staged files it does not replace.
 """
 
@@ -15,10 +17,11 @@ import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from flkm.game import ftex, ftex_write
+from flkm.game import ftex, ftex_write, kits
 
 LOGO_FOLDER = "common/render/symbol/"  # crests and competition logos are below this game folder
 SOURCE = "source"  # the slot of a source change
+TEAM = "team"  # the slot of a change of all the team's kits
 
 
 @dataclass(frozen=True)
@@ -28,7 +31,7 @@ class Change:
     slot: str
     file: str  # name of the copy in <folder>/files (a file for a texture, a folder for a kit)
     source: str  # where it comes from: the file the user chose, or the pack and its team folder
-    kind: str = "texture"  # "texture", "kit", "logo" or "source"
+    kind: str = "texture"  # "texture", "kit", "logo", "source" or "team"
     texture: str = ""  # kit: the name of the kit's texture in its folder
 
 
@@ -68,7 +71,8 @@ class Staging:
             target.unlink(missing_ok=True)
 
     def _put(self, change: Change) -> Change:
-        for old in [c for c in self.changes if (c.team_id, c.slot) == (change.team_id, change.slot)]:
+        instead = {SOURCE: TEAM, TEAM: SOURCE}.get(change.slot)  # all the kits from one place
+        for old in [c for c in self.changes if c.team_id == change.team_id and c.slot in (change.slot, instead)]:
             if old.file != change.file:
                 self._drop(old)
             self.changes.remove(old)
@@ -124,6 +128,24 @@ class Staging:
     def add_source(self, team_id: int, team_name: str, folder: str) -> Change:
         """stages where all the team's kits come from: a kitserver folder (as map.txt names it) or "Game" """
         return self._put(Change(team_id, team_name, SOURCE, f"{SOURCE}_{team_id}", folder, kind=SOURCE))
+
+    def add_team(self, team_id: int, team_name: str, folder: Path, source: str) -> Change:
+        """stages a whole kitserver folder, copied, in place of all the team's kits and of what was staged for them"""
+        for slot in self.for_team(team_id):
+            self.remove(team_id, slot)
+        change = Change(team_id, team_name, TEAM, f"{TEAM}_{team_id}", source, kind=TEAM)
+        self._drop(change)
+        shutil.copytree(folder, self.path(change))
+        return self._put(change)
+
+    def team_for(self, team_id: int) -> Change | None:
+        return next((c for c in self.changes if c.kind == TEAM and c.team_id == team_id), None)
+
+    def team_kits(self, team_id: int) -> dict[str, kits.Kit]:
+        """the kits of the whole folder staged for a team, by slot"""
+        change = self.team_for(team_id)
+        found = kits.folder_kits(team_id, self.path(change), change.source) if change else []
+        return {k.slot: k for k in found}
 
     def source_for(self, team_id: int) -> Change | None:
         return next((c for c in self.changes if c.kind == SOURCE and c.team_id == team_id), None)

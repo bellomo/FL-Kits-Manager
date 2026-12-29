@@ -95,6 +95,9 @@ def _apply_text_size(size: int | None) -> None:
     QApplication.setFont(font)
 
 
+LISTED = 25  # lines of what a deploy changes, in the question before it
+
+
 def _kits(n: int) -> str:
     return f"{n} kit" if n == 1 else f"{n} kits"
 
@@ -127,16 +130,23 @@ def _installed() -> list:
 
 
 def _waiting(changes: list) -> str:
-    logo_count = sum(c.kind == "logo" for c in changes)
-    return _count(len(changes) - logo_count, logo_count)
+    logo_count, team_count = (sum(c.kind == kind for c in changes) for kind in ("logo", "team"))
+    return _count(len(changes) - logo_count - team_count, logo_count, team_count)
 
 
-def _count(kit_count: int, logo_count: int) -> str:
-    """'2 kits', '1 logo', '1 kit and 2 logos'"""
-    parts = [_kits(kit_count)] if kit_count or not logo_count else []
+def _count(kit_count: int, logo_count: int, team_count: int = 0) -> str:
+    """'2 kits', '1 logo', '1 kit and 2 logos', 'all the kits of 3 teams'"""
+    parts = [f"all the kits of {_teams(team_count)}"] if team_count else []
+    parts += [_kits(kit_count)] if kit_count or not (logo_count or team_count) else []
     if logo_count:
         parts.append(f"{logo_count} logo" + ("" if logo_count == 1 else "s"))
-    return " and ".join(parts)
+    return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
+def _listing(lines: list[str]) -> str:
+    """the lines of a question: the first ones, when they would not fit on the screen"""
+    more = [f"… and {len(lines) - LISTED} more"] if len(lines) > LISTED else []
+    return "\n".join(lines[:LISTED] + more)
 
 
 class MainWindow(QMainWindow):
@@ -418,7 +428,10 @@ class MainWindow(QMainWindow):
         return SourceChoice(tuple(options), in_game, staged.source if staged else in_game)
 
     def _team_kits(self, team_id: int) -> list:
-        """the team's kits: the game's now, or the ones of the source waiting for Deploy"""
+        """the team's kits: the game's now (when all of them change, those that stay in their place), or the ones of
+        the source waiting for Deploy"""
+        if new := self.staging.team_kits(team_id):
+            return [k for k in self.catalog.kits(team_id) if k.slot in new]
         staged = self.staging.source_for(team_id)
         if staged is None:
             return self.catalog.kits(team_id)
@@ -430,6 +443,7 @@ class MainWindow(QMainWindow):
         team = self.catalog.get(self.team_id)
         if value == self._source_choice(team.id).in_game:
             self.staging.remove(team.id, "source")
+            self.staging.remove(team.id, "team")  # all its kits anew: not wanted either
         else:
             self.staging.add_source(team.id, team.name, value)
         self._changes_made()
@@ -446,7 +460,13 @@ class MainWindow(QMainWindow):
                 return f"New kit from {c.source.split(': ')[0]}, not deployed yet"  # the pack; its folder: tooltip
             return f"New kit, not deployed yet: {Path(c.source).name}"
 
+        change = self.staging.team_for(team_id)
+        all_new = self.staging.team_kits(team_id)
         pending = {
+            s: kits.Kit(team_id, s, f"{change.source.split(': ')[0]}, not deployed yet", file=k.file)
+            for s, k in all_new.items()
+        }
+        pending |= {
             slot: kits.Kit(team_id, slot, label(c), file=self.staging.texture_path(c)) for slot, c in staged.items()
         }
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
@@ -463,7 +483,8 @@ class MainWindow(QMainWindow):
         self.page.show_sources(self._source_choice(team_id))
         for card in self.page.cards:
             if card.pending:
-                card.source.setToolTip(staged[card.kit.slot].source)  # the whole path of the chosen file or pack
+                # the whole path of the chosen file or pack
+                card.source.setToolTip(staged.get(card.kit.slot, change).source)
         self._show_crest(team_id)
         self.team_id = team_id
         self.pages.setCurrentWidget(self.page)
@@ -813,7 +834,13 @@ class MainWindow(QMainWindow):
         self.show_team(team.id)
 
     def keep_kit(self, slot: str) -> None:
-        self.staging.remove(self.team_id, slot)
+        if slot in self.staging.for_team(self.team_id):
+            self.staging.remove(self.team_id, slot)
+        elif self._ask(
+            f"The new kits of {self.catalog.get(self.team_id).name} go into the game together. Drop them all, and keep "
+            "the team's current kits?"
+        ):
+            self.staging.remove(self.team_id, "team")
         self._changes_made()
 
     def discard_changes(self) -> None:
@@ -823,12 +850,15 @@ class MainWindow(QMainWindow):
 
     def deploy_changes(self) -> None:
         changes = self.staging.changes
-        listing = "\n".join(
-            f"{c.team_name}: kits from {c.source}"
-            if c.kind == "source"
-            else f"{c.team_name}: {slot_name(c.slot)}{' (whole kit)' if c.kind == 'kit' else ''}"
-            for c in changes
-        )
+
+        def line(c) -> str:
+            if c.kind == "source":
+                return f"{c.team_name}: kits from {c.source}"
+            if c.kind == "team":
+                return f"{c.team_name}: all its kits ({c.source.split(': ')[0]})"
+            return f"{c.team_name}: {slot_name(c.slot)}{' (whole kit)' if c.kind == 'kit' else ''}"
+
+        listing = _listing([line(c) for c in changes])
         what = _waiting(changes)
         question = (
             f"Install {what} in the game?\n\n{listing}\n\n"
@@ -852,7 +882,11 @@ class MainWindow(QMainWindow):
 
     def undo_deploy(self) -> None:
         last = _installed()[0]
-        what = _count(last.changes - last.logos, last.logos) if last.changes else "re-applied links"
+        what = (
+            _count(last.changes - last.logos - last.teams, last.logos, last.teams)
+            if last.changes
+            else "re-applied links"
+        )
         if not self._ask(f"Undo the last deploy ({what})? The files it changed are put back as they were."):
             return
         if self._undo(None):

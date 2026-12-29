@@ -1904,6 +1904,63 @@ def test_a_team_with_one_source_has_no_kits_from_box(qtbot, game):
     assert not w.page.source_row.isVisibleTo(w) and w.page.source_box.count() == 1
 
 
+def fantasy_kits(tmp_path, *slots):
+    folder = tmp_path / "made"
+    for slot in slots:
+        (folder / slot).mkdir(parents=True)
+        (folder / slot / f"f{slot}.ftex").write_bytes(NEW)
+        (folder / slot / "config.txt").write_text(f"KitFile=f{slot}\n", encoding="utf-8")
+        (folder / slot / "fantasy.txt").write_text("", encoding="utf-8")
+    (folder / "order.ini").write_text("p1\n", encoding="utf-8")
+    (folder / "gk_order.ini").write_text("g1\n", encoding="utf-8")
+    return folder
+
+
+def test_all_the_kits_of_a_team_wait_for_deploy_together(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    w.staging.add_team(186, "Bologna FC", fantasy_kits(tmp_path, "p1", "g1"), "Fantasy kits: Bologna FC")
+    w._changes_made()
+    assert [(c.kit.slot, c.pending, c.discard_button.text()) for c in w.page.cards] == [
+        ("p1", True, "Keep the current kit"),
+        ("g1", True, "Don't add this kit"),
+    ]
+    card = w.page.cards[0]
+    assert card.source.text() == "Fantasy kits, not deployed yet"
+    assert card.source.toolTip() == "Fantasy kits: Bologna FC"
+    assert w.pending_label.text() == "all the kits of 1 team waiting for Deploy"
+    dialogs.answers = [False]
+    card.discard_button.click()
+    assert "go into the game together" in dialogs.asked[-1] and w.staging.team_for(186)
+    dialogs.file = str(new_texture(tmp_path, NEWER))
+    card.replace_button.click()  # another picture over one of them
+    assert w.pending_label.text() == "all the kits of 1 team and 1 kit waiting for Deploy"
+    w.page.cards[0].discard_button.click()
+    assert w.page.cards[0].source.text() == "Fantasy kits, not deployed yet"
+    w.deploy_action.trigger()
+    assert "\n\nBologna FC: all its kits (Fantasy kits)\n" in dialogs.asked[-1]
+    assert w.page.source_box.currentText() == "Fantasy kits (in the game)"
+    w.undo_action.trigger()
+    assert dialogs.asked[-1].startswith("Undo the last deploy (all the kits of 1 team)?")
+
+
+def test_the_kits_of_a_team_dropped_together(qtbot, game, tmp_path, dialogs):
+    w = bologna(qtbot, game)
+    made = fantasy_kits(tmp_path, "p1", "g1")
+    for drop in (lambda: w.page.cards[1].discard_button.click(), lambda: w.page.source_box.activated.emit(0)):
+        w.staging.add_team(186, "Bologna FC", made, "Fantasy kits: Bologna FC")
+        w._changes_made()
+        assert len(w.page.cards) == 2
+        drop()
+        assert w.staging.changes == [] and [c.pending for c in w.page.cards] == [False]
+
+
+def test_a_long_deploy_is_told_in_short():
+    lines = [f"Team {i}: all its kits" for i in range(30)]
+    assert main_window._listing(lines).splitlines()[-1] == "… and 5 more"
+    assert main_window._listing(lines[:25]).count("\n") == 24
+    assert main_window._count(2, 1, 3) == "all the kits of 3 teams, 2 kits and 1 logo"
+
+
 def test_the_list_on_the_left_can_be_hidden_and_shown(qtbot):
     w = make_window(qtbot)
     w.show()

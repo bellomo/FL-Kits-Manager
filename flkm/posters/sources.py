@@ -24,7 +24,6 @@ from flkm.posters import PosterError
 Key = tuple[str, str]  # country, league
 _SLOT = re.compile(r"[pg]\d+")
 _TEXTURE = re.compile(r"u(\d+)[pg]\d+\.ftex", re.IGNORECASE)
-_ANEW = re.compile(r"- fantasy: ([a-z0-9, ]+)")
 
 
 def same(text: str) -> str:
@@ -61,12 +60,11 @@ class Game:
         return logos.picture(found) if found else None
 
     def invented(self, team: Team, kit: Kit) -> bool:
-        """a kit of the fantasy command; in a folder where only some are, map.txt says which"""
+        """a kit of the fantasy command; in a folder where only some are, map.txt or the app's mark in the
+        kit's folder says which"""
         entry = self.cat.kit_map.entries.get(team.id)
-        if not kit.file or not entry or PureWindowsPath(entry.folder).parts[0] != install.TOP:
-            return False
-        anew = _ANEW.search(entry.comment)
-        return not anew or kit.slot in anew.group(1).replace(" ", "").split(",")
+        folder = self.cat.kit_map.path_of(team.id)
+        return bool(kit.file and entry and folder.is_dir()) and kit.slot in install.fantasy_slots(entry, folder)
 
     def fantasy(self, country: str, league: str) -> bool:
         worn = [(t, self.kits(t)) for t in self.leagues[country, league]]

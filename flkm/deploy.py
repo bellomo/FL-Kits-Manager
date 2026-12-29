@@ -10,6 +10,8 @@ A new source for all the team's kits (kit_sources.py) is installed first: the te
 the files of the kitserver folder chosen, plus source.txt naming it; for the game's own kits it keeps only
 source.txt saying "Game" (no kit list: the kitserver leaves the game its kits), and it goes away when map.txt names
 no other folder for the team or the source chosen is the one map.txt names.
+A change of all the team's kits (fantasy kits) makes the team's folder in the app exactly the one staged. The folder of
+each invented kit has a fantasy.txt that says so (fantasy/install.py); a texture put over that kit takes it away.
 Crests and competition logos always go to livecpk/FLKitsManager/<game path>.
 
 Nothing is written while the game runs. map.txt and sider.ini get a <file>.bak-<date> copy before their first change
@@ -33,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 from flkm import kit_sources
+from flkm.fantasy.install import MARK
 from flkm.game import kitmap, kits, process, sider_ini
 from flkm.photokit import kitfolder
 from flkm.staging import Staging
@@ -72,6 +75,7 @@ class Deployment:
     changes: int  # staged kits and logos it installed (0 for a relink)
     files: int  # files it wrote
     logos: int = 0  # how many of the changes were logos
+    teams: int = 0  # how many were all the kits of a team
     undone: bool = False
     reapply: bool = False  # undone, with its changes kept: they can be staged again
     items: tuple[str, ...] = ()  # what it installed: "<team>: <kit>"
@@ -271,12 +275,26 @@ def _put_source(paths: _Paths, journal: _Journal, original: kitmap.KitMap, chang
         _empty_folders(folder)
 
 
+def _put_team(paths: _Paths, journal: _Journal, staging: Staging, change) -> None:
+    """the team's folder in the app gets exactly the files of the folder staged, and where they come from"""
+    folder = paths.app_folder(change.team_id) or _new_folder(paths, journal, change)
+    for f in sorted(p for p in folder.rglob("*") if p.is_file()) if folder.is_dir() else []:
+        journal.remove(f)
+    source = staging.path(change)
+    for f in sorted(p for p in source.rglob("*") if p.is_file()):
+        journal.write(folder / f.relative_to(source), f.read_bytes())
+    journal.write(folder / kit_sources.SOURCE_FILE, change.source.split(": ")[0].encode("utf-8"))
+    _empty_folders(folder)
+
+
 def _install(paths: _Paths, journal: _Journal, staging: Staging) -> None:
     """writes the staged kits, whole kits first (a texture may go into a kit folder they make); _check_slots has made
     sure that every texture for a kitserver team has a kit to go into"""
     original = kitmap.parse(kitmap.with_app_block(_read(paths.map)[0], []))
     for change in (c for c in staging.changes if c.kind == "source"):
         _put_source(paths, journal, original, change)
+    for change in (c for c in staging.changes if c.kind == "team"):
+        _put_team(paths, journal, staging, change)
     kit_map = kitmap.load(paths.map)
     made: set[Path] = set()  # kit folders this deploy makes from nothing (it keeps their kit lists)
     for change in (c for c in staging.changes if c.kind == "logo"):
@@ -307,6 +325,8 @@ def _install(paths: _Paths, journal: _Journal, staging: Staging) -> None:
         else:
             kit = next(k for k in kits.folder_kits(change.team_id, folder, "") if k.slot == change.slot)
             journal.write(kit.file, staging.path(change).read_bytes())
+            if (mark := kit.file.parent / MARK).is_file():
+                journal.remove(mark)
 
 
 def _check_slots(paths: _Paths, staging: Staging) -> None:
@@ -320,10 +340,11 @@ def _check_slots(paths: _Paths, staging: Staging) -> None:
     for change in (c for c in staging.changes if c.kind == "texture"):
         chosen = staging.source_for(change.team_id)
         folder = _source_folder(paths, chosen.source) if chosen else _kit_folder(paths, kit_map, change.team_id)
-        new_kits = any(c.kind == "kit" for c in staging.changes if c.team_id == change.team_id)
+        new_kits = any(c.kind in ("kit", "team") for c in staging.changes if c.team_id == change.team_id)
         if folder is None and not new_kits:
             continue  # kits from the game files: the texture goes to the app's livecpk root
         have = {k.slot for k in kits.folder_kits(change.team_id, folder, "")} if folder else set()
+        have = set(staging.team_kits(change.team_id)) or have
         if change.slot not in have:
             raise DeployError(
                 f"{change.team_name}: the new {kits.slot_name(change.slot)} texture needs a kit to go into, and the "
@@ -449,6 +470,8 @@ def _manifest(folder: Path) -> dict:
 def _item(c: dict) -> str:
     if c.get("kind") == "source":
         return f"{c['team_name']}: kits from {c['source']}"
+    if c.get("kind") == "team":
+        return f"{c['team_name']}: all its kits"
     what = {"crest": "crest", "emblem": "logo"}.get(c["slot"]) or kits.slot_name(c["slot"])
     return f"{c['team_name']}: {what}"
 
@@ -466,6 +489,7 @@ def history(home: Path) -> list[Deployment]:
                 len(m["changes"]),
                 len(m["files"]),
                 sum(c.get("kind") == "logo" for c in m["changes"]),
+                sum(c.get("kind") == "team" for c in m["changes"]),
                 undone=undone,
                 reapply=undone and bool(m["changes"]) and (d / "staged").is_dir(),
                 items=tuple(_item(c) for c in m["changes"]),
@@ -483,6 +507,7 @@ def installed_all(home: Path) -> dict[int, dict[str, str]]:
     out: dict[int, dict[str, str]] = {}
     aside: set[int] = set()
     back: set[int] = set()
+    replaced: set[int] = set()  # teams that got all their kits anew: those of the deploys before are gone
     for d in sorted(folder.iterdir(), reverse=True) if folder.is_dir() else []:
         m = _manifest(d)
         if m.get("undone", False):
@@ -490,8 +515,9 @@ def installed_all(home: Path) -> dict[int, dict[str, str]]:
         back.update(m.get("brought_back", []))
         aside.update(t for t in m.get("set_aside", []) if t not in back)
         for c in m["changes"]:
-            if c.get("kind") not in ("logo", "source") and c["team_id"] not in aside:
+            if c.get("kind") not in ("logo", "source", "team") and c["team_id"] not in aside | replaced:
                 out.setdefault(c["team_id"], {}).setdefault(c["slot"], c["source"])
+        replaced.update(c["team_id"] for c in m["changes"] if c.get("kind") == "team")
     return out
 
 

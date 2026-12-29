@@ -5,6 +5,8 @@
 Everything is read in the game (map.txt, the teams' kit folders); nothing is written there. A team counts once, by the
 folder its line of map.txt names (KINDS). A team in FantasyKits whose real shirts were kept, and only its generic ones
 made anew, counts where the real ones come from, as the comment of its line says, with the kits made anew beside it.
+The fantasy kits the app deployed are marked in their folders (fantasy/install.py): a team with all its shirts so counts
+as a fantasy one.
 """
 
 import argparse
@@ -16,6 +18,7 @@ from pathlib import Path
 from flkm import catalog, settings
 from flkm.catalog import NATIONAL_TEAM
 from flkm.fantasy.install import TOP as FANTASY
+from flkm.fantasy.install import fantasy_slots
 from flkm.game import kitmap
 
 KINDS = {
@@ -52,7 +55,12 @@ def source(entry: kitmap.Entry | None) -> tuple[str, tuple[str, ...]]:
 
 def of_team(cat: catalog.Catalog, team: catalog.Team) -> tuple[str, tuple[str, ...]]:
     """source of a team's line; "none" for a team without a line that the game's own files have no kit of either"""
-    kind, anew = source(cat.kit_map.entries.get(team.id))
+    entry = cat.kit_map.entries.get(team.id)
+    kind, anew = source(entry)
+    folder = cat.kit_map.path_of(team.id) if kind == "app" else None
+    if folder and folder.is_dir() and (anew := tuple(fantasy_slots(entry, folder))):  # marked by the app's deploy
+        shirts = {d.name for d in folder.glob("p[0-9]")}
+        return ("fantasy", ()) if shirts <= set(anew) else (kind, anew)
     return ("none" if kind == "game" and not cat.kits(team.id) else kind), anew
 
 

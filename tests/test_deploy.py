@@ -682,3 +682,64 @@ def test_a_line_of_the_app_without_its_folder_is_a_lost_link(game, home, tmp_pat
     shutil.rmtree(app_kit(game))
     state = deploy.status(game)
     assert state.block_lost and state.other_kits == 0  # no kits of the app to set aside: only Re-apply helps
+
+
+# ---------------------------------------------------------------- all the kits of a team (fantasy kits)
+
+
+def fantasy_team(tmp_path, *slots, mark=True):
+    folder = tmp_path / "made"
+    for slot in slots:
+        (folder / slot).mkdir(parents=True)
+        (folder / slot / f"f{slot}.ftex").write_bytes(NEW)
+        (folder / slot / "config.txt").write_text(f"KitFile=f{slot}\n", encoding="utf-8")
+        if mark:
+            (folder / slot / "fantasy.txt").write_text("", encoding="utf-8")
+    (folder / "order.ini").write_text("p1\n", encoding="utf-8")
+    return folder
+
+
+def stage_team(home, folder):
+    s = Staging(home / "staging")
+    s.add_team(73947, "Aalborg Boldspilklub", folder, "Fantasy kits: Aalborg Boldspilklub")
+    return s
+
+
+def test_all_the_kits_of_a_team_take_the_place_of_those_it_has(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEWER)))
+    result = run(game, home, stage_team(home, fantasy_team(tmp_path, "p1", "g1")))
+    files = "g1 g1/config.txt g1/fantasy.txt g1/fg1.ftex order.ini p1 p1/config.txt p1/fantasy.txt p1/fp1.ftex"
+    assert app_files(game) == [*files.split(), "source.txt"]
+    assert app_kit(game, "source.txt").read_text(encoding="utf-8") == "Fantasy kits"
+    last = deploy.history(home)[0]
+    assert last.items == ("Aalborg Boldspilklub: all its kits",) and (last.changes, last.teams) == (1, 1)
+    assert deploy.installed(home, 73947) == {}  # the p2 of the deploy before is gone
+    deploy.undo(game, home, game_running=lambda: False, to=result.id)
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEWER and not app_kit(game, "p1", "fp1.ftex").exists()
+    assert list(deploy.installed(home, 73947)) == ["p2"]
+
+
+def test_a_texture_over_a_fantasy_kit_takes_its_mark_away(game, home, tmp_path):
+    make_game(game)
+    s = stage_team(home, fantasy_team(tmp_path, "p1", "g1"))
+    src = tmp_path / "x.ftex"
+    src.write_bytes(NEWER)
+    s.add(73947, "Aalborg Boldspilklub", "p2", src)
+    with pytest.raises(deploy.DeployError, match="no p2 kit"):
+        run(game, home, s)
+    s.remove(73947, "p2")
+    s.add(73947, "Aalborg Boldspilklub", "p1", src)
+    run(game, home, s)
+    assert files_in(app_kit(game, "p1")) == ["config.txt", "fp1.ftex"]
+    assert app_kit(game, "p1", "fp1.ftex").read_bytes() == NEWER and app_kit(game, "g1", "fantasy.txt").is_file()
+    assert list(deploy.installed(home, 73947)) == ["p1"]
+
+
+def test_all_the_kits_of_a_team_that_had_the_games_own(game, home, tmp_path):
+    make_game(game)
+    s = Staging(home / "staging")
+    s.add_team(186, "Bologna FC", fantasy_team(tmp_path, "p1"), "Fantasy kits: Bologna FC")
+    run(game, home, s)
+    text = (sider(game) / "content" / "kits" / "map.txt").read_text(encoding="utf-8-sig")
+    assert kitmap.app_block(text) == [(186, "186 Bologna FC")]

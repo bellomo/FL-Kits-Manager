@@ -8,6 +8,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   no later deploy puts its own back. Its kits that `map.txt` does not name are set aside, not deleted; Undo, or Changes →
   Re-apply links, brings them back. Before, any deploy pointed every team to the app's kits again.
 - `fantasy`: the number fonts are in the app: no kit of the game is needed for them any more, and `make` has a step less.
+- A deploy can put in **all the kits of a team at once**, in place of those it has (for the fantasy kits); Undo gives the old
+  ones back. The kits the app installs as fantasy are known as such by `status`, the posters and `fantasy make`, until another
+  texture takes their place.
 - `fantasy make` makes **single teams** too (`--team`): the others of the league stay as they are, and get no twin. It also
   makes again the kits that are fantasy already (`--redo`) and those of teams with real ones (`--real`), says what each team
   is at, and goes on when a team fails.

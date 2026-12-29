@@ -208,3 +208,35 @@ def test_a_source_change_has_no_files_and_is_not_a_kit(tmp_path):
     assert other.source_for(7).source == "Game"
     s.remove(7, "source")
     assert s.changes == []
+
+
+def team_folder(tmp_path, *slots):
+    folder = tmp_path / "new kits"
+    for slot in slots:
+        (folder / slot).mkdir(parents=True, exist_ok=True)
+        (folder / slot / f"u186{slot}.ftex").write_bytes(build_ftex(4, 4, 4, [dxt5_block(0x07E0)]))
+        (folder / slot / "config.txt").write_text(f"KitFile=u186{slot}\n", encoding="utf-8")
+    return folder
+
+
+def test_all_the_kits_of_a_team_in_place_of_what_was_staged(home, tmp_path):
+    s = Staging(home / "staging")
+    s.add(186, "Bologna FC", "p1", texture(tmp_path))
+    s.add_source(186, "Bologna FC", "fan\\Bologna")
+    crest = s.add_logo(186, "Bologna FC", "crest", {"common/render/symbol/e.png": b"x"}, "e.png")
+    c = s.add_team(186, "Bologna FC", team_folder(tmp_path, "p1", "g1"), "Fantasy kits: Bologna FC")
+    assert s.changes == [crest, c] and s.team_for(186) == c and s.source_for(186) is None and s.for_team(186) == {}
+    assert sorted(s.team_kits(186)) == ["g1", "p1"] and s.team_kits(98) == {}
+    assert Staging(home / "staging").team_kits(186)["p1"].file == s.path(c) / "p1" / "u186p1.ftex"
+    s.add_team(186, "Bologna FC", team_folder(tmp_path / "again", "p1"), "Fantasy kits: Bologna FC")
+    assert list(s.team_kits(186)) == ["p1"]
+    s.add_source(186, "Bologna FC", "Game")  # all the kits from one place: the last one chosen
+    assert s.team_for(186) is None and not s.path(c).exists()
+
+
+def test_all_the_kits_of_a_team_kept_and_taken_back(home, tmp_path):
+    s = Staging(home / "staging")
+    c = s.add_team(186, "Bologna FC", team_folder(tmp_path, "p1"), "Fantasy kits: Bologna FC")
+    s.keep_copy(tmp_path / "copy")
+    s.remove(186, "team")
+    assert s.changes == [] and s.take(tmp_path / "copy") == [c] and list(s.team_kits(186)) == ["p1"]

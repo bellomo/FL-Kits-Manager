@@ -446,7 +446,7 @@ class TeamPage(QWidget):
         """the Kits from box: shown when the team's kits can come from more than one source"""
         self.source_box.clear()
         for name, value in choice.options if choice else ():
-            text = "Game: the game's own kits" if value == GAME else f"{name}: {value}"
+            text = "Game: the game's own kits" if value == GAME else f"{name}: {value}" if name != value else name
             self.source_box.addItem(text + (" (in the game)" if value == choice.in_game else ""), value)
         if choice:
             self.source_box.setCurrentIndex(self.source_box.findData(choice.chosen))
