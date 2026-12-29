@@ -2103,7 +2103,7 @@ def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch
 
     monkeypatch.setattr(main_window.make_poster, "make_chosen", make_chosen)
     w = make_window(qtbot)
-    assert not w.choose_posters_action.isEnabled() and not w.poster_progress_action.isEnabled()
+    assert not w.choose_posters_action.isEnabled()
     w.open_game(kit_game(game))
     w.choose_teams_action.trigger()
     w.choose_posters_action.trigger()  # one or the other
@@ -2112,7 +2112,7 @@ def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch
     w.tree._count()
     w.tree.make_button.click()
     page = w.poster_window
-    assert page.isVisible() and page.stage == "choice" and w.poster_progress_action.isEnabled() and w.tree.choosing
+    assert page.isVisible() and page.stage == "choice" and w.tree.choosing
     page.folder_edit.setText(str(tmp_path))
     page.start_button.click()
     assert not w.tree.choosing and not w.choose_posters_action.isChecked()
@@ -2125,13 +2125,24 @@ def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch
     go.set()
     qtbot.waitUntil(lambda: page.stage == "over")
     page.close_button.click()
-    w.poster_progress_action.trigger()
+    w.posters_action.trigger()
     assert page.isVisible()
     w.make_posters([186])
     assert page.stage == "choice"
     w.choose_teams_action.trigger()
     w.choose_teams_action.trigger()
     assert not w.tree.choosing
+
+
+def test_the_posters_made_before_can_be_looked_at(qtbot, game, dialogs, tmp_path):
+    Image.new("P", (2560, 1440)).save(tmp_path / "Laos.png")
+    w = make_window(qtbot)
+    w.posters_action.trigger()  # also without a game
+    assert w.poster_window.isVisible() and "No posters" in w.poster_window.posters.name.text()
+    w.poster_window.folder_used.emit(str(tmp_path))
+    w = make_window(qtbot)
+    w.posters_action.trigger()
+    assert w.poster_window.posters.name.text() == "1 of 1: Laos" and w.poster_window.stage == "empty"
 
 
 def test_closing_the_app_stops_the_posters(qtbot, game, dialogs, tmp_path, monkeypatch):

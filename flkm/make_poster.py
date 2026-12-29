@@ -175,13 +175,14 @@ class Maker:
             return False
         return a.since is None or file.stat().st_mtime >= a.since.timestamp()
 
-    def save(self, picture, file: Path, what: str) -> None:
+    def save(self, picture, file: Path, what: str) -> Path:
         file.parent.mkdir(parents=True, exist_ok=True)
         picture.save(file)
         stem = file.stem
         other = stem.removesuffix(TAG) if stem.endswith(TAG) else stem + TAG  # as it was before the league changed
         file.with_name(f"{other}.png").unlink(missing_ok=True)
         self.say(f"{file.name}: {what}")
+        return file
 
     def _worn(self, teams, where: str) -> list[tuple]:
         worn = [(t.name.strip(), sources.players(self.source.kits(t))) for t in teams]
@@ -195,15 +196,17 @@ class Maker:
     def _part(self, key, teams) -> str:
         return sources.part(len(teams), self.whole.get(key, 0))
 
-    def _league(self, key, teams, more: str = "") -> None:
+    def _league(self, key, teams, more: str = "") -> Path | None:
+        """the poster made, if there was one to make"""
         file = self.file(*key, more)
         if self.done(file):
-            return
+            return None
         if worn := self._worn(teams, self.label(*key)):
             title = self.args.title if self.args.title and len(self.chosen) == 1 else key[1]
             who = {"who": league.NATIONS} if key[0] == NATIONS else {}
             picture = league.poster(worn, self.shirts, self.emblem(*key), title, key[0], self.badge, **who)
-            self.save(picture, file, f"{len(worn)} teams")
+            return self.save(picture, file, f"{len(worn)} teams")
+        return None
 
     def nations(self) -> list:
         asked = self.args.zone or list(self.zones)
@@ -318,6 +321,7 @@ class Poster:
     key: tuple[str, str]  # country, league
     state: str  # working, done, failed, cancelled
     text: str = ""  # its file, and the teams left out; or why
+    file: Path | None = None  # done: the picture
 
 
 def make_chosen(game, teams, view: View, out: Path, tell, stop, jobs: int = JOBS) -> None:
@@ -334,11 +338,10 @@ def make_chosen(game, teams, view: View, out: Path, tell, stop, jobs: int = JOBS
         tell(Poster(key, "working"))
         said = []
         try:
-            Maker(args, source, shirts, said.append)._league(key, source.leagues[key], source.part(key))
+            file = Maker(args, source, shirts, said.append)._league(key, source.leagues[key], source.part(key))
         except Exception as e:  # noqa: BLE001 (one's trouble does not stop the others)
             return tell(Poster(key, "failed", str(e) or type(e).__name__))
-        made = any(s.endswith(" teams") for s in said)
-        return tell(Poster(key, "done" if made else "failed", " · ".join(said)))
+        return tell(Poster(key, "done" if file else "failed", " · ".join(said), file))
 
     with Shirts(cat.files, jobs, view) as shirts, ThreadPoolExecutor(AT_ONCE) as pool:
         list(pool.map(lambda key: one(shirts, key), source.leagues))

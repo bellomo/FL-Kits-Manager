@@ -2,10 +2,13 @@
 
     python -m flkm.buildfiles model              # u2net.onnx into flkm/photokit/models, fetched once and checked
     python -m flkm.buildfiles licenses <folder>  # the license files of the packages the exe holds, into <folder>
+    python -m flkm.buildfiles place <new> <old>  # the exe just built in place of the one before
 
 model: the U2-Net model (168 MB, Apache-2.0) is not in the repository. The build takes the copy already there when its
 SHA256 is the expected one, else fetches rembg's published copy and checks it; a file that does not match is never
 used. licenses: each package's own license files (from its installed metadata), one folder per package.
+place: what is in <new> takes the place of the same in <old>; the rest of <old>, like posters the user saved beside the
+exe, stays.
 """
 
 import hashlib
@@ -101,12 +104,25 @@ def collect_licenses(folder: Path, packages=PACKAGES, say=print) -> int:
     return n
 
 
+def place(new: Path, old: Path) -> None:
+    """the files and folders of a build in place of the same ones of the build before; nothing else there is touched"""
+    old.mkdir(parents=True, exist_ok=True)
+    for made in sorted(new.iterdir()):
+        there = old / made.name
+        if there.is_dir():
+            shutil.rmtree(there)
+        there.unlink(missing_ok=True)
+        shutil.move(made, there)
+
+
 def main(argv: list[str]) -> int:
     try:
         if argv == ["model"]:
             ensure_model()
         elif len(argv) == 2 and argv[0] == "licenses":
             collect_licenses(Path(argv[1]))
+        elif len(argv) == 3 and argv[0] == "place":
+            place(Path(argv[1]), Path(argv[2]))
         else:
             print(__doc__)
             return 2

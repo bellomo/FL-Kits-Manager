@@ -54,6 +54,13 @@ def test_damaged_or_unknown_settings_give_the_defaults(home):
     assert settings.load() == settings.Settings()
 
 
+def test_the_folder_of_the_posters_is_remembered(home):
+    settings.save(settings.Settings(poster_folder="D:\\posters"))
+    assert settings.load().poster_folder == "D:\\posters"
+    (home / "settings.json").write_text('{"poster_folder": 5, "font_size": 14}', encoding="utf-8")
+    assert settings.load() == settings.Settings(font_size=14)
+
+
 def test_text_size_is_remembered():
     assert settings.Settings().font_size is None  # the system's size
     settings.save(settings.Settings(font_size=14))

@@ -16,6 +16,13 @@ def test_build_script_makes_the_one_folder_exe_and_smoke_tests_it():
     assert "--smoke-test" in text
 
 
+def test_a_build_never_empties_the_folder_of_the_exe():
+    """PyInstaller empties the folder it writes into: the user may have saved posters beside the exe"""
+    text = BUILD.read_text(encoding="utf-8")
+    assert r'--distpath "$root\build\new"' in text and "Remove-Item" not in text
+    assert "-m flkm.buildfiles place build\\new\\FLKitsManager dist\\FLKitsManager" in text
+
+
 def test_the_exe_has_the_app_icon_and_the_windows_too():
     text = BUILD.read_text(encoding="utf-8")
     assert r'--icon "$root\flkm\flkm.ico"' in text

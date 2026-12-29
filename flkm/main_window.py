@@ -297,10 +297,10 @@ class MainWindow(QMainWindow):
         self.choose_posters_action.setStatusTip(
             "Check boxes in the list on the left, to make posters of more teams, leagues or countries at once"
         )
-        self.poster_progress_action = QAction("&Progress and results…", self, enabled=False)
-        self.poster_progress_action.setStatusTip("The page of the posters being made, or made last")
+        self.posters_action = QAction("&Posters…", self)
+        self.posters_action.setStatusTip("Look at the posters made, and follow the ones being made")
         poster_menu.addAction(self.choose_posters_action)
-        poster_menu.addAction(self.poster_progress_action)
+        poster_menu.addAction(self.posters_action)
         view = self.menuBar().addMenu("&View")
         self.larger_text_action = QAction("&Larger text", self, shortcuts=[QKeySequence("Ctrl++"), "Ctrl+="])
         self.smaller_text_action = QAction("&Smaller text", self, shortcut=QKeySequence("Ctrl+-"))
@@ -372,7 +372,7 @@ class MainWindow(QMainWindow):
         self.kits_progress_button.clicked.connect(self._show_kits_window)
         self.choose_teams_action.toggled.connect(lambda on: self._choose_teams(on, "fantasy"))
         self.choose_posters_action.toggled.connect(lambda on: self._choose_teams(on, "posters"))
-        self.poster_progress_action.triggered.connect(self._show_poster_window)
+        self.posters_action.triggered.connect(self._show_poster_window)
         self.tree.posters_requested.connect(self.make_posters)
         self.tree.choosing_ended.connect(lambda: self.choose_posters_action.setChecked(False))
         self.fantasy_progress_action.triggered.connect(self._show_fantasy_window)
@@ -1426,7 +1426,7 @@ class MainWindow(QMainWindow):
 
     def _make_posters(self, made: dict) -> None:
         """a poster of each league of the new kits, in a folder the user chooses"""
-        folder = QFileDialog.getExistingDirectory(self, "Folder for the posters", "")
+        folder = QFileDialog.getExistingDirectory(self, "Folder for the posters", self.settings.poster_folder or "")
         if not folder:
             return
         button, said, game = self.fantasy_window.poster_button, [], self.game_dir
@@ -1450,12 +1450,13 @@ class MainWindow(QMainWindow):
 
     def _poster_page(self) -> PosterWindow:
         if self.poster_window is None:
-            self.poster_window = PosterWindow(self._do_posters, self)
+            self.poster_window = PosterWindow(self._do_posters, self, self.settings.poster_folder or "")
+            self.poster_window.folder_used.connect(lambda folder: self._save(poster_folder=folder))
             self.poster_window.begun.connect(lambda: self.tree.choose(False))
         return self.poster_window
 
     def _show_poster_window(self) -> None:
-        self.poster_window.show()
+        self._poster_page().show()
         self.poster_window.raise_()
 
     def make_posters(self, team_ids: list[int]) -> None:
@@ -1465,7 +1466,6 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Other posters are being made: wait for them, or cancel them.")
         else:
             w.choose(sources.Chosen(self.catalog, team_ids).leagues)
-            self.poster_progress_action.setEnabled(True)
         self._show_poster_window()
 
     def _do_posters(self, teams, view, out, tell, stop):

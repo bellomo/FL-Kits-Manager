@@ -22,6 +22,7 @@ class Settings:
     kit_method: str = "mapping"  # how Kits from photos makes the kits (KIT_METHODS)
     fantasy_check: bool = False  # Claude looks at the fantasy kits just made
     fantasy_check_model: str = "sonnet"  # which one (CHECK_MODELS)
+    poster_folder: str | None = None  # where the posters are saved, chosen last time
 
 
 def home() -> Path:
@@ -56,7 +57,9 @@ def load() -> Settings:
         kit_method = "mapping"  # only this setting is lost
     model = data.get("fantasy_check_model")
     check = data.get("fantasy_check") is True, model if model in CHECK_MODELS else "sonnet"
-    return Settings(game_dir, view, font_size, claude_path, kit_method, *check)
+    folder = data.get("poster_folder")
+    folder = folder if isinstance(folder, str) else None  # only this setting is lost
+    return Settings(game_dir, view, font_size, claude_path, kit_method, *check, folder)
 
 
 def save(s: Settings) -> None:

@@ -83,6 +83,20 @@ def test_every_package_the_exe_holds_is_in_the_notes():
         assert package.split("_")[0] in notes
 
 
+def test_a_new_build_leaves_what_the_user_put_beside_the_exe(tmp_path):
+    new, old = tmp_path / "new", tmp_path / "dist" / "App"
+    for run in (1, 2):
+        (new / "_internal").mkdir(parents=True)
+        (new / "_internal" / f"{run}.dll").write_text("x")
+        (new / "App.exe").write_text(f"build {run}")
+        assert buildfiles.main(["place", str(new), str(old)]) == 0
+        (old / "posters").mkdir(exist_ok=True)
+        (old / "posters" / "Laos.png").write_text("mine")
+    assert (old / "App.exe").read_text() == "build 2" and not list(new.iterdir())
+    assert [p.name for p in (old / "_internal").iterdir()] == ["2.dll"]  # nothing of the build before
+    assert (old / "posters" / "Laos.png").read_text() == "mine"
+
+
 def test_main(monkeypatch, tmp_path, capsys):
     done = []
     monkeypatch.setattr(buildfiles, "ensure_model", lambda: done.append("model"))

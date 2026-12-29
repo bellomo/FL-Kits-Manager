@@ -350,8 +350,11 @@ game is only read.
    | Folder | where the posters are saved; one of the same teams and options made there before is replaced |
 
 3. `Start` turns the page into the progress: each poster done, or failed and why, and the teams left out because they have no kits.
-   `Cancel` finishes the posters begun and makes no other. Closing the page does not stop the work: Poster → **Progress and
-   results…** opens it again. `Other options` goes back to the choices, for the same teams.
+   `Cancel` finishes the posters begun and makes no other. Closing the page does not stop the work: Poster →
+   **Posters…** opens it again. `Other options` goes back to the choices, for the same teams.
+4. **Look at them** on the right of the page: each poster is shown as soon as it is done, and so is the one of the row you
+   click. `Back` and `Forward` go through all the posters of the folder, also the ones made before; `Play` shows them one after
+   the other, 3 seconds each, until `Pause`. Without choosing teams: Poster → **Posters…**. The folder is remembered.
 
 The options are in the name of the file, so posters of different kinds stay side by side; with only some teams of a league,
 so is their number. The first posters of a kind take longer: the game's collars are measured, once.
@@ -792,6 +795,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/claude_dialog.py` | The window before every Claude run: model, estimate, usage, limits, Run |
 | `flkm/claude_kits.py` | Checks with Claude: the kits made from photos checked by Claude, and its corrections |
 | `flkm/fantasy_edit_dialog.py` | The windows of a team's choices by hand (`Change…`) and of the user's own corrections |
+| `flkm/poster_view.py` | The posters of a folder, one at a time: back, forward, play and pause |
 | `flkm/poster_window.py` | The page of the posters: the teams chosen, how the kits are shown, the progress |
 | `flkm/fantasy_window.py` | The page of the fantasy kits: what will be made, the progress, the kits to accept |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
@@ -864,7 +868,7 @@ git push origin v0.0.1
 Locally the exe is rebuilt after every commit, so each commit can be tried at once: the post-commit hook in
 `scripts/hooks` runs `scripts/build.ps1` in the background (the commit does not wait), which builds
 `dist\FLKitsManager\FLKitsManager.exe` and smoke-tests it; the log is `build\last-build.log` (close the app first, a
-running exe cannot be replaced). Enable the hook once per clone, or build by hand:
+running exe cannot be replaced; what you saved beside the exe stays). Enable the hook once per clone, or build by hand:
 
 ```powershell
 git config core.hooksPath scripts/hooks

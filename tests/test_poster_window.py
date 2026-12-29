@@ -4,6 +4,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog
 
@@ -66,6 +67,7 @@ def test_the_choice_is_summed_up(page):
     assert not w.start_button.isEnabled()  # no folder yet
     w.folder_edit.setText("D:/posters")
     assert w.start_button.isEnabled() and not w.open_button.isVisible()
+    assert w.items[ITALY].isExpanded() is False and "No posters" in w.posters.name.text()
     w.cancel_button.click()
     assert not w.isVisible() and w.work.asked == []
 
@@ -76,13 +78,16 @@ def test_the_folder_is_chosen(page, monkeypatch, tmp_path):
     w.folder_button.click()
     assert w.folder_edit.text() == ""
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
+    used = []
+    w.folder_used.connect(used.append)
     w.folder_button.click()
-    assert w.folder() == tmp_path
+    assert w.folder() == tmp_path and used == [str(tmp_path)]
 
 
 def test_the_options_reach_the_work_and_the_page_follows_it(qtbot, page, tmp_path, monkeypatch):
     left_out = "a.png: 1 teams · Italy - Serie A: no kits, left out: Beta"
-    w = page(Work(Poster(ITALY, "done", left_out), Poster(OTHER, "working")))
+    Image.new("P", (2560, 1440)).save(tmp_path / "a.png")
+    w = page(Work(Poster(ITALY, "done", left_out, tmp_path / "a.png"), Poster(OTHER, "working")))
     begun = []
     w.begun.connect(lambda: begun.append(1))
     w.wear_buttons["socks"].click()
@@ -99,7 +104,30 @@ def test_the_options_reach_the_work_and_the_page_follows_it(qtbot, page, tmp_pat
     w.work.said = ()
     assert over(qtbot, w)[OTHER] == "failed"  # never said to be done
     w.again_button.click()  # the options stay as they were
-    assert w.stage == "choice" and w.choice.isVisible() and w.view().turned and not w.open_button.isVisible()
+    assert w.stage == "choice" and w.choice.isVisible() and w.view().turned and w.open_button.isVisible()
+
+
+def test_a_poster_is_shown_when_it_is_done(qtbot, page, tmp_path):
+    for name in ("a", "b", "old"):
+        Image.new("P", (2560, 1440)).save(tmp_path / f"{name}.png")
+    w = page(Work(Poster(ITALY, "done", "b.png", tmp_path / "b.png")))
+    assert w.posters.name.text() == "1 of 3: a"  # the ones there before can be looked at
+    w._clicked(w.items[ITALY])  # not made yet
+    assert w.posters.file.stem == "a"
+    used = []
+    w.folder_used.connect(used.append)
+    w.start_button.click()
+    qtbot.waitUntil(lambda: w.posters.file.stem == "b")
+    assert used == [str(tmp_path)] and not w.folder_row.isEnabled()
+    w.posters.play()
+    w._said(Poster(OTHER, "done", "old.png", tmp_path / "old.png"))
+    assert w.posters.file.stem == "b" and w.posters.playing  # the user is watching
+    w._clicked(w.items[ITALY].child(0))
+    assert w.posters.file.stem == "b" and not w.posters.playing
+    w._clicked(w.items[OTHER])
+    assert w.posters.file.stem == "old"
+    over(qtbot, w)
+    assert w.folder_row.isEnabled()
 
 
 def test_cancel_finishes_only_the_posters_begun(qtbot, page):

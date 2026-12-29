@@ -31,8 +31,11 @@ if ($LASTEXITCODE -ne 0) { throw "the U2-Net model could not be fetched or check
     --add-data "$root\flkm\photokit\models\u2net.onnx;flkm\photokit\models" `
     --add-data "$root\flkm\fantasy\data;flkm\fantasy\data" `
     --icon "$root\flkm\flkm.ico" --add-data "$root\flkm\flkm.ico;flkm" `
-    --distpath "$root\dist" --workpath "$root\build" --specpath "$root\build" "$root\flkm\__main__.py"
+    --distpath "$root\build\new" --workpath "$root\build" --specpath "$root\build" "$root\flkm\__main__.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit code $LASTEXITCODE)" }
+# in place of the build before: only its own files, what the user saved beside the exe (posters) stays
+& $Python -m flkm.buildfiles place build\new\FLKitsManager dist\FLKitsManager
+if ($LASTEXITCODE -ne 0) { throw "the new exe could not take the place of the one before" }
 if (-not (Test-Path dist\FLKitsManager\_internal\flkm\photokit\models\u2net.onnx)) {
     throw "the U2-Net model is not in the exe"
 }

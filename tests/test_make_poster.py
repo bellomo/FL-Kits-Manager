@@ -101,6 +101,7 @@ def test_the_leagues_of_new_fantasy_kits(game, made, shirts, tmp_path):
 def chosen(game, out, ids, view=View(), stop=None):
     said = []
     make_poster.make_chosen(game, ids, view, out, said.append, stop or threading.Event(), 1)
+    assert all((p.file is not None and p.file.is_file()) == (p.state == "done") for p in said)
     return [(p.key[1], p.state, p.text) for p in said]
 
 
