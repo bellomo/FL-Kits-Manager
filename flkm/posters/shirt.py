@@ -186,14 +186,18 @@ def _relief(z, here):
     return (0.10 * np.tanh(gx * 0.8) + 0.10 * np.tanh(gy * 0.8) - 0.10 * np.clip(low / 3, 0, 1)).clip(-0.22, 0.14)
 
 
-def shirt(texture: Image.Image, collar: int) -> Image.Image:
-    """the shirt from the front, RGBA, cropped; the collar is one `measured` has measured"""
-    uv, mask, shade = _maps()
+def shirt(texture: Image.Image, collar: int, step: int = 1) -> Image.Image:
+    """the shirt from the front, RGBA, cropped; the collar is one `measured` has measured. step: one pixel in so many,
+    for a small picture (faster; with a texture smaller by as much)"""
+    uv, mask, shade = (m[::step, ::step] for m in _maps())
+    k = texture.width / fm.TEXELS
     plain = np.asarray(texture.convert("RGB"), float)
-    img = _sample(np.asarray(texture.convert("RGB").filter(ImageFilter.GaussianBlur(0.6)), float), uv)
-    c, box = _collar(collar), _box()
+    soft = np.asarray(texture.convert("RGB").filter(ImageFilter.GaussianBlur(0.6)), float)
+    img = _sample(soft, (uv + 0.5) * k - 0.5)
+    c = {name: a[::step, ::step] for name, a in _collar(collar).items()}
+    box = tuple(slice(-(-b.start // step), -(-b.stop // step)) for b in _box())
     use, inside, off = c["use"], c["inside"], c["off"]
-    at = c["seen"].astype(int).clip(0, fm.TEXELS - 1)
+    at = (c["seen"] * k).astype(int).clip(0, texture.width - 1)
     # the exact texel, not a mean: at the edge of the pieces it would take in the black outside the cloth
     img[box] = np.where(use[..., None], plain[at[..., 1], at[..., 0]], img[box])
     s, alpha = shade.copy(), mask.copy()

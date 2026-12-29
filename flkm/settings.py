@@ -5,7 +5,7 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-VIEWS = ("mannequin", "texture")
+VIEWS = ("mannequin", "poster", "texture")
 OLD_VIEWS = {"folded": "mannequin", "unrolled": "texture"}  # the views of 0.0.1
 FONT_SIZES = tuple(range(8, 29))  # text sizes the user can choose, in points
 # kits from photos: photos or Football Manager images mapped onto the game's models, or kits drawn from the photos
@@ -16,7 +16,7 @@ CHECK_MODELS = ("haiku", "sonnet", "opus")
 @dataclass(frozen=True)
 class Settings:
     game_dir: str | None = None
-    view: str = "mannequin"  # how kits are shown: worn by the game's model, or their texture
+    view: str = "mannequin"  # how kits are shown: worn by the game's model, as on a poster, or their texture
     font_size: int | None = None  # text size in points; None = the system's
     claude_path: str | None = None  # Claude Code chosen by the user; None = looked for (claude.find)
     kit_method: str = "mapping"  # how Kits from photos makes the kits (KIT_METHODS)

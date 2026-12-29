@@ -12,6 +12,7 @@ from conftest import buttons_without_tooltip
 from flkm import mannequin
 from flkm.catalog import Team
 from flkm.game.ftex import FtexError
+from flkm.posters import whole
 from flkm.team_page import CREST_SIZE, TITLE_EXTRA, TeamPage, slot_name
 from test_mannequin import meshes
 
@@ -145,6 +146,23 @@ def test_texture_view(qtbot):
     pix = p.cards[0].picture.pixmap()
     assert (pix.width(), pix.height()) == (320, 320) and kit.asked == 512
     assert p.texture_button.isChecked() and not p.mannequin_button.isChecked()
+
+
+def test_poster_view(qtbot, monkeypatch):
+    worn(monkeypatch)
+    game, asked = object(), []
+    monkeypatch.setattr(mannequin, "_game", game)
+    monkeypatch.setattr(whole, "models_of", lambda g, kit: (g, kit.slot))  # with the collar the game gives it
+    monkeypatch.setattr(whole, "picture", lambda *a: asked.append(a) or Image.new("RGB", (500, 320)))
+    p = make_page(qtbot)
+    kit = FakeKit("p1")
+    p.show_team(BOLOGNA, [kit])
+    with qtbot.waitSignal(p.view_changed) as sig:
+        p.poster_button.click()
+    assert sig.args == ["poster"] and p.poster_button.isChecked() and not p.mannequin_button.isChecked()
+    assert p.cards[0].picture.pixmap().width() == 500 and kit.asked == 1024
+    assert asked[0][0] is game and asked[0][2:] == (320, (game, "p1"))
+    assert make_page(qtbot, view="poster").poster_button.isChecked()
 
 
 def test_switching_view_redraws_and_tells_the_window(qtbot, monkeypatch):

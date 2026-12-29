@@ -48,7 +48,7 @@
 A Windows app to manage the kits and logos installed in **SP Football Life 2027**:
 
 - **Browse** the teams by federation, country and league, and see each team's kits worn by the game's own 3D
-  models (front, side and back) or as their texture.
+  models (front, side and back), as on a poster (shirt, shorts and socks) or as their texture.
 - **Replace** one kit, crest or competition logo with a file of your choice, or many at once from a folder or a zip
   (kits and logos matched to teams and competitions by id or by name).
 - **Generate** kits from photos: the photos you load go through an end-to-end script (no AI needed); with Claude Code,
@@ -111,7 +111,8 @@ their country, as *National team*); type a name or an id to search. A team's pag
 - its crest, with the file it comes from, and its id, league, country and federation;
 - every kit it wears (Home, Away, Third, goalkeepers...), on the **Mannequin** (the game's own 3D models of shirt,
   shorts and socks wearing the kit, from the front, the side and the back; the models are read from the game when it
-  is opened) or as its **Texture** (the whole square picture the game uses);
+  is opened), as on a **Poster** (the shirt as on the league posters, with the shorts and the socks beside it; goalkeepers'
+  shirts have short sleeves there) or as its **Texture** (the whole square picture the game uses);
 - where the files are: *Crest in* and *Kits in* give the folder once, each with **Open folder**; under each kit
   is only its file name (`<cpk> › <file>` for one inside a game archive).
 - **Kits from**, when the team's kits can come from more than one source: the game's own kits (**Game**) or a
@@ -227,7 +228,7 @@ before and make only the others (a kit can be ticked when it has a shirt photo).
 at: the draft from the photos, the logos looked for on the photos, the maker's logo, then the shirt and
 the shorts and socks of each kit, or its
 drawing) and shows each new kit next to the
-one the team wears now, on the **Mannequin** or as **Texture** (the same choice as on the team page). **View photos** goes back to
+one the team wears now, on the **Mannequin**, as on a **Poster** or as **Texture** (the same choice as on the team page). **View photos** goes back to
 the photos and **View kits** comes back to the kits made last, without making them again; the kits made last time
 are there to view when the dialog opens again. The crest comes from the game (or the new crest waiting for Deploy); the kit maker's logo is
 cut from the photos and kept in `%APPDATA%\FLKitsManager\makers`, so the next teams of the same maker get it even
@@ -715,7 +716,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits |
-| `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
+| `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin, as on a poster or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
 | `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folders map.txt names for each team, the kits from photos; the one in the game now, the filter of the team list |
 | `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |
@@ -736,7 +737,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy_edit_dialog.py` | The windows of a team's choices by hand (`Change…`) and of the user's own corrections |
 | `flkm/fantasy_window.py` | The page of the fantasy kits: what will be made, the progress, the kits to accept |
 | `flkm/claude_kits_window.py` | The progress window of the checks with Claude (Skip, Cancel, Resume) |
-| `flkm/render.py` | Kit pictures from a texture in the two views: mannequin and texture |
+| `flkm/render.py` | Kit pictures from a texture in the three views: mannequin, poster and texture |
+| `flkm/posters/whole.py` | The Poster view: the shirt of the posters with the shorts and the socks beside it |
 | `flkm/mannequin.py` | The mannequin: the game's kit models wearing a kit (the kit's own models, long sleeves for goalkeepers), front, side and back |
 | `flkm/game/fmdl.py` | The game's 3D models (FMDL): positions, texture coordinates, normals and triangles of each mesh |
 | `flkm/settings.py` | Settings (`%APPDATA%\FLKitsManager\settings.json`): game folder, kit view, text size, Claude Code chosen, kits-from-photos method |

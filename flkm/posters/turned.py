@@ -19,10 +19,10 @@ LIGHT = np.array([0.30, 0.42, 0.86])  # from where it comes: the right, above, t
 INSIDE = 0.3  # the light inside the shirt, through the neck and the sleeves
 
 
-def _flat(m):
+def _flat(m, degrees):
     """the mesh with three corners of its own for every face, tilted: (the mesh with each face's true direction, the
     smooth normals of its corners). The mean of the smooth ones would leave out faces at the edge of the view"""
-    c, s = np.cos(np.radians(TILT)), np.sin(np.radians(TILT))
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
     tilt = np.array([[1, 0, 0], [0, c, s], [0, -s, c]])  # for row vectors
     corners, smooth = (m.pos @ tilt)[m.faces], (m.normals @ tilt)[m.faces]
     true = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
@@ -36,27 +36,32 @@ def _file(collar):
     return front.cache() / f"{collar}_turned{TURN}_{TILT}.npz"
 
 
-def _measure(job) -> None:
-    files, collar, target = job
-    worn = mannequin.turned(mannequin.load(files, models.KitModels(collar=collar)), TURN)
-    pieces = [_flat(m) for m in worn if not m.part.startswith(("pants", "socks"))]
+def view(meshes, turn: float, tilt: float, n: int) -> dict:
+    """what each pixel of a view n pixels wide shows: its texel, whether there is cloth, its light and its gloss"""
+    pieces = [_flat(m, tilt) for m in mannequin.turned(meshes, turn)]
     box = mannequin.bounds([m for m, _ in pieces])
-    outer = mannequin.rasterise([m for m, _ in pieces], False, N, box)
+    outer = mannequin.rasterise([m for m, _ in pieces], False, n, box)
     nx, ny = np.moveaxis(
-        mannequin.rasterise([m._replace(uv=n.reshape(-1, 3)[:, :2]) for m, n in pieces], False, N, box), -1, 0
+        mannequin.rasterise([m._replace(uv=s.reshape(-1, 3)[:, :2]) for m, s in pieces], False, n, box), -1, 0
     )
-    inner = mannequin.rasterise([m._replace(normals=-m.normals) for m, _ in pieces], False, N, box)
+    inner = mannequin.rasterise([m._replace(normals=-m.normals) for m, _ in pieces], False, n, box)
     out = np.isnan(outer[..., 0])
     lit = np.stack([nx, ny, np.sqrt(np.clip(1 - nx**2 - ny**2, 0, 1))], -1) @ LIGHT
     lit = np.clip(np.nan_to_num(lit), 0, 1)
     uv = np.where(out[..., None], inner, outer) * fm.TEXELS - 0.5
-    np.savez_compressed(
-        target,
+    return dict(
         uv=np.nan_to_num(uv).astype(np.float32),
         there=~np.isnan(uv[..., 0]),
         light=np.where(out, INSIDE, (0.42 + 0.66 * lit) ** 1.5).astype(np.float32),
         gloss=np.where(out, 0, 0.035 * lit**8).astype(np.float32),
     )
+
+
+def _measure(job) -> None:
+    files, collar, target = job
+    worn = mannequin.load(files, models.KitModels(collar=collar))
+    shown = [m for m in worn if not m.part.startswith(("pants", "socks"))]
+    np.savez_compressed(target, **view(shown, TURN, TILT, N))
 
 
 def measured(files, collars, run=map) -> dict[int, int]:
@@ -75,8 +80,13 @@ def _view(collar):
 
 def shirt(texture: Image.Image, collar: int) -> Image.Image:
     """the shirt turned, RGBA, cropped; the collar is one `measured` has measured"""
-    v = _view(collar)
-    img = front._sample(np.asarray(texture.convert("RGB"), np.float32), v["uv"])
+    return dressed(_view(collar), texture)
+
+
+def dressed(v: dict, texture: Image.Image) -> Image.Image:
+    """a view with the kit of that texture, RGBA, cropped"""
+    k = texture.width / fm.TEXELS
+    img = front._sample(np.asarray(texture.convert("RGB"), np.float32), (v["uv"] + 0.5) * k - 0.5)
     lin = (img / 255) ** 1.7 * v["light"][..., None] + v["gloss"][..., None]
     rgb = np.clip(lin, 0, 1) ** (1 / 1.7) * 255
     im = Image.fromarray(np.dstack([rgb, v["there"] * 255.0]).astype(np.uint8), "RGBA")

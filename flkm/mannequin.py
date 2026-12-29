@@ -137,6 +137,11 @@ def use(game) -> Mannequin | None:
     return _current[1]
 
 
+def game():
+    """the game (GameFiles) whose models are the mannequin's; None without them"""
+    return _game if _current and _current[1] else None
+
+
 def current(kit_models: models.KitModels | None = None, long_sleeves: bool = False) -> Mannequin | None:
     """The game's mannequin; with a kit's models (or long sleeves), the one wearing those models (made once; the usual
     mannequin when the game does not have them)."""

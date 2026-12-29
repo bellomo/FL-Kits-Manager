@@ -472,6 +472,8 @@ def test_the_kits_folded_or_unrolled(qtbot, tmp_path):
     d.texture_button.click()
     unrolled = [p.size().toTuple() for p in pictures(d) if not p.isNull()]
     assert asked == ["mannequin", "texture"] and unrolled != folded and (300, 300) in unrolled
+    d.poster_button.click()
+    assert asked[-1] == "poster" and d.view == "poster"
     d.mannequin_button.click()
     assert asked[-1] == "mannequin" and d.view == "mannequin"
 

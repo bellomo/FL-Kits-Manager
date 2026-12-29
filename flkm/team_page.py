@@ -1,12 +1,14 @@
-"""The team page: the team's crest, name and details, and its kits worn by the mannequin or as their texture."""
+"""The team page: the team's crest, name and details, and its kits worn by the mannequin, as on a poster or
+as their texture."""
 
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import QEvent, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QFont, QImage, QPixmap
+from PySide6.QtGui import QAction, QDesktopServices, QFont, QGuiApplication, QImage, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -21,15 +23,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from flkm import render
+from flkm import mannequin, render
 from flkm.catalog import Team
 from flkm.game.kits import slot_name
 from flkm.kit_sources import GAME
 from flkm.photokit import models
+from flkm.posters import whole
 
 KIT_HEIGHT = 320  # height of a kit's picture on the page
 TITLE_EXTRA = 6  # the team name is this many points larger than the text
-COLUMNS = {"mannequin": 2, "texture": 3}
+COLUMNS = {"mannequin": 2, "poster": 2, "texture": 3}
 PENDING_COLOUR = "#d9822b"  # kits waiting for Deploy
 CREST_SIZE = 96  # the crest next to the team name
 IN_GAME = " · in the game"  # after the version the game has, in a kit's Version box
@@ -95,8 +98,20 @@ def open_folder(folder: Path) -> None:
 
 
 def kit_picture(kit, view: str) -> Image.Image:
-    img = kit.picture(1024 if view == "mannequin" else 512)
-    return render.picture(img, view, KIT_HEIGHT, models.of_kit(kit), kit.slot.startswith("g"))
+    img = kit.picture(512 if view == "texture" else 1024)
+    game = mannequin.game() if view == "poster" else None
+    kit_models = whole.models_of(game, kit) if game else models.of_kit(kit)
+    return render.picture(img, view, KIT_HEIGHT, kit_models, kit.slot.startswith("g"))
+
+
+@contextmanager
+def waiting():
+    """the wait cursor: the first pictures of a view take some seconds"""
+    QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+    try:
+        yield
+    finally:
+        QGuiApplication.restoreOverrideCursor()
 
 
 @dataclass(frozen=True)
@@ -273,16 +288,20 @@ class TeamPage(QWidget):
         self._title_font()
         self.details = QLabel()
         self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.poster_button = QPushButton("Poster", checkable=True)
+        self.poster_button.setToolTip(
+            "Show each kit as on a poster: the shirt, with the shorts and the socks beside it"
+        )
         self.mannequin_button = QPushButton("Mannequin", checkable=True)
         self.texture_button = QPushButton("Texture", checkable=True)
         self.mannequin_button.setToolTip("Show each kit worn by the game's own model: front, side and back")
         self.texture_button.setToolTip("Show each kit's texture as it is (the square picture the game uses)")
         group = QButtonGroup(self)
-        for b in (self.mannequin_button, self.texture_button):
+        buttons = {"mannequin": self.mannequin_button, "poster": self.poster_button, "texture": self.texture_button}
+        for name, b in buttons.items():
             group.addButton(b)
-        (self.mannequin_button if view == "mannequin" else self.texture_button).setChecked(True)
-        self.mannequin_button.clicked.connect(lambda: self.set_view("mannequin"))
-        self.texture_button.clicked.connect(lambda: self.set_view("texture"))
+            b.clicked.connect(lambda _=False, v=name: self.set_view(v))
+        buttons[view].setChecked(True)
         self.folder: Path | None = None
         self.folder_row, self.folder_label, self.open_folder_button = folder_row("Kits", "team's kits")
         self.open_folder_button.clicked.connect(lambda: open_folder(self.folder))
@@ -365,6 +384,7 @@ class TeamPage(QWidget):
             self.fantasy_button,
             self.team_check_button,
             self.mannequin_button,
+            self.poster_button,
             self.texture_button,
         ):
             top.addWidget(button)
@@ -503,8 +523,9 @@ class TeamPage(QWidget):
 
     def set_view(self, view: str) -> None:
         self.view = view
-        for card in self.cards:
-            self.grid.removeWidget(card)
-            card.draw(view)
+        with waiting():
+            for card in self.cards:
+                self.grid.removeWidget(card)
+                card.draw(view)
         self._place()
         self.view_changed.emit(view)

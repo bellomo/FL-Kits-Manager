@@ -50,7 +50,7 @@ from flkm.game.kits import slot_name
 from flkm.photokit import PhotoKitError
 from flkm.photokit.photo import EXTENSIONS, kit_part
 from flkm.photokit.team import PARTS, SLOTS, photos_in_folder, place_photos, save_pasted
-from flkm.team_page import KIT_HEIGHT, to_pixmap
+from flkm.team_page import KIT_HEIGHT, to_pixmap, waiting
 
 KIT_NAMES = {kit: slot_name(slot) for kit, slot in SLOTS.items()}
 PART_NAMES = {"shirt": "Shirt (front)", "back": "Shirt (back)", "shorts": "Shorts", "socks": "Socks"}
@@ -263,7 +263,7 @@ class PhotoKitDialog(QDialog):
     ):
         """folder: the team's work folder (pasted pictures go there); make(chosen, tones, method, progress) -> MadeTeam,
         run in the background by run(work, on_done, on_error), telling progress(done, total, text) each step; current:
-        slot -> view ("mannequin" or "texture") -> picture of the kit the team wears now (raises ValueError or OSError
+        slot -> view (render.VIEWS) -> picture of the kit the team wears now (raises ValueError or OSError
         when it cannot be read); view: how the kits are shown first; made: the kits made last time (team.made_before),
         to view without making them again; chosen: (kit, part) -> photo to start with; tones: kit -> "front" or "back",
         the photo that gives its colours; method: how the kits are made first (settings.KIT_METHODS); palette(slot) ->
@@ -610,19 +610,24 @@ class PhotoKitDialog(QDialog):
         self.view_photos_button.setToolTip(
             "See the photos again, to change them and make the kits again (View kits comes back here)"
         )
+        self.poster_button = QPushButton("Poster", checkable=True)
+        self.poster_button.setToolTip(
+            "Show each kit as on a poster: the shirt, with the shorts and the socks beside it"
+        )
         self.mannequin_button = QPushButton("Mannequin", checkable=True)
         self.mannequin_button.setToolTip("Show each kit worn by the game's own model: front, side and back")
         self.texture_button = QPushButton("Texture", checkable=True)
         self.texture_button.setToolTip("Show each kit's texture as it is (the square picture the game uses)")
         group = QButtonGroup(page)
-        for b in (self.mannequin_button, self.texture_button):
+        buttons = {"mannequin": self.mannequin_button, "poster": self.poster_button, "texture": self.texture_button}
+        for name, b in buttons.items():
             group.addButton(b)
-        (self.mannequin_button if self.view == "mannequin" else self.texture_button).setChecked(True)
-        self.mannequin_button.clicked.connect(lambda: self.set_view("mannequin"))
-        self.texture_button.clicked.connect(lambda: self.set_view("texture"))
+            b.clicked.connect(lambda _=False, v=name: self.set_view(v))
+        buttons[self.view].setChecked(True)
         top = QHBoxLayout()
         top.addWidget(self.result_title, 1)
         top.addWidget(self.mannequin_button)
+        top.addWidget(self.poster_button)
         top.addWidget(self.texture_button)
         self.add_button = QPushButton("Add to changes")
         self.add_button.setToolTip("Add the new kits to the changes (installed by Deploy)")
@@ -684,7 +689,8 @@ class PhotoKitDialog(QDialog):
 
     def set_view(self, view: str) -> None:
         self.view = view
-        self.draw_kits()
+        with waiting():
+            self.draw_kits()
 
     def draw_kits(self) -> None:
         """the kits now and the kits made, side by side, in the view chosen"""
