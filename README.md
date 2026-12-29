@@ -120,8 +120,10 @@ their country, as *National team*); type a name or an id to search. A team's pag
   is only its file name (`<cpk> › <file>` for one inside a game archive).
 - **Kits from**, when the team's kits can come from more than one source: the game's own kits (**Game**) or a
   kitserver folder, named by the folder it is in under `content\kits` (`fan` for the fan packs, `_FL26Megapack`
-  for Mod Studio, `FotoKits`, ...). The sources are the folders `map.txt` names for the team: on its line, on a
-  line put out of use (`#id, "..."`) or in a note (`was: "..."`). Choosing one shows its kits and waits for
+  for Mod Studio, `FotoKits`, ...). The sources are the folder `map.txt` gives the team, which the game uses, and
+  every other folder with kits under `content\kits` that has the team's name (as in the game, or as the folder in
+  use; accents and signs do not matter). Of teams with the same name, the one whose league or country is in the path;
+  a folder that could be of more teams is of none. The comments of `map.txt` are not read. Choosing one shows its kits and waits for
   Deploy, which copies that folder into the app's folder of the team (all its kits from one source); for the
   game's own kits it leaves there only `source.txt` saying `Game` (the kitserver then leaves the game its kits).
   The kits made from photos stay versions of each kit (**Version**), on top of the source.
@@ -789,7 +791,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits or posters |
 | `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin, as on a poster or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
-| `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folders map.txt names for each team, the kits from photos; the one in the game now, the filter of the team list |
+| `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folder map.txt gives each team and the others with its name, the kits from photos; the one in the game now, the filter of the team list |
 | `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |
 | `flkm/competition_page.py` | Competition page: the three variants of its logo on light and dark, Replace logo… |

@@ -450,7 +450,7 @@ class MainWindow(QMainWindow):
             self.catalog = catalog.load(game_dir)
             mannequin.use(self.catalog.files)  # the game's models wear the kits (the texture without them)
             home = settings.home()
-            self.sources = kit_sources.build(self.catalog.files, home, deploy.installed_all(home))
+            self.sources = kit_sources.build(self.catalog.files, self.catalog.teams, home, deploy.installed_all(home))
         finally:
             QGuiApplication.restoreOverrideCursor()
         self.game_dir, self.team_id, self.comp_id = game_dir, None, None

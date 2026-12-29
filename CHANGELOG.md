@@ -4,6 +4,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 ## 0.9.0
 
+- **Kits from** finds a team's other kits in the folders of `content\kits`, by the team's name, and no longer in the comments of
+  `map.txt`: folders it never named are found too, and a tool that rewrites `map.txt` no longer hides them. A folder with a
+  name unlike the team's ("Dynamo Dresden" for SG Dynamo Dresden) is found only while the team uses it.
 - **Leagues and countries from the game's database only**: no longer from the comments of `map.txt` and Mod Studio's recipe,
   which another PC may not have (its leagues were under "Unknown country"). **A game without a Mod Studio world** can be
   opened too: its tables were not read. 64 competitions that showed a code (`FL_CAFCL`) have their name, and a club of no

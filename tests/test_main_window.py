@@ -1907,8 +1907,8 @@ def test_edit_a_version_that_cannot_be_opened(qtbot, game, photo_dialogs, dialog
 
 
 def sources_game(game):
-    """the fake game: Bologna's home kit in the game files, a Mod Studio folder (in map.txt) and a fan folder (in a
-    note of map.txt) with an away kit each"""
+    """the fake game: Bologna's home kit in the game files, a Mod Studio folder (in map.txt) and a fan folder with
+    its name, with an away kit each"""
     kit_game(game)
     kits = game / "SiderAddons" / "content" / "kits"
     for folder, colour in (("_World/Serie A/Bologna", OLD), ("fan/ITA/Bologna FC", NEW)):
@@ -1916,7 +1916,7 @@ def sources_game(game):
         (kits / folder / "p2" / "u186p2.ftex").write_bytes(colour)
         (kits / folder / "order.ini").write_text("p2\n", encoding="utf-8")
     (kits / "map.txt").write_text(
-        '186, "_World\\Serie A\\Bologna"  # FL26 Mod Studio: Serie A/0 (was: "fan\\ITA\\Bologna FC")\n',
+        '186, "_World\\Serie A\\Bologna"  # FL26 Mod Studio: Serie A/0\n',
         encoding="utf-8",
     )
     return game

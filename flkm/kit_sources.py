@@ -1,30 +1,33 @@
 """Kit sources: where a team's kits can come from.
 
 - "Game": the game's own kits (its files, CPKs and livecpk roots, the app's root left out);
-- a kitserver folder map.txt names for the team, by the top folder it is in (the source's name): `fan`,
-  `_FL26Megapack` (Mod Studio), `FotoKits`, ...; map.txt names it on the team's line, on a line commented out
-  (`#73241, "..."`) or in a note of a line (`was: "..."`); the app's own folders (its block) are copies, not sources;
+- a kitserver folder, by the top folder it is in (the source's name): `fan`, `_FL26Megapack` (Mod Studio), `FotoKits`,
+  ...; the one map.txt gives the team (the one the game uses), and every other folder with kits under content/kits that
+  has the team's name. The comments of map.txt are not read; the ids in the names of the kit files say nothing, many
+  are of an older database, where they were another team's. The app's own folders are copies, not sources;
 - "FLKitsManager" (the app's folder): the kits made from photos in the app (kit_versions.py).
 
 A team takes all its kits from one source (its folder in map.txt); Deploy copies the folder chosen into the app's folder
 of the team and writes there SOURCE_FILE, the folder it came from; for the game's own kits of a team that map.txt
-names a folder for, the app's folder keeps only SOURCE_FILE saying "Game" (a folder without order.ini: the
+gives a folder, the app's folder keeps only SOURCE_FILE saying "Game" (a folder without order.ini: the
 kitserver leaves the game its kits). The team list can be filtered by source.
 """
 
 import copy
 import os
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
+from flkm.catalog import Team, _fold
 from flkm.game import kitmap, kits
 
 GAME = "Game"
 PHOTOS = kitmap.APP_FOLDER  # the kits made from photos in the app: named by the app's folder
 SOURCE_FILE = "source.txt"  # in the app's folder of a team: the folder (as map.txt names it) its kits were copied from
-_LINE = re.compile(r'^\s*(#?)\s*(\d+)\s*,\s*"([^"]*)"(.*)$')
-_WAS = re.compile(r'was:\s*"([^"]*)"')
+_SLOT = re.compile(r"^[pg]\d+$", re.IGNORECASE)  # the folder of a kit in a team's folder
+_ORDERS = {"order.ini", "gk_order.ini"}
 _GAME_KIT = re.compile(r"^u(\d+)[pg]\d+\.ftex$", re.IGNORECASE)  # a kit texture of the game: u<team><slot>.ftex
 
 
@@ -39,25 +42,49 @@ def source_name(folder: str) -> str:
     return PureWindowsPath(folder).parts[0]
 
 
-def folders_by_team(text: str) -> dict[int, list[str]]:
-    """team -> the kitserver folders map.txt names for it (outside the app's block), each once: the one in use (its
-    last line) first, then the others in the order of the file"""
-    lines = kitmap.with_app_block(text, []).splitlines()
-    used: dict[int, str] = {}
-    named: dict[int, list[str]] = {}
-    for line in lines:
-        hit = _LINE.match(line)
-        if not hit:
-            continue
-        team, folder = int(hit.group(2)), hit.group(3)
-        if not hit.group(1):
-            used[team] = folder
-        named.setdefault(team, []).extend([folder, *_WAS.findall(hit.group(4))])
-    out = {}
-    for team, folders in named.items():
-        first = [used[team]] if team in used else []
-        seen: set[str] = set()
-        out[team] = [f for f in first + folders if not (f.lower() in seen or seen.add(f.lower()))]
+def _words(text: str) -> str:
+    """the words of a name, without accents and signs: Admira/Wacker and Admira_Wacker are the same"""
+    return " ".join(re.findall(r"[^\W_]+", _fold(text)))
+
+
+def _with_kits(folder: Path, name: str = "") -> Iterator[str]:
+    """the folders with kits (order.ini or a slot folder: p1, g1...) under the kits folder, as map.txt names them; the
+    app's own left out"""
+    entries = sorted(os.scandir(folder), key=lambda e: e.name.lower())
+    inside = [e for e in entries if e.is_dir()]
+    if name and (any(_SLOT.match(e.name) for e in inside) or any(e.name.lower() in _ORDERS for e in entries)):
+        yield name
+        return
+    for e in inside:
+        if name or e.name != kitmap.APP_FOLDER:
+            yield from _with_kits(Path(e.path), f"{name}\\{e.name}" if name else e.name)
+
+
+def _team_of(folder: str, called: dict[str, dict[int, Team]]) -> int | None:
+    """the team a folder has the name of; when more teams have it, the only one whose league, else whose country, is in
+    the names of the folders it is in (the source's left out)"""
+    *above, last = PureWindowsPath(folder).parts
+    teams = list(called.get(_words(last), {}).values())
+    path = [f" {_words(p)} " for p in above[1:]]
+    for place in ("league", "country"):
+        if len(teams) > 1:
+            here = [t for t in teams if (n := getattr(t, place)) and any(f" {_words(n)} " in p for p in path)]
+            teams = here or teams
+    return teams[0].id if len(teams) == 1 else None
+
+
+def team_folders(kits_folder: Path, teams: Iterable[Team], used: dict[int, str]) -> dict[int, list[str]]:
+    """team -> its kitserver folders: the one map.txt gives it (used) first, then the others with its name, which is the
+    one it has in the game or the one of the folder it uses"""
+    called: dict[str, dict[int, Team]] = {}
+    for t in teams:
+        for name in {t.name, PureWindowsPath(used.get(t.id, t.name)).name}:
+            called.setdefault(_words(name), {})[t.id] = t
+    out = {team: [folder] for team, folder in used.items()}
+    for folder in _with_kits(kits_folder) if kits_folder.is_dir() else ():
+        team = _team_of(folder, called)
+        if team is not None and PureWindowsPath(folder) != PureWindowsPath(used.get(team, "")):
+            out.setdefault(team, []).append(folder)
     return out
 
 
@@ -117,7 +144,7 @@ class Index:
     """the sources of every team, read once (build)"""
 
     kits_folder: Path
-    folders: dict[int, list[str]] = field(default_factory=dict)  # folders_by_team
+    folders: dict[int, list[str]] = field(default_factory=dict)  # team_folders
     original: dict[int, str] = field(default_factory=dict)  # the folder map.txt uses outside the app's block
     app: dict[int, Path] = field(default_factory=dict)  # the app's folder of the team, unless it is set aside
     game: set[int] = field(default_factory=set)  # game_teams
@@ -152,9 +179,10 @@ class Index:
         return {source_name(folder) if folder else GAME} | ({PHOTOS} if team_id in self.photos_now else set())
 
 
-def build(files, home: Path, installed: dict[int, dict[str, str]]) -> Index:
-    """the sources of every team: map.txt and the kits folder, the game's files, the kits made from photos (home's
-    versions) and what the deploys installed (installed: team -> slot -> source, deploy.installed_all)"""
+def build(files, teams: Iterable[Team], home: Path, installed: dict[int, dict[str, str]]) -> Index:
+    """the sources of every team (teams: the catalog's): map.txt and the kits folder, the game's files, the kits made
+    from photos (home's versions) and what the deploys installed (installed: team -> slot -> source,
+    deploy.installed_all)"""
     kits_folder = files.sider_folder / "content" / "kits"
     path = kits_folder / "map.txt"
     text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
@@ -171,10 +199,11 @@ def build(files, home: Path, installed: dict[int, dict[str, str]]) -> Index:
             photos.add(int(team.name))
     inside = str(versions).lower()
     photos_now = {t for t, slots in installed.items() if any(s.lower().startswith(inside) for s in slots.values())}
+    used = {t: e.folder for t, e in plain.entries.items()}
     return Index(
         kits_folder,
-        folders_by_team(text),
-        {t: e.folder for t, e in plain.entries.items()},
+        team_folders(kits_folder, teams, used),
+        used,
         app,
         game_teams(files),
         photos,
