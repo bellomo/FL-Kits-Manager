@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import buttons_without_tooltip
+from PySide6.QtWidgets import QLabel
+
+from conftest import build_ftex, buttons_without_tooltip, dxt5_block
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy_window import FantasyWindow
 
@@ -199,7 +201,7 @@ def test_a_site_that_does_not_answer_and_the_stop(page, qtbot):
     w.cancel_button.click()
     assert not w.cancel_button.isEnabled()
     finish(qtbot, w)
-    assert w.wait_label.text() == "" and said(w, FAKE) == "– cancelled" and w.title.text() == "1 team: 1 cancelled"
+    assert not w.wait_label.isVisible() and said(w, FAKE) == "– cancelled" and w.title.text() == "1 team: 1 cancelled"
     assert w.retry_button.text() == "Go on with the others" and not w.accept_button.isEnabled()
 
 
@@ -247,3 +249,96 @@ def test_the_time_of_the_window_is_the_clocks(qtbot):
     w = FantasyWindow(None, None)
     qtbot.addWidget(w)
     assert w.clock() > 1e9
+
+
+# ---------------------------------------------------------------- the new kits beside those the team has
+
+
+def folder_of(folder, colour, *slots):
+    for s in slots:
+        (folder / s).mkdir(parents=True)
+        (folder / s / f"u1{s}.ftex").write_bytes(build_ftex(4, 4, 4, [dxt5_block(colour)]))
+    return folder
+
+
+@pytest.fixture
+def compared(page, qtbot, tmp_path):
+    """Alfa's kits made: p1 there before, p2 not; the row is chosen"""
+    look = Look(1, "Alfa", "First League", "Serbia", ("p1",), folder=folder_of(tmp_path / "now", 0xF800, "p1"))
+    built = folder_of(tmp_path / "new", 0x001F, "p1", "p2")
+
+    class Paints(Work):
+        def __call__(self, chosen, options, tell, stop):
+            super().__call__(chosen, options, lambda e: None, stop)
+            made = Made(look, tmp_path, {}, built, ("p1", "p2", "g1"), True)
+            tell(Team(1, "done", "p1, p2, g1", made))
+            tell(Team(3, "skipped", "real kits"))
+            return {1: made}
+
+    w = page(Paints(), looks=(look, REAL))
+    w.start_button.click()
+    finish(qtbot, w)
+    w.tree.setCurrentItem(w.items[1])
+    return w
+
+
+def texts(w):
+    return [x.text() for x in w.preview_scroll.widget().findChildren(QLabel) if x.text()]
+
+
+def test_the_new_kits_beside_the_ones_there_now(compared):
+    w = compared
+    assert w.preview.isVisible() and w.preview_title.text() == "Alfa"
+    assert texts(w) == ["Now", "New", "Home", "Away", "no such kit"]  # no picture of the keeper's: nothing to show
+    pictures = [x for x in w.preview_scroll.widget().findChildren(QLabel) if not x.pixmap().isNull()]
+    assert len(pictures) == 3
+    now, new = (p.pixmap().toImage().pixelColor(5, 5) for p in pictures[:2])
+    assert now.red() > 200 and new.blue() > 200
+    w.tree.setCurrentItem(w.items[3])  # none made
+    assert not w.preview.isVisible()
+
+
+def test_a_kit_that_cannot_be_read_says_so(compared):
+    w = compared
+    next(w.rows[1].made.built.glob("p2/*.ftex")).write_bytes(b"nope")
+    w._compare()
+    assert any(t.startswith("Cannot read this kit") for t in texts(w))
+
+
+def test_kits_discarded_are_not_accepted(compared):
+    w = compared
+    assert w.discard_button.text() == "Discard"
+    w.discard_button.click()
+    assert w.ready() == [] and not w.accept_button.isEnabled() and w.preview_title.text() == "Alfa (discarded)"
+    assert said_of(w, 1) == "– discarded: the kits it has stay" and "1 discarded" in w.title.text()
+    w.discard_button.click()
+    assert len(w.ready()) == 1 and w.discard_button.text() == "Discard"
+    w.accept_button.click()
+    assert not w.discard_button.isVisible() and w.again_button.isEnabled()  # another one can still be asked
+
+
+def said_of(w, team_id):
+    return w.items[team_id].text(2)
+
+
+def test_another_one_for_a_team_only(compared, qtbot):
+    w = compared
+    w.again_button.click()
+    assert not w.preview.isVisible() or not w.again_button.isEnabled()
+    finish(qtbot, w)
+    assert [(ids, o.seed) for ids, o in w.fake_work.asked] == [([1, 3], 0), ([1], 1)]
+    assert w.preview.isVisible() and said_of(w, 3).startswith("» left out")
+    w.again_button.click()
+    finish(qtbot, w)
+    assert w.fake_work.asked[-1][1].seed == 2
+
+
+def test_the_kits_of_a_team_show_as_soon_as_they_are_done(compared):
+    w = compared
+    made, w.rows[1].made = w.rows[1].made, None
+    w._compare()
+    assert not w.preview.isVisible()
+    w._said(Team(3, "done", "p1", made))  # another team
+    assert not w.preview.isVisible()
+    w._said(Team(1, "done", "p1", made))
+    assert w.preview.isVisible()

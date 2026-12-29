@@ -11,7 +11,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - **Fantasy kits in the window**, no longer only from the command line. Right click on a team, a league or a country in the
   list (or `Fantasy kits…` on the team's page, or Fantasy → Choose teams, with check boxes) → a page with what each team
   wears now and what would be made: only the fake kits, or all → Start: the same page shows every team as it goes, the problems, and
-  stays open beside the app. Accept puts the kits among the changes, for the usual Deploy and Undo.
+  stays open beside the app. The new kits are shown beside the ones the team has: `Another one` makes others, `Discard` leaves them
+  out. Accept puts the kits among the changes, for the usual Deploy and Undo.
 - The search of the team list finds leagues and countries too; Sources → **Only teams with fake kits**.
 - A deploy can put in **all the kits of a team at once**, in place of those it has (for the fantasy kits); Undo gives the old
   ones back. The kits the app installs as fantasy are known as such by `status`, the posters and `fantasy make`, until another

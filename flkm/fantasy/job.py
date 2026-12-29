@@ -62,6 +62,7 @@ class Team:
     id: int
     state: str
     text: str = ""
+    made: "Made | None" = None  # done: its kits
 
 
 @dataclass(frozen=True)
@@ -407,7 +408,8 @@ class Job:
             self.made[team_id] = made
             for slot, marks in unreadable(made.pictures, team["todo"]).items():
                 self.tell(Problem(team_id, "unreadable", f"{slot}: hard to read, {', '.join(marks)}"))
-            self._team(team_id, "done", ", ".join(team["todo"]))
+            self.ended.add(team_id)
+            self.tell(Team(team_id, "done", ", ".join(team["todo"]), made))
 
 
 def unreadable(pictures: Path, slots) -> dict[str, list[str]]:

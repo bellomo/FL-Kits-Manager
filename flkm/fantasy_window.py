@@ -5,26 +5,32 @@ will be made (only the fake ones, or all). Start turns it into the progress of t
 thread): a row for each team (waiting, working and at what, done, done with something to look at, failed and why, left
 out, cancelled), the step running, the sites that do not answer. A team that fails does not stop the others: Retry
 failed makes only those again. Closing the window does not stop the work. The kits made go nowhere by themselves:
-Accept puts them among the changes that wait for Deploy."""
+Accept puts them among the changes that wait for Deploy.
+
+A team that is done, chosen in the list, shows its new kits beside the ones it has now: they can be discarded, or made
+again (Another one: other designs, from another seed)."""
 
 import datetime
 import threading
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QProgressBar,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QSpinBox,
+    QSplitter,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -32,14 +38,29 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from flkm import render
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
+from flkm.game import kits
+from flkm.photokit import models
+from flkm.team_page import to_pixmap
 
 DONE_COLOUR, NOTE_COLOUR, FAILED_COLOUR, OUT_COLOUR = "#2e7d32", "#e08000", "#c62828", "#808080"
 ABOUT = (
     "Invented kits, with real makers and sponsors: for your own game, not to be shared as real ones. Each club keeps "
     "its colours and crest. Sponsors and logos are looked for on the web: the first time in a country it takes a while."
 )
-MARKS = {"working": "▶", "done": "✓", "accepted": "✓", "failed": "✗", "skipped": "»", "cancelled": "–"}
+DISCARD_HELP = "Accept leaves these kits out: the team keeps the ones it has"
+KIT_HEIGHT = 180  # of a kit in the comparison
+COMPARING = (1220, [430, 760])  # width of the window with the comparison, and of its two parts
+MARKS = {
+    "working": "▶",
+    "done": "✓",
+    "accepted": "✓",
+    "discarded": "–",
+    "failed": "✗",
+    "skipped": "»",
+    "cancelled": "–",
+}
 SITE_TRIES = "asked 6 times, then the work goes on without it"
 _TEAM = Qt.UserRole
 
@@ -47,15 +68,27 @@ _TEAM = Qt.UserRole
 @dataclass
 class Row:
     look: Look
-    state: str = "waiting"  # waiting, working, done, accepted, failed, skipped, cancelled
+    state: str = "waiting"  # waiting, working, done, accepted, discarded, failed, skipped, cancelled
     text: str = ""  # at what it is, or why
     problems: list[str] = field(default_factory=list)
     made: Made | None = None
+    seed: int = 0  # the one its kits come from
 
 
 class _Signals(QObject):
     said = Signal(object)
     ended = Signal(object, str)  # the teams made, why it stopped
+
+
+def picture(kit: kits.Kit) -> QLabel:
+    """a kit worn by the mannequin"""
+    label = QLabel()
+    try:
+        worn = render.picture(kit.picture(1024), "mannequin", KIT_HEIGHT, models.of_kit(kit), kit.slot[0] == "g")
+        label.setPixmap(to_pixmap(worn))
+    except (ValueError, OSError) as e:  # damaged, or gone
+        label.setText(f"Cannot read this kit: {e}")
+    return label
 
 
 def _count(n: int, what: str) -> str:
@@ -156,6 +189,28 @@ class FantasyWindow(QDialog):
             self.tree.header().setSectionResizeMode(column, QHeaderView.ResizeToContents)
         self.tree.setToolTip("Double-click a team to open its page in the app")
 
+        self.preview = QWidget()  # the kits of the team chosen in the list: now, and the new ones
+        self.preview_title = QLabel()
+        self.preview_title.setFont(bold)
+        self.preview_scroll = QScrollArea(widgetResizable=True)
+        self.again_button = QPushButton("Another one")
+        self.again_button.setToolTip("Make this team's kits again with other designs: they take the place of these")
+        self.discard_button = QPushButton("Discard")
+        self.discard_button.setToolTip(DISCARD_HELP)
+        preview = QVBoxLayout(self.preview)
+        preview.setContentsMargins(0, 0, 0, 0)
+        preview.addWidget(self.preview_title)
+        preview.addWidget(self.preview_scroll, 1)
+        row = QHBoxLayout()
+        row.addWidget(self.again_button)
+        row.addWidget(self.discard_button)
+        row.addStretch(1)
+        preview.addLayout(row)
+        self.preview.hide()
+        self.splitter = QSplitter()
+        self.splitter.addWidget(self.tree)
+        self.splitter.addWidget(self.preview)
+
         self.start_button = QPushButton("Start")
         self.start_button.setToolTip("Make the kits: nothing changes in the game until you accept them and deploy")
         self.cancel_button = QPushButton("Cancel")
@@ -174,7 +229,7 @@ class FantasyWindow(QDialog):
         layout = QVBoxLayout(self)
         for w in (self.title, self.choice, self.progress):
             layout.addWidget(w)
-        layout.addWidget(self.tree, 1)
+        layout.addWidget(self.splitter, 1)
         layout.addLayout(buttons)
 
         self.timer = QTimer(self, interval=1000)
@@ -188,7 +243,12 @@ class FantasyWindow(QDialog):
         self.retry_button.clicked.connect(self.retry)
         self.accept_button.clicked.connect(self.accept_kits)
         self.close_button.clicked.connect(self.reject)
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)  # Enter in the list presses none of them
         self.tree.itemDoubleClicked.connect(self._open)
+        self.tree.currentItemChanged.connect(lambda: self._compare())
+        self.again_button.clicked.connect(self.another)
+        self.discard_button.clicked.connect(self.discard)
         self._show_state()
 
     # --- before: what will be made -----------------------------------------------------------------------------------
@@ -254,21 +314,25 @@ class FantasyWindow(QDialog):
     def start(self) -> None:
         self.options = self._chosen_options()
         self.begun.emit()
-        self._run(list(self.rows))
+        self._run(list(self.rows), self.options.seed)
 
-    def _run(self, teams: list[int]) -> None:
+    def _run(self, teams: list[int], seed: int) -> None:
         self.asked, self.stop, self.stage = teams, threading.Event(), "running"
         for i in teams:
-            self.rows[i].state, self.rows[i].text, self.rows[i].problems = "waiting", "", []
+            row = self.rows[i]
+            row.state, row.text, row.problems, row.made, row.seed = "waiting", "", [], None, seed
             self._row(i)
+        self._compare()
         self.step_label.setText("Starting…")
-        self.wait_label.setText("")
+        self.wait_label.hide()
         self.started = self.clock()
         self.timer.start()
         self._show_state()
         self.changed.emit()
         looks = [self.rows[i].look for i in teams]
-        threading.Thread(target=self._work, args=(looks, self.options, self.stop), daemon=True).start()
+        threading.Thread(
+            target=self._work, args=(looks, replace(self.options, seed=seed), self.stop), daemon=True
+        ).start()
 
     def _work(self, looks: list[Look], options: Options, stop: threading.Event) -> None:
         try:
@@ -280,8 +344,9 @@ class FantasyWindow(QDialog):
     def _said(self, event) -> None:
         if isinstance(event, Wait):
             self.wait_label.setText(f"{event.site} does not answer: again in {event.seconds:.0f} s ({SITE_TRIES}).")
+            self.wait_label.show()
             return
-        self.wait_label.setText("")
+        self.wait_label.hide()
         if isinstance(event, Step):
             self.step_label.setText(event.text)
             return
@@ -290,6 +355,9 @@ class FantasyWindow(QDialog):
             row.problems.append(event.text)
         else:
             row.state, row.text = event.state, event.text
+            if event.made:
+                row.made = event.made
+                self._compare(only=event.id)
         self._row(event.id)
         self._numbers()
         if isinstance(event, Team) and event.state != "working":
@@ -298,14 +366,14 @@ class FantasyWindow(QDialog):
     def _ended(self, made: dict[int, Made], why: str) -> None:
         self.stage = "over"
         self.timer.stop()
-        for team_id, kits in made.items():
-            self.rows[team_id].made = kits
+        for team_id, its in made.items():
+            self.rows[team_id].made = its
         for i in self.asked:
             row = self.rows[i]
             if why and row.state in ("waiting", "working", "cancelled"):
                 row.state, row.text = "failed", why
                 self._row(i)
-        self.wait_label.setText("")
+        self.wait_label.hide()
         self.step_label.setText(f"It stopped: {why}" if why else "Finished: nothing is in the game yet")
         self._show_state()
         self.changed.emit()
@@ -332,13 +400,69 @@ class FantasyWindow(QDialog):
         return [i for i, r in self.rows.items() if r.state in ("failed", "cancelled")]
 
     def retry(self) -> None:
-        self._run(self._left())
+        self._run(self._left(), self.options.seed)
 
     # --- after -------------------------------------------------------------------------------------------------------
 
     def ready(self) -> list[Made]:
         """the kits made and not accepted yet"""
         return [r.made for r in self.rows.values() if r.made and r.state == "done"]
+
+    def _current(self) -> Row | None:
+        """the team chosen in the list, when its kits are made"""
+        item = self.tree.currentItem()
+        row = self.rows.get(item.data(0, _TEAM)) if item else None
+        return row if row and row.made else None
+
+    def _compare(self, only: int | None = None) -> None:
+        """the new kits of the team chosen in the list beside those it has now; only: not unless it is that team"""
+        row = self._current()
+        if only is not None and (row is None or row.look.id != only):
+            return
+        if row is None:
+            self.preview.hide()
+            return
+        if self.preview.isHidden():
+            self.preview.show()
+            self.resize(max(self.width(), COMPARING[0]), self.height())
+            self.splitter.setSizes(COMPARING[1])
+        now = {k.slot: k for k in kits.folder_kits(row.look.id, row.look.folder, "")}
+        new = {k.slot: k for k in kits.folder_kits(row.look.id, row.made.built, "")}
+        page = QWidget()
+        grid = QGridLayout(page)
+        for column, text in enumerate(("Now", "New")):
+            grid.addWidget(QLabel(text), 0, 2 * column)
+        for n, slot in enumerate(s for s in row.made.slots if s in new):
+            grid.addWidget(QLabel(kits.slot_name(slot)), 2 * n + 1, 0, 1, 2)
+            grid.addWidget(picture(now[slot]) if slot in now else QLabel("no such kit"), 2 * n + 2, 0)
+            grid.addWidget(picture(new[slot]), 2 * n + 2, 2)
+        grid.setRowStretch(grid.rowCount(), 1)
+        self.preview_scroll.setWidget(page)
+        self._preview_state()
+
+    def _preview_state(self) -> None:
+        row = self._current()
+        if row is None:
+            return
+        self.preview_title.setText(row.look.name + (" (discarded)" if row.state == "discarded" else ""))
+        self.again_button.setEnabled(self.stage == "over")
+        self.discard_button.setVisible(row.state in ("done", "discarded"))
+        self.discard_button.setText("Keep them" if row.state == "discarded" else "Discard")
+        self.discard_button.setToolTip(
+            "These kits are accepted with the others" if row.state == "discarded" else DISCARD_HELP
+        )
+
+    def another(self) -> None:
+        row = self._current()
+        self._run([row.look.id], row.seed + 1)
+
+    def discard(self) -> None:
+        """the team's new kits left out by Accept, or taken back"""
+        row = self._current()
+        row.state = "done" if row.state == "discarded" else "discarded"
+        self._row(row.look.id)
+        self._show_state()
+        self.changed.emit()
 
     def accept_kits(self) -> None:
         made = self.ready()
@@ -371,6 +495,7 @@ class FantasyWindow(QDialog):
             "to look at": look_at,
             "failed": n["failed"],
             "left out": n["skipped"],
+            "discarded": n["discarded"],
             "cancelled": n["cancelled"],
             "waiting": n["waiting"] + n["working"],
         }
@@ -393,6 +518,7 @@ class FantasyWindow(QDialog):
             "working": row.text,
             "done": f"done: {row.text}",
             "accepted": "accepted: waits for Deploy",
+            "discarded": "discarded: the kits it has stay",
             "failed": f"failed: {row.text}",
             "skipped": f"left out: {row.text}",
             "cancelled": "cancelled",
@@ -400,6 +526,7 @@ class FantasyWindow(QDialog):
         notes = f" · {_count(len(row.problems), 'thing')} to look at" if row.problems else ""
         item.setText(2, f"{MARKS.get(row.state, '○')} {said}{notes}")
         colours = {"done": DONE_COLOUR, "accepted": DONE_COLOUR, "failed": FAILED_COLOUR, "skipped": OUT_COLOUR}
+        colours["discarded"] = OUT_COLOUR
         colour = NOTE_COLOUR if row.problems and row.state in ("done", "accepted") else colours.get(row.state)
         for column in range(3):
             item.setForeground(column, QBrush(QColor(colour)) if colour and column == 2 else QBrush())
@@ -441,6 +568,7 @@ class FantasyWindow(QDialog):
         if running or over:
             self._numbers()
             self._filter()
+        self._preview_state()
 
     def _open(self, item: QTreeWidgetItem) -> None:
         team_id = item.data(0, _TEAM)
