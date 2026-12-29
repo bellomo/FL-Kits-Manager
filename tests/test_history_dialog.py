@@ -50,6 +50,7 @@ def row(d, i):
 def test_describe_and_size():
     assert describe(D1) == "Aalborg: Away, Aalborg: crest"
     assert describe(D2) == "Links to the app's kits written again"
+    assert describe(Deployment(D2.id, 0, 1, own_map=True)) == "map.txt read again and used as it is"
     assert [size_text(n) for n in (40, 2048, 2_500_000)] == ["40 bytes", "2 KB", "2.4 MB"]
 
 

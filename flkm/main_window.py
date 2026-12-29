@@ -99,6 +99,10 @@ def _kits(n: int) -> str:
     return f"{n} kit" if n == 1 else f"{n} kits"
 
 
+def _teams(n: int) -> str:
+    return f"{n} team" if n == 1 else f"{n} teams"
+
+
 CHECK_TASK = claude_run.Task(
     "check",
     "Check how much of your Claude usage limits is used: a tiny run (Claude answers one word)",
@@ -178,6 +182,12 @@ class MainWindow(QMainWindow):
         self.relink_button.setToolTip("Write again the links to the deployed kits that another tool removed")
         banner_layout = QHBoxLayout(self.links_banner)
         banner_layout.addWidget(self.links_text, 1)
+        self.use_map_button = QPushButton("Reload map.txt")
+        self.use_map_button.setToolTip(
+            "Read your map.txt again and use the kits it gives, now and after the next deploys. The app's kits it does "
+            "not name are set aside, not deleted; map.txt is not changed"
+        )
+        banner_layout.addWidget(self.use_map_button)
         banner_layout.addWidget(self.relink_button)
         self.links_banner.hide()
         right = QWidget()
@@ -288,7 +298,7 @@ class MainWindow(QMainWindow):
         self.discard_action.triggered.connect(self.discard_changes)
         self.undo_action.triggered.connect(self.undo_deploy)
         self.history_action.triggered.connect(self.show_history)
-        self.relink_action.triggered.connect(self.relink)
+        self.relink_action.triggered.connect(self.relink_all)
         self.choose_claude_action.triggered.connect(self.choose_claude)
         self.find_claude_action.triggered.connect(lambda: self.find_claude(forget=True))
         self.check_limits_action.triggered.connect(self.check_limits)
@@ -296,7 +306,8 @@ class MainWindow(QMainWindow):
         self.kits_progress_button.clicked.connect(self._show_kits_window)
         self.page.team_check_requested.connect(self.check_team_with_claude)
         self.page.check_requested.connect(self.check_kit_with_claude)
-        self.relink_button.clicked.connect(self.relink)
+        self.relink_button.clicked.connect(lambda: self.relink())
+        self.use_map_button.clicked.connect(self.use_map)
         self.tree.team_selected.connect(self.show_team)
         self.page.view_changed.connect(self._view_changed)
         self.page.replace_requested.connect(self.replace_kit)
@@ -914,11 +925,33 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"{'1 deploy' if n == 1 else f'{n} deploys'} deleted from the history.")
         return True
 
-    def relink(self) -> None:
+    def relink_all(self) -> None:
+        """from the menu: also the kits set aside when map.txt was read again, after asking"""
+        n = deploy.set_aside(self.game_dir)
+        question = (
+            f"map.txt now gives {_teams(n)} other kits than the ones installed by {APP_NAME}, as you chose with Reload "
+            f"map.txt. Use the ones installed by {APP_NAME} again?"
+        )
+        if not n or self._ask(question):
+            self.relink(bring_back=True)
+
+    def use_map(self) -> None:
+        """the user's map.txt is what counts, not the kits the app installed"""
+        done = self._game_op("Reload map.txt", lambda unknown_ok: deploy.use_map(self.game_dir, settings.home()))
+        if done:
+            self._after_game_change(
+                "map.txt read again: the kits it gives are the ones used. Undo last deploy goes back."
+            )
+
+    def relink(self, bring_back: bool = False) -> None:
         done = self._game_op(
             "Re-apply",
             lambda unknown_ok: deploy.relink(
-                self.game_dir, settings.home(), game_running=process.game_running, unknown_ok=unknown_ok
+                self.game_dir,
+                settings.home(),
+                game_running=process.game_running,
+                unknown_ok=unknown_ok,
+                bring_back=bring_back,
             ),
         )
         if done:
@@ -969,7 +1002,14 @@ class MainWindow(QMainWindow):
         self.links_text.setText(
             f"{' and '.join(lost)} no longer point{'s' if len(lost) == 1 else ''} to the kits installed by "
             f"{APP_NAME} (another tool, like a Mod Studio Build, rewrote {'it' if len(lost) == 1 else 'them'})."
+            + (
+                f" Re-apply gives {_teams(state.other_kits)} the app's kits again; Reload map.txt keeps the ones "
+                "map.txt gives now."
+                if state.other_kits
+                else ""
+            )
         )
+        self.use_map_button.setVisible(state.other_kits > 0)
         self.links_banner.setVisible(bool(lost))
 
     def _ask(self, question: str) -> bool:

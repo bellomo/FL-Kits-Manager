@@ -333,7 +333,12 @@ Changes → **Deploy to the game** (Ctrl+D) installs everything that is waiting,
 - the game must be closed (the app checks; when it cannot tell, it asks). Restart the game to see the changes.
 
 A Mod Studio Build rewrites `map.txt` and can drop the app's block (another tool can do the same to `sider.ini`): the
-app then shows a bar with **Re-apply**, also in Changes → Re-apply links to the app's kits.
+app then shows a bar with two choices:
+
+- **Re-apply** writes the app's lines again, also in Changes → Re-apply links to the app's kits;
+- **Reload map.txt** reads your `map.txt` again and uses the kits it gives, now and after the next deploys. `map.txt` is
+  not changed. The app's kits it does not name are set aside, not deleted (their folders are listed in
+  `FLKitsManager\not_used.txt`): **Undo last deploy** or Changes → Re-apply links to the app's kits brings them back.
 
 <a id="claude-optional"></a>
 

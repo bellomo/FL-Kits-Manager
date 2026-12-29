@@ -17,6 +17,10 @@ of the day. Each deploy is recorded in <app data>/deploys/<id>: manifest.json li
 existed and what it holds after the deploy (a hash), before/ keeps a copy of the ones that existed, staged/ the
 changes it installed. Undo puts the files back, newest deploy first, after checking that no other tool changed them
 since; an undone deploy stays in the history, and Re-apply stages its changes again for the next Deploy.
+
+When another tool wrote map.txt without the app's lines, relink writes them again, or use_map keeps map.txt as it is:
+the app's folders it does not name are set aside (listed in FLKitsManager/not_used.txt, not deleted), and no later
+deploy points a team to them. A deploy for such a team starts from the kits of map.txt, not from the folder set aside.
 """
 
 import datetime
@@ -72,6 +76,7 @@ class Deployment:
     reapply: bool = False  # undone, with its changes kept: they can be staged again
     items: tuple[str, ...] = ()  # what it installed: "<team>: <kit>"
     size: int = 0  # bytes its record takes in the app data
+    own_map: bool = False  # not a deploy: the user's map.txt taken as it is (use_map)
 
     @property
     def when(self) -> datetime.datetime:
@@ -82,6 +87,7 @@ class Deployment:
 class Status:
     block_lost: bool  # the app has kit folders but map.txt does not point to them
     root_lost: bool  # the app has textures in its root but sider.ini does not list it first
+    other_kits: int = 0  # how many teams with a kit folder of the app get other kits from map.txt
 
     @property
     def ok(self) -> bool:
@@ -96,17 +102,12 @@ class _Paths:
         self.map = self.kits / "map.txt"
         self.app_kits = self.kits / kitmap.APP_FOLDER
         self.app_root = self.sider / "livecpk" / kitmap.APP_FOLDER
+        self.not_used = self.app_kits / kitmap.NOT_USED
+        self.aside = kitmap.set_aside(self.kits)
 
     def app_folders(self) -> list[tuple[int, str]]:
-        """(team id, folder name) of the app's kit folders, named "<id> <name>" """
-        if not self.app_kits.is_dir():
-            return []
-        out = []
-        for d in sorted(self.app_kits.iterdir()):
-            head = d.name.split(" ", 1)[0]
-            if d.is_dir() and head.isdigit():
-                out.append((int(head), d.name))
-        return out
+        """(team id, folder name) of the app's kit folders in use, named "<id> <name>" """
+        return [(t, name) for t, name in kitmap.all_app_folders(self.kits) if name not in self.aside]
 
     def app_folder(self, team_id: int) -> Path | None:
         return next((self.app_kits / name for tid, name in self.app_folders() if tid == team_id), None)
@@ -185,6 +186,24 @@ def _link(paths: _Paths, journal: _Journal, today: datetime.date) -> None:
         _write_text(journal, paths.ini, new, bom, today)
 
 
+def _new_folder(paths: _Paths, journal: _Journal, change) -> Path:
+    """the app's folder for a team that has none in use: empty, also when one of that name was set aside"""
+    folder = paths.app_kits / f"{change.team_id} {_safe(change.team_name)}"
+    if folder.name in paths.aside:
+        for f in sorted(p for p in folder.rglob("*") if p.is_file()):
+            journal.remove(f)
+        paths.aside.discard(folder.name)
+        _write_aside(paths, journal)
+    return folder
+
+
+def _write_aside(paths: _Paths, journal: _Journal) -> None:
+    if paths.aside:
+        journal.write(paths.not_used, "\n".join(sorted(paths.aside)).encode("utf-8"))
+    elif paths.not_used.is_file():
+        journal.remove(paths.not_used)
+
+
 def _game_marker(folder: Path) -> bool:
     """the app's folder of a team only says that its kits are the game's own"""
     marker = folder / kit_sources.SOURCE_FILE
@@ -238,7 +257,7 @@ def _empty_folders(folder: Path) -> None:
 
 def _put_source(paths: _Paths, journal: _Journal, original: kitmap.KitMap, change) -> None:
     """the team's folder in the app gets the kits of the source chosen (see the module's text)"""
-    folder = paths.app_folder(change.team_id) or paths.app_kits / f"{change.team_id} {_safe(change.team_name)}"
+    folder = paths.app_folder(change.team_id) or _new_folder(paths, journal, change)
     for f in sorted(p for p in folder.rglob("*") if p.is_file()) if folder.is_dir() else []:
         journal.remove(f)
     entry = original.entries.get(change.team_id)
@@ -274,7 +293,7 @@ def _install(paths: _Paths, journal: _Journal, staging: Staging) -> None:
         if folder is None:
             source = _kit_folder(paths, kit_map, change.team_id)
             if source is not None or change.kind == "kit":
-                folder = paths.app_kits / f"{change.team_id} {_safe(change.team_name)}"
+                folder = _new_folder(paths, journal, change)
                 for f in sorted(p for p in source.rglob("*") if p.is_file()) if source else []:
                     journal.write(folder / f.relative_to(source), f.read_bytes())
                 if source is None:
@@ -320,10 +339,10 @@ def _hash(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
-def _finish(home: Path, journal: _Journal, deploy_id: str, changes: list[dict]) -> Deployment:
+def _finish(home: Path, journal: _Journal, deploy_id: str, changes: list[dict], **more) -> Deployment:
     for entry in journal.files:  # what each file holds now: Undo checks that nobody changed it since
         entry["after"] = _hash(journal.paths.sider / entry["path"])
-    manifest = {"id": deploy_id, "changes": changes, "files": journal.files, "undone": False}
+    manifest = {"id": deploy_id, "changes": changes, "files": journal.files, "undone": False, **more}
     _write_manifest(journal.folder, manifest)
     return Deployment(deploy_id, len(changes), len(journal.files), sum(c.get("kind") == "logo" for c in changes))
 
@@ -366,25 +385,56 @@ def relink(
     game_running: Callable[[], bool | None] = process.game_running,
     unknown_ok: bool = False,
     today: datetime.date | None = None,
+    bring_back: bool = False,
 ) -> Deployment:
-    """writes again the app's block in map.txt and its root in sider.ini (after a Mod Studio Build)"""
+    """writes again the app's block in map.txt and its root in sider.ini (after a Mod Studio Build); bring_back: also
+    for the folders set aside by use_map"""
     _check(game_running, unknown_ok)
     paths = _Paths(game_dir)
     deploy_id = _new_id()
     journal = _Journal(paths, Path(home) / "deploys" / deploy_id)
     journal.folder.mkdir(parents=True)
+    back = [t for t, name in kitmap.all_app_folders(paths.kits) if name in paths.aside] if bring_back else []
+    if bring_back:
+        paths.aside.clear()
+        _write_aside(paths, journal)
     _link(paths, journal, today or datetime.date.today())
-    return _finish(home, journal, deploy_id, [])
+    return _finish(home, journal, deploy_id, [], brought_back=back)
+
+
+def _other_kits(paths: _Paths) -> list[tuple[int, str]]:
+    """the app's folders in use whose team gets other kits from map.txt"""
+    kit_map = kitmap.load(paths.map)
+    return [(t, name) for t, name in paths.app_folders() if not kitmap.names_app_folder(kit_map, t, name)]
+
+
+def use_map(game_dir: Path, home: Path) -> Deployment:
+    """map.txt stays as it is and is what counts: the app's folders it does not name are set aside. Only the app's own
+    list of them is written, which the game does not read: it may be running"""
+    paths = _Paths(game_dir)
+    deploy_id = _new_id()
+    journal = _Journal(paths, Path(home) / "deploys" / deploy_id)
+    journal.folder.mkdir(parents=True)
+    others = _other_kits(paths)
+    paths.aside |= {name for _, name in others}
+    _write_aside(paths, journal)
+    return _finish(home, journal, deploy_id, [], set_aside=[t for t, _ in others])
+
+
+def set_aside(game_dir: Path) -> int:
+    """how many of the app's kit folders are set aside"""
+    return len(_Paths(game_dir).aside)
 
 
 def status(game_dir: Path) -> Status:
     paths = _Paths(game_dir)
-    text, _ = _read(paths.map)
-    block = kitmap.app_block(text) or []
+    block = kitmap.app_block(_read(paths.map)[0]) or []
+    others = len(_other_kits(paths))
     roots = sider_ini.parse(_read(paths.ini)[0]).cpk_roots
     return Status(
-        block_lost=bool(paths.app_folders()) and block != paths.app_folders(),
+        block_lost=others > 0 or any(not (paths.app_kits / name).is_dir() for _, name in block),
         root_lost=paths.root_used() and (not roots or roots[0] != APP_ROOT),
+        other_kits=others,
     )
 
 
@@ -420,6 +470,7 @@ def history(home: Path) -> list[Deployment]:
                 reapply=undone and bool(m["changes"]) and (d / "staged").is_dir(),
                 items=tuple(_item(c) for c in m["changes"]),
                 size=sum(f.stat().st_size for f in d.rglob("*") if f.is_file()),
+                own_map="set_aside" in m,
             )
         )
     return out
@@ -427,15 +478,19 @@ def history(home: Path) -> list[Deployment]:
 
 def installed_all(home: Path) -> dict[int, dict[str, str]]:
     """team -> slot -> the source of the kit the app has in the game now: the newest deploy not undone that installed
-    it (a kit no deploy installed is not here: the game has its own)"""
+    it (a kit no deploy installed is not here: the game has its own; nor one set aside since by use_map)"""
     folder = Path(home) / "deploys"
     out: dict[int, dict[str, str]] = {}
+    aside: set[int] = set()
+    back: set[int] = set()
     for d in sorted(folder.iterdir(), reverse=True) if folder.is_dir() else []:
         m = _manifest(d)
         if m.get("undone", False):
             continue
+        back.update(m.get("brought_back", []))
+        aside.update(t for t in m.get("set_aside", []) if t not in back)
         for c in m["changes"]:
-            if c.get("kind") not in ("logo", "source"):
+            if c.get("kind") not in ("logo", "source") and c["team_id"] not in aside:
                 out.setdefault(c["team_id"], {}).setdefault(c["slot"], c["source"])
     return out
 

@@ -598,3 +598,87 @@ def test_a_source_folder_gone_and_a_texture_it_has_no_kit_for_are_refused(game, 
     s.add(73947, "Aalborg Boldspilklub", "p1", tmp_path / "in_73947g1.ftex")
     run(game, home, s)
     assert app_kit(game, "p1", "aab_home.ftex").read_bytes() == NEW  # the texture goes into the new source's kit
+
+
+# --- the user's own map.txt instead of the app's lines ----------------------------------------------------------------
+
+
+def map_file(game):
+    return sider(game) / "content" / "kits" / "map.txt"
+
+
+def rewritten_map(game, home, tmp_path):
+    """two teams with kits of the app, then a map.txt written by another tool, without the app's lines"""
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))
+    run(game, home, stage_kits(home, (186, "Bologna FC", "p1", "bfc_home")))
+    map_file(game).write_bytes(MAP.encode())
+
+
+def test_the_users_map_is_kept_and_later_deploys_leave_it_so(game, home, tmp_path):
+    rewritten_map(game, home, tmp_path)
+    assert deploy.status(game).other_kits == 2
+    done = deploy.use_map(game, home)
+    assert map_file(game).read_bytes() == MAP.encode()  # nothing written in it
+    assert deploy.status(game).ok and app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEW  # nor deleted
+    assert deploy.history(home)[0].id == done.id and deploy.history(home)[0].own_map
+    assert deploy.installed_all(home) == {}  # the game has none of the app's kits now
+    run(game, home, stage_kits(home, (99, "Inter", "p1", "int_home")))
+    assert kitmap.app_block(map_file(game).read_text(encoding="utf-8")) == [(99, "99 Inter")]
+    assert deploy.status(game).ok and deploy.set_aside(game) == 2
+
+
+def test_a_deploy_for_a_team_set_aside_starts_from_the_users_kits(game, home, tmp_path):
+    rewritten_map(game, home, tmp_path)
+    deploy.use_map(game, home)
+    done = run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p1", NEWER)))
+    assert app_kit(game, "p1", "u73947p1.ftex").read_bytes() == NEWER
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == OLD  # map.txt's, not the one set aside
+    assert deploy.set_aside(game) == 1 and deploy.status(game).ok
+    assert set(deploy.installed(home, 73947)) == {"p1"}
+    deploy.undo(game, home, game_running=lambda: False, to=done.id)
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEW and deploy.set_aside(game) == 2
+    run(game, home, stage_source(home, 73947, "Aalborg Boldspilklub", "Game"))
+    assert app_files(game) == ["source.txt"] and deploy.set_aside(game) == 1 and deploy.status(game).ok
+
+
+def test_the_apps_kits_come_back_with_undo_or_when_asked(game, home, tmp_path):
+    rewritten_map(game, home, tmp_path)
+    deploy.use_map(game, home)
+    deploy.undo(game, home, game_running=lambda: False)
+    assert deploy.status(game).other_kits == 2 and deploy.set_aside(game) == 0
+    deploy.use_map(game, home)
+    deploy.relink(game, home, game_running=lambda: False, today=TODAY)
+    assert kitmap.app_block(map_file(game).read_text(encoding="utf-8")) is None  # those set aside stay so
+    deploy.relink(game, home, game_running=lambda: False, today=TODAY, bring_back=True)
+    assert len(kitmap.app_block(map_file(game).read_text(encoding="utf-8"))) == 2
+    assert deploy.set_aside(game) == 0 and deploy.status(game).ok
+    assert set(deploy.installed_all(home)) == {73947, 186}
+
+
+def test_nothing_set_aside_nothing_to_bring_back(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))
+    done = deploy.relink(game, home, game_running=lambda: False, today=TODAY, bring_back=True)
+    assert done.files == 0 and deploy.status(game).ok
+
+
+def test_a_folder_of_the_app_that_the_users_map_names_is_in_use(game, home, tmp_path):
+    rewritten_map(game, home, tmp_path)
+    own = '73947, "FLKitsManager\\73947 Aalborg Boldspilklub"  # by hand\n'
+    map_file(game).write_text(own, encoding="utf-8", newline="")
+    assert deploy.status(game).other_kits == 1  # Bologna's only
+    map_file(game).write_bytes(MAP.encode())
+    deploy.use_map(game, home)
+    map_file(game).write_text(own, encoding="utf-8", newline="")  # named again after it was set aside
+    assert deploy.set_aside(game) == 1 and deploy.status(game).ok
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p1", NEWER)))
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEW  # changed in place
+
+
+def test_a_line_of_the_app_without_its_folder_is_a_lost_link(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))
+    shutil.rmtree(app_kit(game))
+    state = deploy.status(game)
+    assert state.block_lost and state.other_kits == 0  # no kits of the app to set aside: only Re-apply helps

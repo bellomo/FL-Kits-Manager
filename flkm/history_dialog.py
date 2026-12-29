@@ -26,6 +26,8 @@ HELP = (
 
 
 def describe(d: Deployment) -> str:
+    if d.own_map:
+        return "map.txt read again and used as it is"
     return ", ".join(d.items) or "Links to the app's kits written again"
 
 

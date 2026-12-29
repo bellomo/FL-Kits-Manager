@@ -4,6 +4,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 ## 0.9.0
 
+- **Reload map.txt**, beside Re-apply, when another tool wrote `map.txt`: the app uses the kits your `map.txt` gives, and
+  no later deploy puts its own back. Its kits that `map.txt` does not name are set aside, not deleted; Undo, or Changes →
+  Re-apply links, brings them back. Before, any deploy pointed every team to the app's kits again.
 - `fantasy`: **the true logo of a sponsor more often**. It is also looked for among all the pictures of the company's
   Wikipedia page, by its other names and initials on Commons, and for companies of which only the name is known. Only a
   file with a name of the company is taken: a page also shows the logos of its partners.

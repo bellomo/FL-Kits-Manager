@@ -119,7 +119,7 @@ class Index:
     kits_folder: Path
     folders: dict[int, list[str]] = field(default_factory=dict)  # folders_by_team
     original: dict[int, str] = field(default_factory=dict)  # the folder map.txt uses outside the app's block
-    app: dict[int, Path] = field(default_factory=dict)  # the app's folder of the team
+    app: dict[int, Path] = field(default_factory=dict)  # the app's folder of the team, unless it is set aside
     game: set[int] = field(default_factory=set)  # game_teams
     photos: set[int] = field(default_factory=set)  # teams with kits made from photos
     photos_now: set[int] = field(default_factory=set)  # teams with a kit made from photos in the game
@@ -159,12 +159,8 @@ def build(files, home: Path, installed: dict[int, dict[str, str]]) -> Index:
     path = kits_folder / "map.txt"
     text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
     plain = kitmap.parse(kitmap.with_app_block(text, []))
-    app_kits = kits_folder / kitmap.APP_FOLDER
-    app = {}
-    for d in sorted(app_kits.iterdir()) if app_kits.is_dir() else []:
-        head = d.name.split(" ", 1)[0]
-        if d.is_dir() and head.isdigit():
-            app[int(head)] = d
+    aside = kitmap.set_aside(kits_folder)
+    app = {t: kits_folder / kitmap.APP_FOLDER / n for t, n in kitmap.all_app_folders(kits_folder) if n not in aside}
     versions = Path(home) / "versions"
     photos = set()
     for team in versions.iterdir() if versions.is_dir() else []:

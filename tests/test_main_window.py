@@ -544,6 +544,48 @@ def test_links_lost_after_a_mod_studio_build_are_shown_and_reapplied(qtbot, game
     assert not w.links_banner.isVisibleTo(w) and "FLKitsManager" in ini.read_text(encoding="utf-8")
 
 
+def test_the_users_own_map_is_read_again_and_used(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    folder = game / "SiderAddons" / "content" / "kits" / "FLKitsManager" / "186 Bologna FC"
+    (folder / "p1").mkdir(parents=True)
+    (folder / "source.txt").write_text("fan\\Bologna", encoding="utf-8")
+    w.reload_action.trigger()
+    assert w.links_banner.isVisibleTo(w) and "1 team " in w.links_text.text()
+    assert w.sources.now_folder(186) == "fan\\Bologna"
+    w.use_map_button.click()
+    assert not w.links_banner.isVisibleTo(w) and w.team_id == 186
+    assert w.sources.now_folder(186) is None  # what map.txt says, not the app's folder
+    assert w.statusBar().currentMessage().startswith("map.txt read again")
+    w.reload_action.trigger()
+    assert not w.links_banner.isVisibleTo(w)  # remembered
+    dialogs.answers = [False]
+    w.relink_action.trigger()
+    assert "1 team" in dialogs.asked[-1] and deploy.set_aside(game) == 1
+    w.relink_action.trigger()
+    assert deploy.set_aside(game) == 0 and w.sources.now_folder(186) == "fan\\Bologna"
+
+
+def test_a_map_that_cannot_be_taken_leaves_the_bar(qtbot, game, dialogs, closed_game, monkeypatch):
+    w = bologna(qtbot, game)
+    (game / "SiderAddons" / "content" / "kits" / "FLKitsManager" / "186 Bologna FC").mkdir(parents=True)
+    w.reload_action.trigger()
+
+    def broken(*a, **k):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(deploy, "use_map", broken)
+    w.use_map_button.click()
+    assert dialogs.warnings == ["Reload map.txt failed: access denied"] and w.links_banner.isVisibleTo(w)
+
+
+def test_only_sider_ini_lost_leaves_no_map_to_read_again(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    deploy_textures(w, tmp_path, NEW)
+    (game / "SiderAddons" / "sider.ini").write_text('cpk.root = ".\\livecpk\\_World"\n', encoding="utf-8")
+    w.reload_action.trigger()
+    assert w.relink_button.isVisibleTo(w) and not w.use_map_button.isVisibleTo(w)
+
+
 def test_undo_and_reapply_while_the_game_runs_change_nothing(qtbot, game, tmp_path, dialogs, closed_game):
     w = bologna(qtbot, game)
     dialogs.file = str(new_texture(tmp_path))
