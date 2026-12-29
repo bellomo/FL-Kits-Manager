@@ -1,8 +1,8 @@
 """The corrections made by hand, so that the method makes the same kits again (data/corrections.json).
 
 names           company as Wikidata names it -> the name a shirt shows
-swap            country -> {what was picked but is no sponsor (offices, arms makers, things): the real company put in
-                its place, or some, one for each team in turn}
+no_sponsor      ISO code of a country -> companies of its list that are no sponsor there (offices, arms makers, things):
+                never picked
 logos           company -> its true logo, chosen by eye: "file" on Commons, "mode" when the automatic one is wrong
 no_logo         logo that came from Commons and is not to be used (blurred, not whole, a photograph) -> why: the name is
                 written in letters
@@ -12,6 +12,7 @@ teams           fantasy team -> what is written over the automatic choice (any k
 real_shirts     team -> its shirts that look generic to scan.py and are real
 generic_shirts  team -> {shirt: why} that scan.py does not find: S drawn by Mod Studio, P same style, F made by a fan
                 pack's generator, M missing
+stars           "gold", "silver" -> {team: how many it wears over a crest that, in the game, does not show them}
 coherent        team with real shirts -> how to read its marks (shirtmarks.py, coherent.py):
   sponsor, back, maker  the shirt (p1, p2, p3) whose sponsor, back sponsor or maker is taken
   rect, ink       the sponsor's rectangle, units of 10 pixels from (774, 1190), and how it is cut: b as a printed box, o
@@ -30,7 +31,19 @@ from flkm.fantasy.tables import table
 from flkm.fantasy.web import slug
 
 FONT = "bahnschrift.ttf"
-MARKS = ("sponsor", "back_sponsor", "top_sponsor", "sleeve_sponsor")
+# chest, under the number, over it, left sleeve, below the chest's, below that, on both sides of the neck, on the shorts
+# by the crest, behind on both legs
+MARKS = (
+    "sponsor",
+    "back_sponsor",
+    "top_sponsor",
+    "sleeve_sponsor",
+    "second_sponsor",
+    "third_sponsor",
+    "shoulder_sponsor",
+    "shorts_sponsor",
+    "shorts_back_sponsor",
+)
 
 
 def coherent(team_id: int) -> dict:
@@ -38,27 +51,15 @@ def coherent(team_id: int) -> dict:
 
 
 def fix_names(teams: list[dict]) -> list[str]:
-    """better names and other companies on the teams of fantasy kits, in place; what changed, to say"""
-    names, swap = table("corrections")["names"], table("corrections")["swap"]
-    turn: dict[str, int] = {}
+    """better names on the teams of fantasy kits, in place; what changed, to say"""
+    names = table("corrections")["names"]
     said = []
     for t in teams:
         for k in MARKS:
-            info = t.get("brand_info", {}).get(k)
-            if not info:
-                continue
-            old = info["name"]
-            new = swap.get(t["country"], {}).get(old)
-            if isinstance(new, list):
-                turn[old] = turn.get(old, -1) + 1
-                new = new[turn[old] % len(new)]
-            if new:
-                info.update({"name": new, "q": None, "from": "corrections"})
-            elif "text" in t[k]:  # a logo says its own name
-                new = names.get(old)
-            if new and new != t[k].get("text"):
-                said.append(f"{t['id']} {t['name']}: {k} {old} -> {new}")
-                t[k] = {"text": new, "font": t[k].get("font", FONT)}
+            old = t.get("brand_info", {}).get(k, {}).get("name")
+            if old in names and "text" in t[k] and names[old] != t[k]["text"]:  # a logo says its own name
+                said.append(f"{t['id']} {t['name']}: {k} {old} -> {names[old]}")
+                t[k] = {"text": names[old], "font": t[k].get("font", FONT)}
     return said
 
 

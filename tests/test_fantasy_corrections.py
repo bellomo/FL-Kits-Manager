@@ -6,7 +6,6 @@ from flkm.fantasy import corrections, tables
 
 TABLE = {
     "names": {"Telekom of X": "Telekom", "Same": "Same"},
-    "swap": {"X": {"Ministry": "Beer", "Office": ["One", "Two"]}},
     "logos": {"Beer": {"file": "Beer.svg"}, "Cola": {"file": "Cola.svg", "mode": "color"}},
     "teams": {"3": {"tradition": "stripes"}},
     "coherent": {"9": {"none": 1}},
@@ -23,17 +22,11 @@ def team(i, front, **mark):
     return {"id": i, "name": f"T{i}", "country": "X", "sponsor": mark or {"text": front}, "brand_info": info}
 
 
-def test_names_and_companies_put_right():
-    teams = [team(1, "Telekom of X"), team(2, "Ministry", logo="wd_ministry", mode="mono")]
-    teams += [team(i, "Office") for i in (3, 4, 5)] + [
-        team(6, "Telekom of X", logo="t"),
-        team(7, "Same"),
-        team(8, "Ok"),
-    ]
+def test_names_put_right():
+    teams = [team(1, "Telekom of X"), team(6, "Telekom of X", logo="t"), team(7, "Same"), team(8, "Ok")]
     said = corrections.fix_names(teams)
     fronts = [t["sponsor"].get("text") for t in teams]
-    assert fronts == ["Telekom", "Beer", "One", "Two", "One", None, "Same", "Ok"]
-    assert len(said) == 5 and teams[1]["brand_info"]["sponsor"]["from"] == "corrections"
+    assert fronts == ["Telekom", None, "Same", "Ok"] and said == ["1 T1: sponsor Telekom of X -> Telekom"]
 
 
 def test_true_logos_in_place_of_letters():
@@ -58,8 +51,9 @@ def test_the_apps_own_table_is_whole():
     """every key the docstring explains, and no other; every logo name a file could have"""
     table = tables._app("corrections") if hasattr(tables, "_app") else tables.table("corrections")
     assert set(table) == {
+        "stars",
         "names",
-        "swap",
+        "no_sponsor",
         "logos",
         "levels",
         "teams",
@@ -72,4 +66,8 @@ def test_the_apps_own_table_is_whole():
     keys = {k for t in table["coherent"].values() for k in t}
     explained = corrections.__doc__.split("coherent        ")[1]
     assert all(k in explained for k in keys)
+    written = {k for t in table["teams"].values() for k in t}
+    assert not written & set(
+        corrections.MARKS
+    )  # it would cover the logo found, unseen by the rule on repeated companies
     assert all(v in (0, 1, 2, 3) for c in table["levels"].values() for v in c.values())

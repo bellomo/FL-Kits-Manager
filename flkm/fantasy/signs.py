@@ -36,7 +36,7 @@ SHIN = 265, 1783  # the columns of the socks' marks
 
 
 def of(maker: dict | None) -> dict:
-    """what the table says of a team's maker; nothing for one without a "brand" (unknown, or a team prepared before)"""
+    """what the table says of a team's maker; nothing for one without its "brand" """
     return table("brands")["makers"].get((maker or {}).get("brand"), {})
 
 

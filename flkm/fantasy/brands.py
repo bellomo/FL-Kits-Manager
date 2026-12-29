@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from flkm.fantasy import logofiles
+from flkm.fantasy import logofiles, shops
 from flkm.fantasy.cities import town_of
 from flkm.fantasy.corrections import MARKS
 from flkm.fantasy.run import pick
@@ -31,12 +31,15 @@ NOT_A_BRAND = re.compile(  # offices, schools, projects, arms makers...
     r"national park|orchestra|zajednic|udruženje|aussiebum|apparel|nso group|uvision|spyware|cyber weapon|incident|"
     r"accident|disaster|YIFY|network of|^list of|^\w+s? in [A-Z]|organi[sz]ation|\bfund\b|tramway|\btrams\b|"
     r"chemins de fer|railways co|raytheon|lockheed|films company|healing|testing|research|\bPE\b|\bJP\b|society|"
-    r"sociedad de|theat|\bopera\b|police|army|prison|cemetery|war crime|massacre",
+    r"sociedad de|theat|\bopera\b|police|army|prison|cemetery|war crime|massacre|"
+    r"forges de zeebrugge|\bindela\b|sikorsky|namchongang|martin-baker|motor sich|\bENAER\b|tobacco|"
+    r"caisse nationale|\bGIZ\b|czechinvest|crown estate|social security",
     re.I,
 )
 NOT_A_KIND = re.compile(
     r"football (team|club)|soccer|sports? (club|team)|basketball|political party|trade union|central bank|"
-    r"fictional|universe\b|(car|automobile) model|intergovernmental|non-?profit|consumer organi|charit|\bmine\b",
+    r"fictional|universe\b|(car|automobile) model|intergovernmental|non-?profit|consumer organi|charit|\bmine\b|"
+    r"front organi|offshore company",
     re.I,
 )
 BUSINESS = re.compile(
@@ -56,12 +59,19 @@ NOT_A_BANK = re.compile(  # central banks, those of many states, and what only h
     r"software|petroleum|brew|historic|building$|\blist\b|ministry|agency",
     re.I,
 )
+# what a company adds to its brand's name: "Marjane Group" and "Marjane Market" are both Marjane
+PLAIN = set("sa ag ltd inc plc spa gmbh co company corporation limited group groupe grupo holding the".split())
 ABROAD = ("other", "media", "tech", "build", "transport")  # kinds that no one sponsors in the next country
-TRIES = 5  # companies looked at for one with a logo, before a name in letters
+TRIES = 8  # companies looked at for one with a logo, before a name in letters
 SIGN_TRIES = 12  # and for one with a sign, for the sleeve, before none
+AHEAD = 100  # companies of a country whose logos are asked for together
+SEARCHES = 10  # companies of a country searched for one by one, which is slow, before the next countries' are taken
+KNOWN = 4  # Wikipedias with a page on a company of another country, for it to be on a shirt when logos are few
+SPARE = 1.25  # logos looked for, for each place of a country's shirts: some cannot be used, or do not suit a sleeve
+Q = re.compile(r"Q\d+")
 SIGN = 2.2  # a logo wider than this, in heights, is a name written out: not for the sleeve
-SLOTS = MARKS  # chest, under the number, over it, sleeve
-SMALL_WORDS = "de du des with for & la le les et of the and d l y del da do i a".split()
+SLOTS = MARKS
+SMALL_WORDS = "de du des with for & la le les et of the and d l y del da do i a s to".split()
 # how famous the sponsors of each level are: the place in the country's own ranking (0 the best known), how strictly
 FAME = ((0.0, 0.25), (0.30, 0.22), (0.60, 0.25), (0.85, 0.30))
 LONG = 22  # letters of a name that would end up as initials
@@ -86,6 +96,7 @@ def clean_name(n: str) -> str:
     n = re.split(r",| - |\s(?:d\.?o\.?o\.?|a\.d\.|Ltd\.?|DOO)(?=\s|$)", n)[0].strip() or n
     legal = (
         r"\b(d\.?o\.?o\.?|a\.?d\.?|s\.?a\.?|s\.?a\.?r\.?l\.?|ltd\.?|limited|plc|inc\.?|llc|gmbh|ag|s\.?p\.?a\.?|"
+        r"sal|kft|zrt|nyrt|sp\.? z o\.?o\.?|"
         r"se|company|corporation|corp\.?|group|holding|holdings|j\.?s\.?c\.?|s\.?a\.?s\.?)$"
     )
     for _ in range(2):  # "Lapp Holding SE"
@@ -108,10 +119,12 @@ def shirt_text(web: Web, name: str) -> str:
     if len(n) <= LONG:
         return n
     words = [w for w in re.split(r"[\s'’-]+", n) if w and w.lower() not in SMALL_WORDS]
-    if words and norm(words[0]) not in table("brands")["generic_words"].split():
+    generic = table("brands")["generic_words"].split()
+    if words and norm(words[0]) not in generic:
         for k in (3, 2, 1):
             short = " ".join(words[:k])
-            if len(words) > k and len(short) <= 18 and (k > 1 or len(short) >= 5):
+            whole = norm(words[min(k, len(words)) - 1]) not in generic  # "Hungarian State" of the railways says nothing
+            if len(words) > k and len(short) <= 18 and whole and (k > 1 or len(short) >= 5):
                 return short
     initials = "".join(w[0].upper() for w in words)[:6]
     return initials if len(words) != 2 else n  # two letters say nothing
@@ -140,6 +153,8 @@ class Chooser:
         self.by_league: dict = {}
         self.by_country: dict = {}
         self.refused: set[str] = set()
+        self.gathered: dict = {}  # Q number of the companies whose logos were gathered for a level
+        self.marks: dict = {}  # company's name -> its brand
         self.wide: dict = {}  # league -> how many regions round the country its companies come from
 
     def seen(self, team: dict) -> None:
@@ -153,26 +168,79 @@ class Chooser:
             c = team["brand_info"].get(slot, {})
             if name := c.get("q") or c.get("name"):
                 every[name] = every.get(name, 0) + 1
-                for key in [name] + (["kind:" + c["kind"]] if c.get("kind") else []):
+                for key in [name, *self._family(c.get("name") or name, c.get("from"))[0]] + (
+                    ["kind:" + c["kind"]] if c.get("kind") else []
+                ):
                     used[key] = used.get(key, 0) + 1
 
     # ---------------------------------------------------------------- logos
 
     def logo(self, company: dict) -> str | None:
         """the company's logo from Commons, prepared; None without one that can be used"""
-        name = "wd_" + slug(company["name"])
-        if not company.get("logo") or name in self.refused or name in table("corrections")["no_logo"]:
-            return None
-        return self._prepared(name, company["logo"])
+        return self._prepared(_logo_name(company), company["logo"]) if self._has_logo(company) else None
 
-    def _letters(self, name: str, where: str, kind: str) -> dict:
-        text = name if where == "shop" else shirt_text(self.web, name)
+    def _has_logo(self, company: dict) -> bool:
+        """is a logo known for it, and none that was refused?"""
+        name = _logo_name(company)
+        return bool(company.get("logo")) and name not in self.refused and name not in table("corrections")["no_logo"]
+
+    def _mark(self, name: str, where: str | None) -> str:
+        """the brand people read: "Orange Madagascar" and "Orange S.A." are one; a shop's town is part of its name"""
+        if where == "shop":
+            return norm(name)
+        if name not in self.marks:
+            try:
+                self.marks[name] = norm(shirt_text(self.web, name))
+            except WebError:  # without the countries' names
+                self.marks[name] = norm(clean_name(name))
+        return self.marks[name]
+
+    def _family(self, name: str, where: str | None) -> tuple[list[str], list[str]]:
+        """(what a company given to a team leaves among the used, what tells that another cannot have it): one brand,
+        or a name that begins with the whole of the other's ("Coca-Cola" and "Coca-Cola FEMSA")"""
+        mark = self._mark(name, where)
+        whole = norm(clean_name(name))
+        # a long name cut for the shirt may be a country's: "Cameroon" for its radio, and all of Cameroon's would be one
+        words = [w for w in (mark if len(whole) <= LONG else whole).split() if w not in PLAIN]
+        starts = [] if where == "shop" else [" ".join(words[: k + 1]) for k in range(len(words))]
+        starts = [s for s in starts if len(s) > 3 and s not in table("brands")["generic_words"].split()]
+        if not starts or starts[-1] != " ".join(words):
+            return ["brand:" + mark], ["brand:" + mark]
+        leaves = ["brand:" + mark, "whole:" + starts[-1], *("start:" + s for s in starts)]
+        return leaves, ["brand:" + mark, "start:" + starts[-1], *("whole:" + s for s in starts)]
+
+    def _given(self, used: dict, company: dict, where: str) -> bool:
+        """has a team of the league that company, or another of its brand?"""
+        name = company["q"] or company["name"]
+        return bool(used.get(name) or any(map(used.get, self._family(company["name"], where)[1])))
+
+    def _parents(self, name: str) -> str | None:
+        """for a branch without a logo of its own, the one of the multinational of the same brand"""
+        mark = self._mark(name, None)
+        for parent in dict.fromkeys(n for some in table("brands")["multinationals"].values() for n in some):
+            if parent != name and self._mark(parent, None) == mark:
+                try:
+                    return self.logo(self.web.by_name(parent))
+                except WebError:
+                    return None
+        return None
+
+    def _mark_of(self, name: str, where: str, kind: str, logo: str | None) -> dict:
+        """how a sponsor is drawn: its logo; one invented with it for a shop of the town; its name in letters"""
+        if where == "shop":
+            return {"logo": shops.add(self.logos, name), "mode": "mono"}
+        if logo:
+            return {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
+        return self._letters(name, kind)
+
+    def _letters(self, name: str, kind: str) -> dict:
+        text = shirt_text(self.web, name)
         return {"text": text, "font": table("brands")["category_font"].get(kind, "bahnschrift.ttf")}
 
     def again(self, teams: list[dict]) -> list[int]:
         """in place: the logos of teams already made, asked for again. One the site refused, busy, takes the place of
         the letters; one refused by eye since then gives way to them, one that needs its colours
-        has them. The companies stay. The changed teams' ids"""
+        has them, a shop in letters gets its own. The companies stay. The changed teams' ids"""
         slots = SLOTS
         before = {t["id"]: [t.get(k) for k in slots] for t in teams}
         known, no = self.web.company_logos(), table("corrections")["no_logo"]
@@ -182,9 +250,11 @@ class Chooser:
                 if slot not in t or not info:
                     continue
                 if t[slot].get("logo") in no:
-                    t[slot] = self._letters(info["name"], info["from"], info["kind"])
+                    t[slot] = self._letters(info["name"], info["kind"])
                 if t[slot].get("logo") in table("corrections")["in_colour"]:
                     t[slot] = t[slot] | {"mode": "color"}
+                if "text" in t[slot] and info.get("from") == "shop":
+                    t[slot] = self._mark_of(info["name"], "shop", info["kind"], None)
                 if "text" in t[slot] and (logo := self.logo(info | {"logo": known.get(info["q"])})):
                     t[slot] = {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
         self._look_for_logos({t["id"]: t for t in teams})
@@ -250,9 +320,13 @@ class Chooser:
         fit.sort(key=lambda c: -((c["links"] or 0) + min((c["emp"] or 0) / 1000, 15) + (3 if c["logo"] else 0)))
         rank = {c["q"]: i / max(len(fit) - 1, 1) for i, c in enumerate(fit)}
 
+        barred = set(table("corrections")["no_sponsor"].get(iso, []))
+
         def add(c, weight, where):
+            if not c["logo"] and c["q"] in web.found:
+                c = c | {"logo": web.found[c["q"]], "looked_up": True}
             kind = "bank" if self.banks and _bank(c) else _kind(c)
-            if c["q"] in seen or not _suits(c, kind, where, iso):
+            if c["q"] in seen or c["name"] in barred or not _suits(c, kind, where, iso):
                 return
             seen.add(c["q"] or c["name"])
             size = _size(rank.get(c["q"], 1.0), where, tier)
@@ -273,8 +347,12 @@ class Chooser:
         for i, ring in enumerate(self._rings(iso)[: max(wide, int(len(out) < 20))]):
             for other in tables["regions"][ring].split():
                 if other != iso and "IL" not in (iso, other):  # they do no business with each other
-                    for c in filter(big, web.optional(web.companies, other)[:60]):
-                        add(c, 0.5 if i else 1, "continent" if i else "region")
+                    where = "continent" if i else "region"
+                    for c in web.optional(web.companies, other):
+                        if big(c):
+                            add(c, 0.5 if i else 1, where)
+                        elif wide and c["logo"] and (c["links"] or 0) >= KNOWN:  # rather than a name in letters
+                            add(c, 0.1 if i else 0.2, where)
         if wide or len(out) < 20 or sum(1 for o in out if o[0]["logo"]) < 8:
             near = tables["next_regions"].get(region, [tables["continents"].get(region, "")])
             for name in [n for k in [region, *near] for n in tables["multinationals"].get(k, [])]:
@@ -293,7 +371,7 @@ class Chooser:
         name = " ".join(w[:1].upper() + w[1:] for w in town["label"].split()) if town else country if few else ""
         if not 3 <= len(name) <= 14:
             return []
-        weight = (sum(x[1] for x in pool) or 1) * (0.15 if own >= 3 * teams else 0.5) / 10
+        weight = (sum(x[1] for x in pool) or 1) * (0.08 if own >= 3 * teams else 0.25) / 10  # they are invented
         out = []
         for form in table("brands")["town_shops"][_language(iso)]:
             shop = form.format(name)
@@ -342,56 +420,70 @@ class Chooser:
         """(company, from where, kind, logo) for one more place of a shirt, of another kind than the chest's when there
         is. mine: the ones of that shirt, not to be given again under another name. Never one that another team of the
         league has: rather none. sign: only one whose logo is known and no long wordmark"""
-        weights = {}
+        weights, worn = {}, {k: 1 for c, where, _ in mine for k in self._family(c["name"], where)[0]}
         for i, (c, weight, where, kind) in enumerate(pool):
             name = c["q"] or c["name"]
-            if used.get(name) or sign and not c["logo"]:
+            if self._given(used, c, where) or self._given(worn, c, where) or sign and not c["logo"]:
                 continue
             weight *= 0.3 if mine and kind == mine[0][2] else 1
             weight /= 1 + 2 * used.get("kind:" + kind, 0)
             weights[i] = weight * 0.12 ** all_used.get(name, 0)
-
-        def text(c, where):  # a shop's town is part of its name
-            return norm(c["name"] if where == "shop" else shirt_text(self.web, c["name"]))
-
-        texts = {text(c, where) for c, where, _ in mine}
-        while sum(weights.values()) > 0:
-            i, logo = self._with_logo(r, pool, weights, sign)
-            if sign and not logo:
-                return None
-            c, _, where, kind = pool[i]
-            if text(c, where) in texts:
-                del weights[i]
-                continue
-            name = c["q"] or c["name"]
-            for counts, key in ((used, name), (all_used, name), (used, "kind:" + kind)):
-                counts[key] = counts.get(key, 0) + 1
-            return c, where, kind, logo
-        return None
+        fresh = {i: w for i, w in weights.items() if not all_used.get(pool[i][0]["q"] or pool[i][0]["name"])}
+        if any(
+            w > 0 and self._has_logo(pool[i][0]) for i, w in fresh.items()
+        ):  # not one of another league of the country
+            weights = fresh
+        if sum(weights.values()) <= 0:
+            return None
+        i, logo = self._with_logo(r, pool, weights, sign)
+        if sign and not logo:
+            return None
+        c, _, where, kind = pool[i]
+        name = c["q"] or c["name"]
+        for key in (name, *self._family(c["name"], where)[0], "kind:" + kind):
+            used[key] = used.get(key, 0) + 1
+        all_used[name] = all_used.get(name, 0) + 1
+        return c, where, kind, logo
 
     def _with_logo(self, r, pool, weights: dict, sign=False) -> tuple[int, str | None]:
-        """one of the pool and its logo. A company without one gives way to the next drawn, up to TRIES; when none of
-        them has a logo, the first one, in letters. A shop of the town has none and stays"""
+        """one of the pool and its logo. A company without one gives way to those whose logo is known already (_gather),
+        then it is looked for, and others, up to TRIES of each; when none of them has a logo, the first one, in
+        letters. A shop of the town, invented with its logo, stays one time in three"""
 
         def fits(logo):
             return logo if logo and not (sign and self._long(logo)) else None
 
         first = pick(r, weights)
-        if pool[first][2] == "shop":
+        shop = pool[first][2] == "shop"
+        if shop and r.random() < 1 / 3:
             return first, None
         if logo := fits(self.logo(pool[first][0])):
             return first, logo
-        line, left = [first], {i: w for i, w in weights.items() if i != first and pool[i][2] != "shop" and w > 0}
-        while left and len(line) < (SIGN_TRIES if sign else TRIES):
-            line.append(pick(r, left))
-            del left[line[-1]]
-        some = [pool[i][0] for i in line]
-        bare = {} if sign else {c["name"]: c["q"] for c in some if c is some[0] or not c["logo"]}
-        found = self.web.find_logos(bare) if bare else {}
-        for i, c in zip(line, some):
-            if logo := fits(self.logo(c)) or fits(self._looked_up(c["name"], found)):
+        left = {i: w for i, w in weights.items() if i != first and pool[i][2] != "shop" and w > 0}
+
+        def some(known):
+            """the next ones drawn, of those with a logo on Wikidata or of the others"""
+            these = {i: w for i, w in left.items() if self._has_logo(pool[i][0]) == known}
+            for _ in range(min(len(these), SIGN_TRIES if sign else TRIES)):
+                yield (i := pick(r, these))
+                del these[i]
+
+        def searched(line):
+            """the first of them with a logo; those after it are not asked for"""
+            line = [(i, pool[i][0]["name"], pool[i][0]["q"]) for i in line]
+            self.web.look_ahead({name: q for _, name, q in line})
+            for i, name, q in line:
+                if logo := fits(self._looked_up(name, self.web.find_logos({name: q}))):
+                    return i, logo
+            return None
+
+        if not shop and (logo := fits(self._parents(pool[first][0]["name"]))):
+            return first, logo
+        for i in some(True):
+            if logo := fits(self.logo(pool[i][0])):
                 return i, logo
-        return first, None
+        line = [] if sign else ([] if shop else [first]) + list(some(False))
+        return line and searched(line) or (first, None)
 
     def _long(self, logo: str) -> bool:
         """a wordmark rather than a sign, by its shape"""
@@ -399,21 +491,48 @@ class Chooser:
             x0, y0, x1, y1 = im.convert("RGBA").getchannel("A").getbbox()
         return x1 - x0 > SIGN * (y1 - y0)
 
-    def _pool_for(self, team, iso, town, tier: int, used, teams: int) -> list[tuple]:
-        """the companies for one more place of a shirt: from farther away when no others are left"""
-        pool, key = self.pool(iso, town, tier), (team["country"], team["league"])
-        for n in range(self.wide.get(key, 0), len(self._rings(iso)) + 1):  # the neighbours', then the continent's
-            if n:
-                pool = self.pool(iso, town, tier, n)
-                self.wide[key] = n
-            if any(where != "shop" and not used.get(c["q"] or c["name"]) for c, _, where, _ in pool):
+    def _gather(self, iso, tier: int, need: int) -> None:
+        """before a country's teams of a level get their sponsors, the logos of enough companies for all of them (need),
+        among the likeliest of that level: the little known ones for a minor league. What Wikidata has, then Wikipedia,
+        asked for many together, then Commons, one by one until they are enough; then the same, without Commons, for
+        the companies of the next countries"""
+
+        def likely(n):
+            ranked = sorted(self.pool(iso, None, tier, n), key=lambda x: -x[1])
+            free = [c for c, *_ in ranked if not self.gathered.get(c["q"])]  # not those of the levels above
+            return free[: max(AHEAD, 2 * need)]
+
+        for n in range(len(self._rings(iso)) + 1):
+            bare = [c for c in likely(n) if not c["logo"] and Q.fullmatch(c["q"] or "")]
+            self.web.look_ahead({c["name"]: c["q"] for c in bare})
+            have = sum(1 for c in likely(n) if self._has_logo(c))
+            for c in [] if n else [c for c in bare if c["q"] not in self.web.found][:SEARCHES]:
+                if have >= need or self.web.missed:  # without an answer now, all is asked again another time
+                    break
+                have += bool(self._looked_up(c["name"], self.web.find_logos({c["name"]: c["q"]})))
+            if have >= need:
                 break
+        self.gathered |= dict.fromkeys([c["q"] for c in likely(n) if c["logo"]][:need], True)
+
+    def _pool_for(self, team, iso, town, tier: int, used, teams: int) -> list[tuple]:
+        """the companies for one more place of a shirt: from farther away when none with a logo is left"""
+        key, near = (team["country"], team["league"]), None
+        for n in range(self.wide.get(key, 0), len(self._rings(iso)) + 1):  # the neighbours', then the continent's
+            pool = self.pool(iso, town, tier, n)
+            left = [c for c, _, where, _ in pool if not self._given(used, c, where)]
+            near = near or left and (n, pool)
+            if any(map(self._has_logo, left)):
+                near = n, pool
+                break
+        self.wide[key], pool = near or (n, pool)
         return pool + self._shops(pool, iso, town, team["country"], tier, teams)
 
     def choose(self, teams: list[dict]) -> dict[int, dict]:
         """team id -> {"maker", "sponsor" (on the chest), "back_sponsor" (under the number), "top_sponsor" (over it),
-        "sleeve_sponsor", "brand_info"}; from the top league down: the famous sponsors go where they belong. Not every
-        team has the others ("places" in brands.json); every chest is served before them"""
+        "sleeve_sponsor", "second_sponsor" and "third_sponsor" (below the chest's), "shoulder_sponsor" (on both sides
+        of the neck), "shorts_sponsor" (by the crest), "shorts_back_sponsor" (behind, on both legs),
+        "brand_info"}; from the top league down: the famous sponsors go where they belong. How many teams have the
+        others depends on the country (_other_places); every chest is served before them"""
         size: dict = {}
         for t in teams:
             size[t["country"]] = size.get(t["country"], 0) + 1
@@ -432,30 +551,47 @@ class Chooser:
                 got = self._sponsor(r, pool, used, every, mine)
             if got:
                 c, where, kind, logo = got
-                made[slot] = (
-                    {"logo": logo, "mode": logofiles.mode(self.logos, logo)}
-                    if logo
-                    else self._letters(c["name"], where, kind)
-                )
+                made[slot] = self._mark_of(c["name"], where, kind, logo)
                 info[slot] = {"name": c["name"], "q": c["q"], "from": where, "kind": kind}
 
+        others, need = {}, {}  # which places each team fills: known before any company is looked for
+        for t in teams:
+            r = np.random.default_rng([t["id"], 79])
+            others[t["id"]] = _other_places(r, self.web.iso_of(t["country"]))
+            key = t["country"], level(t["country"], t["league"])
+            need[key] = need.get(key, 0) + 1 + len(others[t["id"]])
         for t in sorted(teams, key=lambda t: level(t["country"], t["league"])):
             tier, iso = level(t["country"], t["league"]), self.web.iso_of(t["country"])
+            if places := need.pop((t["country"], tier), 0):  # once, for all its leagues of that level
+                self._gather(iso, tier, math.ceil(SPARE * places))
             r = np.random.default_rng([t["id"], 77])
             used = self.by_league.setdefault((t["country"], t["league"]), {})
             self.by_country.setdefault(t["country"], {})
             town = town_of(self.web, t["name"], iso) if iso else None
-            info = {"town": town and town["name"], "tier": tier, "region": region_of().get(iso)}
+            info = {"town": town and town["name"], "tier": tier, "region": region_of().get(iso), "iso": iso}
             out[t["id"]] = {"maker": self.maker(r, iso, tier, used), "brand_info": info}
             line.append((t, r, town, iso, tier))
             give(*line[-1], "sponsor")
-        places = table("brands")["places"]
-        for t, r, *of in line:
-            others = [s for s in pick(r, places["back"]).split("+") if s]
-            others += ["sleeve_sponsor"] if r.random() < places["sleeve"] else []
-            for slot in others:
-                give(t, r, *of, slot)
+        for sleeves in (True, False):  # few logos suit a sleeve: before the other places take them
+            for where in line:
+                for slot in others[where[0]["id"]]:
+                    if (slot == "sleeve_sponsor") == sleeves:
+                        give(*where, slot)
         return out
+
+
+def _logo_name(company: dict) -> str:
+    return ("wp_" if company.get("looked_up") else "wd_") + slug(company["name"])
+
+
+def _other_places(r, iso) -> list[str]:
+    """where a team of that country has sponsors besides the chest, as often as real ones there: by the country, else
+    by its region, else as on all the real teams looked at ("places" in brands.json)"""
+    known = table("brands")["places"]
+    says = known.get(iso) or known.get(region_of().get(iso)) or known["else"]
+    out = [s for k in ("back", "shorts") for s in pick(r, says[k]).split("+") if s]
+    out += [f"{s}_sponsor" for s in ("sleeve", "shoulder") if r.random() < says[s]]
+    return out + ["second_sponsor", "third_sponsor"][: int(pick(r, says["front"])) - 1]
 
 
 @functools.cache

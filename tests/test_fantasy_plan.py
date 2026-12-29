@@ -24,7 +24,7 @@ def plans(tmp_path, n=24, **more):
 
 
 def test_slot_numbers():
-    assert [N.number(s) for s in ("p1", "p2", "p3", "g1")] == [1, 2, 3, 11]
+    assert [N.number(s) for s in ("p1", "p2", "p3", "g1", "g2")] == [1, 2, 3, 11, 12]
 
 
 def test_the_four_kits_of_a_team_differ(tmp_path):
@@ -36,6 +36,23 @@ def test_the_four_kits_of_a_team_differ(tmp_path):
         assert keeper["recipe"] not in {p["recipe"] for p in (home, away, third)}
         for p in (home, away, third, keeper):
             assert abs(lum(p["acc"]) - lum(p["base"])) >= 35 or np.array_equal(p["acc"], p["c1"])
+
+
+def test_the_goalkeepers_second_kit_is_the_first_in_other_colours(tmp_path):
+    """as on five real teams in six of those that have both; the others have another design"""
+    run, twins, apart = Run(), 0, []
+    for i in range(60):
+        t = team(tmp_path, 100 + i, colours=COLOURS[i % 4])
+        *shirts, first, second = (N.plan(run, t, s) for s in N.KITS)
+        apart.append(min(cdist(second["base"], p["base"]) for p in (*shirts, first)))
+        assert (second["recipe"] == first["recipe"]) == (second["twin"] == "g1")
+        assert second["recipe"] not in {p["recipe"] for p in shirts}
+        if second["twin"]:
+            twins += 1
+            assert second["pair"] == first["pair"]
+    assert 0.65 < twins / 60 < 0.95 and min(apart) > 20 and np.median(apart) > 55
+    own = team(tmp_path, 7, kits={"g2": {"recipe": "sash"}})
+    assert N.plan(Run(), own, "g2")["recipe"] == "sash" and N.plan(Run(), own, "g2")["twin"] is None
 
 
 def test_nearly_every_away_shirt_is_light_against_dark(tmp_path):

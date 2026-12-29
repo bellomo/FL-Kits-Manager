@@ -58,6 +58,12 @@ class Shirt:
         with C.reshaped(self.flat):
             return variants.faded(self.look.fade)
 
+    def _print_of(self, names, kind):
+        """the print asked for, else one of these; the dice are thrown all the same, so that what follows on a
+        goalkeeper's second kit is as on the first"""
+        drawn = pick(self.r, self.run.fresh(self.known(names), kind))
+        return self.opts.get("print") or drawn
+
     def print_mask(self, name, fade, tonal=True):
         """the print in one of its looks, on the cloth itself"""
         kind = variants.kind(self.recipe)
@@ -76,7 +82,7 @@ class Shirt:
         """a print in a shade of whatever cloth lies under it"""
         where = C.SHIRT if where is None else where
         w = names or P.TONAL
-        name = self.opts.get("print") or pick(self.r, self.run.fresh(self.known(w), "pr"))
+        name = self._print_of(w, "pr")
         self.print_name = name
         m = self.print_mask(name, fade)
         if name == "city":
@@ -92,7 +98,7 @@ class Shirt:
         self.img = self.img + (shade_all(self.img, s) - self.img) * a[..., None]
 
     def bold(self, colour, where=None, fade=None, names=None):
-        name = self.opts.get("print") or pick(self.r, self.run.fresh(self.known(names or P.BOLD), "bo"))
+        name = self._print_of(names or P.BOLD, "bo")
         self.print_name = name
         m = self.print_mask(name, fade, tonal=False)
         if self.look.strength != 1:  # here a print is thicker, or paler

@@ -76,8 +76,8 @@ def test_a_mark_whose_picture_is_not_there_is_not_worn():
     assert {w["logo"] for w in kits("adidas", "p2", Logos(False))} == {"mk_adidas"}
 
 
-@pytest.mark.parametrize("maker", [None, {}, {"logo": "bar", "style": "stripes3"}, {"brand": None, "logo": "bar"}])
-def test_an_unknown_maker_or_a_team_prepared_before_has_no_signs(maker):
+@pytest.mark.parametrize("maker", [None, {}, {"logo": "bar"}, {"brand": None, "logo": "bar"}])
+def test_an_unknown_maker_has_no_signs(maker):
     got = signs.worn(np.random.default_rng(1), maker, "p2", Logos())
     logo = (maker or {}).get("logo")
     assert got == {"shirt": [], "shorts": "", "socks": "", "small": logo, "logo": logo}

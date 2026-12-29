@@ -5,7 +5,7 @@ import pytest
 from fake_cloth import team, wear
 from PIL import Image, ImageDraw
 
-from flkm.fantasy import cloth, marks, paint
+from flkm.fantasy import cloth, marks, paint, plan
 from flkm.fantasy.colour import hexs
 from flkm.fantasy.marks import Logos
 from flkm.fantasy.recipes import Shirt
@@ -60,17 +60,6 @@ def test_a_recoloured_crest_of_another_shape_stays_within_its_place(tmp_path, ou
     assert (row == (0, 255, 0)).all(-1).sum() == paint.CREST_W
 
 
-def test_a_maker_with_no_style_of_its_own_puts_no_tape_on_the_shoulders(tmp_path, out, monkeypatch):
-    wear(monkeypatch, whole=True)
-    taped = []
-    monkeypatch.setattr(paint.fabric, "taping", lambda style, *_: taped.append(style))
-    logos, t = Logos(tmp_path / "logos"), team(tmp_path)
-    paint.paint(Run(), {**t, "maker": {**t.get("maker", {}), "style": None}}, "p1", out, logos)
-    assert taped == [] and picture(out, "p1").shape == (2048, 2048, 3)
-    paint.paint(Run(), {**t, "maker": {**t.get("maker", {}), "style": "adidas"}}, "p1", out, logos)
-    assert taped == ["adidas"]
-
-
 def test_a_kit_is_painted_again_alone_from_its_memory(tmp_path, out, monkeypatch):
     wear(monkeypatch, whole=True)
     logos, run = Logos(tmp_path / "logos"), Run()
@@ -99,6 +88,22 @@ def test_a_keeper_differs_from_the_shirts_as_painted(tmp_path, out, monkeypatch)
     assert set(kit) == {"p1", "p2", "p3", "g1"} and kit["g1"]["element"] != "clean"
 
 
+def test_the_goalkeepers_two_kits_are_one_design(tmp_path, out, monkeypatch):
+    """recipe, print, their looks, collar, cloth; the colours are others"""
+    wear(monkeypatch, whole=True)
+    monkeypatch.setattr(plan, "TWIN", 1)
+    logos = Logos(tmp_path / "logos")
+    same = ("element", "variant", "texture", "print_variant", "collar", "fabric", "crest")
+    for i in range(6):
+        t, run = team(tmp_path, 20 + i), Run()
+        one, two = (paint.paint(run, t, s, out, logos) for s in ("g1", "g2"))
+        assert [one[k] for k in same] == [two[k] for k in same] and one["base"] != two["base"]
+        assert run.used["rc", one["element"]] == 1  # one design for those who come next
+        paint.replay(t, "g2", out, tmp_path / "again", logos)
+        name = f"{t['id']}/g2.png"
+        assert (out / name).read_bytes() == (tmp_path / "again" / name).read_bytes()
+
+
 COLOURS = ("#c01020", "#20c060", "#2040c0")
 
 
@@ -118,13 +123,42 @@ def test_collars_of_every_shape(tmp_path, monkeypatch):
     wear(monkeypatch)
     t, shapes = team(tmp_path), set()
     for r in range(40):
-        k, p = shirt(t, r)
+        k, p = shirt(t | {"id": r}, r)
         k.pipe = np.array([0, 255, 0.0]) if r % 2 else None
         model, shape, line = paint._collar_and_cuffs(k, "p1", p, k.r)
         paint._collar_strip(k, model, line)
         assert model in cloth.COLLAR_MODELS[shape]
         shapes.add(shape)
     assert shapes == {"crew", "v", "polo"}
+
+
+def test_the_shirts_of_a_team_share_their_collar_as_often_as_real_ones(tmp_path):
+    t, run, seen = team(tmp_path), Run(), {}
+    for i in range(1500):
+        home, away, third = (paint._team_collar(run, t | {"id": i}, s) for s in ("p1", "p2", "p3"))
+        assert paint._team_collar(run, t | {"id": i}, "p2") == away  # each by itself, without the others
+        for name, alike in (("p1p2", home == away), ("p1p3", home == third), ("p2p3", away == third)):
+            seen[name] = seen.get(name, 0) + alike / 1500
+        seen["all"] = seen.get("all", 0) + (home == away == third) / 1500
+    # measured on the 488 teams with three real kits in the game
+    real = {"p1p2": 0.46, "p1p3": 0.34, "p2p3": 0.38, "all": 0.25}
+    assert all(abs(seen[name] - share) < 0.05 for name, share in real.items())
+
+
+def test_which_shirts_wear_the_team_s_collar(tmp_path, monkeypatch):
+    wear(monkeypatch)
+    monkeypatch.setattr(paint, "_team_collar", lambda run, team, slot: 26)  # a polo
+    t = team(tmp_path)
+
+    def worn(slot="p1", own=None, **opts):
+        k, p = shirt(t, slot=slot, **opts)
+        k.collars = own
+        return paint._collar_and_cuffs(k, slot, p, k.r)[:2]
+
+    assert worn() == (26, "polo") == worn(own={"polo": 1, "v": 1})
+    assert worn(own={"v": 1})[1] == "v"  # the recipe wants another shape
+    assert worn(collar=12) == (12, "crew")  # chosen for the team
+    assert worn("g1", own={"crew": 1})[1] == "crew"
 
 
 def test_a_collar_chosen_for_the_team(tmp_path, monkeypatch):
@@ -373,7 +407,7 @@ def lost_on(tmp_path, monkeypatch, cloth_of, **marks):
     k, p = shirt(t)
     cloth_of(k.img)
     lost = {}
-    paint._marks(k, t, p, Logos(tmp_path / "logos"), None, lost)
+    paint._marks(k, t, p, Logos(tmp_path / "logos"), lost)
     return lost
 
 
@@ -406,6 +440,52 @@ def test_the_sponsor_over_the_number_is_near_the_collar(tmp_path, monkeypatch):
     got = placed(tmp_path, monkeypatch, plain, top_sponsor=MARK)[1]
     (_, x, y), options = got[-1]
     assert x == 1024 and 780 < y < 860 and options["rotate"] == 180
+
+
+def test_more_sponsors_on_the_front_are_one_below_the_other(tmp_path, monkeypatch):
+    before = placed(tmp_path, monkeypatch, plain, sponsor=MARK)[1]
+    got = placed(tmp_path, monkeypatch, plain, sponsor=MARK, second_sponsor=MARK, third_sponsor=MARK)[1]
+    assert len(got) == len(before) + 2 and got[0][0][1:] == before[0][0][1:]  # the first stays where it was
+
+    def ends(args, options):
+        logo, x, y = args
+        tall = options["h"] if "h" in options else options["w"] * logo.height / logo.width
+        assert x == 1024
+        return y - tall / 2, y + tall / 2
+
+    first, second, third = (ends(*got[i]) for i in (0, -2, -1))
+    assert 30 < second[0] - first[1] < 60 and 30 < third[0] - second[1] < 60 and third[1] < 1800  # above the hem
+    assert second[1] - second[0] <= first[1] - first[0]
+
+
+def test_sponsors_one_below_the_other_share_one_plain_field(tmp_path, monkeypatch):
+    """on stripes each had its own, as wide as its name: blocks like steps"""
+    small = {"logo": "block", "mode": "mono", "box": [120, 60, 1315]}
+    more = {"second_sponsor": {"text": "A longer name"}, "third_sponsor": MARK}
+    k, got = placed(tmp_path, monkeypatch, bands(40), sponsor=small, cover=0.5, **more)
+    middle, last = k.img[:, 1024], round(got[-1][0][2])
+    plain_rows = [y for y in range(1290, last) if np.ptp(k.img[y, 1024 - 60 : 1024 + 60], axis=0).sum() == 0]
+    assert len(plain_rows) == last - 1290 and len(np.unique(middle[1290:last], axis=0)) == 1
+    wide = [(np.abs(k.img[y] - middle[y]).sum(-1) == 0)[1024:].argmin() for y in (1300, 1440, last)]
+    assert len(set(wide)) == 1  # one width from the first to the last
+
+
+def test_nothing_below_a_sponsor_that_is_not_there(tmp_path, monkeypatch):
+    wear(monkeypatch, whole=True)
+    t = team(tmp_path, second_sponsor=MARK)
+    del t["sponsor"], t["maker"]
+    k, p = shirt(t)
+    assert paint._marks(k, t, p, Logos(tmp_path / "logos")) == []
+
+
+def test_the_sponsor_beside_the_neck_is_on_both_sides_over_maker_and_crest(tmp_path, monkeypatch):
+    lost = lost_on(tmp_path, monkeypatch, plain, shoulder_sponsor=MARK, second_sponsor=MARK)
+    assert list(lost)[-3:] == ["second_sponsor", "shoulder_left", "shoulder_right"]
+    got = placed(tmp_path, monkeypatch, plain, shoulder_sponsor=MARK)[1]
+    (_, x, y), one = got[-2]
+    (_, x2, y2), two = got[-1]
+    assert 850 < x < 930 and 1120 < x2 < 1200 and 1040 < y == y2 < paint.CREST_Y - paint.CREST_H / 2 - 20
+    assert one == two
 
 
 def test_a_logo_with_nothing_to_see_is_lost():
@@ -508,11 +588,30 @@ def test_the_other_mark_of_a_maker_goes_on_the_chest(tmp_path, out, monkeypatch)
     assert asked[0] == "bar" and "block" in asked[1:]
 
 
-def test_three_rings_are_among_the_socks_of_the_teams_prepared_before_only(tmp_path, out, monkeypatch):
+def test_three_rings_are_among_the_socks_of_adidas_only(tmp_path, out, monkeypatch):
     wear(monkeypatch, whole=True)
     offered, real = [], paint.pick
     monkeypatch.setattr(paint, "pick", lambda r, weights: offered.append(set(weights)) or real(r, weights))
     t = team(tmp_path)
     for maker in (t["maker"], {"logo": "bar", "text": "Nike", "brand": "Nike"}):
         paint.paint(Run(), t | {"maker": maker}, "p1", out, Logos(tmp_path / "logos"))
-    assert ["three" in o for o in offered if "turnover" in o] == [True, False]
+    assert ["three" in o for o in offered if "turnover" in o] == [False, False]
+
+
+def test_letters_that_a_band_of_the_cloth_would_swallow():
+    logo = Image.new("RGBA", (200, 40), "white")
+    cloth_ = np.tile(np.array(BASES[0], np.float32), (40, 200, 1))
+    assert paint._bitten(logo, cloth_, 0, np.array(BASES[1], np.float32)) == 0
+    cloth_[:, 100:102] = BASES[1]  # a pinstripe
+    assert paint._bitten(logo, cloth_, 0, np.array(BASES[1], np.float32)) == 0
+    cloth_[:, 180:] = BASES[1]
+    assert 0.08 < paint._bitten(logo, cloth_, 0, np.array(BASES[1], np.float32)) < 0.11
+
+
+def test_the_maker_on_the_shorts_is_in_the_shirts_colour_before_the_accent(tmp_path, monkeypatch):
+    wear(monkeypatch, whole=True)
+    k, p = shirt(team(tmp_path))
+    k.base, k.c1, k.acc = (np.array(c, np.float32) for c in ((8, 40, 140), (240, 240, 240), (214, 24, 165)))
+    k.img[:] = k.c1
+    _, options = paint._Placer(k, team(tmp_path), p, Logos(tmp_path / "logos"))(MARK, 1950, 1645, 34, 60, rotate=90)
+    assert options["color"] == "#08288c"

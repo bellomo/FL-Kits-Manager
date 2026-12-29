@@ -6,7 +6,7 @@ import urllib.error
 import pytest
 
 from flkm.fantasy import web
-from flkm.fantasy.web import Web, WebError
+from flkm.fantasy.web import Unanswered, Web, WebError
 
 
 class Site:
@@ -37,7 +37,7 @@ COUNTRIES = rows(
 
 def ask(tmp_path, said=None, **answers):
     site = Site(**{"wdt:P297": COUNTRIES} | answers)
-    return Web(tmp_path / "cache", site, (said if said is not None else []).append), site
+    return Web(tmp_path / "cache", site, (said if said is not None else []).append, lambda s: None), site
 
 
 # ---------------------------------------------------------------- one page
@@ -71,7 +71,8 @@ def test_a_page_is_asked_slowly_and_without_saying_who_asks():
         return Answer(b"data")
 
     assert web.fetch("http://x", {"q": "a b"}, opener=open_, sleep=slept.append) == b"data"
-    assert seen[0].full_url == "http://x?q=a+b" and slept == [1.5]
+    assert seen[0].full_url == "http://x?q=a+b" and slept == [web.PAUSE]
+    assert "https://" in seen[0].get_header("User-agent") and "@" not in seen[0].get_header("User-agent")
     assert "@" not in seen[0].get_header("User-agent")
 
 
@@ -79,10 +80,10 @@ def test_it_waits_as_the_site_asks():
     slept = []
     page = opener(refused(429, **{"Retry-After": "7"}), refused(429), refused(503), OSError("cut"), b"ok")
     assert web.fetch("http://x", opener=page, sleep=slept.append) == b"ok"
-    assert slept == [7, 40, 9, 12, 1.5]
+    assert slept == [7, 40, 9, 12, web.PAUSE]
     slept.clear()
     assert web.fetch("http://x", opener=opener(refused(403), b"ok"), sleep=slept.append) == b"ok"
-    assert slept == [20, 1.5]  # Commons may refuse like this too when it is asked too much
+    assert slept == [20, web.PAUSE]  # Commons may refuse like this too when it is asked too much
 
 
 def test_an_answer_cut_halfway_is_asked_again():
@@ -345,6 +346,16 @@ GULF = links("en", title="Gulf Bank of Trade") | {
 }
 
 
+def test_a_picture_the_site_cannot_draw_is_none(tmp_path):
+    found = NOWHERE | {
+        "wbgetentities": {"entities": {"Q1": GULF}},
+        "pageimages": pages(page("Head_office.jpg", "Gulf Bank of Trade")),
+        "'images'": pictures_of("Gulf Bank of Trade", "File:GBT logo.svg"),
+        "imageinfo": {"query": {"pages": {"1": {"title": "File:GBT logo.svg", "imageinfo": [{"url": "http://x/a"}]}}}},
+    }
+    assert ask(tmp_path, **found)[0].find_logos({"Gulf Bank of Trade": "Q1"}) == {"Gulf Bank of Trade": None}
+
+
 @pytest.mark.parametrize(
     "files, want",
     [
@@ -408,7 +419,7 @@ def test_a_logo_on_commons_by_another_name_of_the_company(tmp_path):
     hits = {"query": {"search": [{"title": "File:GBT Cup logo.svg"}, {"title": "File:GBT logo.svg"}]}}
     found = {
         "wbgetentities": {"entities": {"Q1": GULF | {"sitelinks": {}}}},
-        'intitle:gbt intitle:logo "Gulf Bank of Trade"': hits,
+        'intitle:logo "Gulf Bank of Trade"': hits,
         "commons.wikimedia.org": {"query": {}},
     }
     w, _ = ask(tmp_path, **found)
@@ -473,6 +484,91 @@ def test_logos_that_cannot_be_looked_for_now_are_asked_another_time(tmp_path):
     assert w.find_logos({"Alfa": "Q1"}) == {"Alfa": None}
 
 
+def test_commons_too_busy_is_not_a_company_without_a_logo(tmp_path):
+    busy = {"error": {"code": "cirrussearch-too-busy-error"}}
+    w, site = ask(tmp_path, wbgetentities={"entities": {}}, **{"srsearch": busy, "commons.wikimedia.org": {}})
+    slept = []
+    w.sleep = slept.append
+    assert w.find_logos({"Alfa": "Q1", "Beta": "Q2"}) == {} and slept == [5, 0]  # it is not insisted
+    assert set(w.unknown) == {"Alfa", "Beta"} and not w.missed
+    assert not (w.cache / "logo_alfa.json").exists()
+
+
+def test_logos_under_their_usual_names_come_before_the_search(tmp_path):
+    """many companies in one question; the drawing before the photograph; also a file that was moved"""
+    there = ["File:Alfa Logo.png", "File:Alfa logo.svg", "File:Beta 2020.svg"]
+    pages = {str(i): {"title": t} for i, t in enumerate(there)} | {"-1": {"title": "File:Logo Alfa.svg", "missing": ""}}
+    moved = [{"from": "File:Logo Beta.svg", "to": "File:Beta 2020.svg"}]
+    answer = {"query": {"pages": pages, "redirects": moved}}
+    w, site = ask(tmp_path, wbgetentities={"entities": {}}, **{"File:Alfa": answer})
+    w.look_ahead({"Alfa": "Q1", "beta S.A.": "Q2"})
+    assert w.found == {"Q1": "File:Alfa logo.svg", "Q2": "File:Beta 2020.svg"}
+    assert w.find_logos({"Alfa": "Q1"}) == {"Alfa": "File:Alfa logo.svg"}
+    assert len([a for a in site.asked if "commons" in a]) == 1
+
+
+@pytest.mark.parametrize("name", ["Hotel", "ADA"])
+def test_the_logo_of_a_name_that_may_be_anybodys_is_not_taken(tmp_path, name):
+    page = {"title": f"File:{name} logo.svg"}
+    there = {"query": {"search": [page], "pages": {"1": page}}}
+    w, _ = ask(tmp_path, wbgetentities={"entities": {}}, **{"commons.wikimedia.org": there})
+    assert w.find_logos({name: "Q1"}) == {name: None}
+
+
+def test_wikipedia_is_asked_once_for_many_companies(tmp_path):
+    w, site = ask(tmp_path, wbgetentities={"entities": {}}, **NOWHERE)
+    w.cache.mkdir()
+    (w.cache / "logo_gama.json").write_text("false", encoding="utf-8")
+    many = {"Alfa": "Q1", "Beta": "Q2", "Gama": "Q3", "Nobody": None}
+    w.look_ahead(many)
+    w.look_ahead(many)
+    assert w.find_logos({"Alfa": "Q1"}) == {"Alfa": None} and w.find_logos({"Beta": "Q2"}) == {"Beta": None}
+    assert len([a for a in site.asked if "wbgetentities" in a]) == 1 and set(w.ahead) == {"Alfa", "Beta"}
+
+
+def test_a_logo_on_wikipedia_is_known_after_the_look_ahead(tmp_path):
+    w, _ = ask(tmp_path, **{"commons.wikimedia.org": {}})
+    w._on_wikipedia = lambda names: ({"Alfa": "File:Alfa logo.svg"}, {})
+    w.look_ahead({"Alfa": "Q1", "Beta": "Q2"})
+    again, _ = ask(tmp_path)
+    again.look_ahead({"Alfa": "Q1"})  # kept
+    assert w.found == again.found == {"Q1": "File:Alfa logo.svg"}
+
+
+def test_what_is_missed_is_forgotten_when_the_answer_comes(tmp_path):
+    answers = [Unanswered("busy"), b"PNG"]
+
+    def get(url, params=None, **more):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    w = Web(tmp_path, get)
+    with pytest.raises(Unanswered):
+        w._get("http://x", {"a": 1})
+    assert list(w.missed.values()) == ["busy"]
+    assert w._get("http://x", {"a": 1}) == b"PNG" and not w.missed
+
+
+@pytest.mark.parametrize("what", ["_best_companies", "_sights"])
+def test_a_busy_site_is_not_a_question_too_long(tmp_path, what):
+    w, _ = ask(tmp_path)
+
+    def busy(question):
+        raise Unanswered("busy")
+
+    w.sparql = busy
+    with pytest.raises(Unanswered):
+        getattr(w, what)("Q1", *([["Q2", "Q3", "Q4"]] if what == "_sights" else []))
+
+
+def test_a_look_ahead_without_an_answer_says_nothing(tmp_path):
+    said = []
+    ask(tmp_path, said)[0].look_ahead({"Alfa": "Q1"})
+    assert not said
+
+
 def test_a_picture_that_is_only_on_a_wikipedia(tmp_path):
     address = "https://thumb.wikimedia.org/wikipedia/en/thumb/1/12/Alfa.svg/960px-Alfa.svg.png"
     w, site = ask(tmp_path, **{address: b"PNG"})
@@ -491,3 +587,13 @@ def test_the_logos_of_the_companies_already_asked_for(tmp_path):
     for iso, rows in {"RS": [{"q": "Q1", "logo": "a.svg"}, {"q": "Q2", "logo": None}], "ML": []}.items():
         (tmp_path / f"companies_{iso}.json").write_text(json.dumps(rows), encoding="utf-8")
     assert w.company_logos() == {"Q1": "a.svg"}
+
+
+def test_flags_and_the_towns_arms(tmp_path):
+    w, _ = ask(tmp_path, **{"wdt:P297": rows({"iso": "RS", "flag": "http://x/Flag.svg"})})
+    assert w.flags() == {"RS": "http://x/Flag.svg"}
+    found = rows(
+        {"l": "Niš", "coord": "Point(21.9 43.3)", "arms": "http://x/Nis.svg"}, {"l": "Bor", "arms": "http://x/Bor.svg"}
+    )
+    w, _ = ask(tmp_path, **{"wdt:P94": found})
+    assert w.arms("RS") == [["nis", 43.3, 21.9, "http://x/Nis.svg"]]

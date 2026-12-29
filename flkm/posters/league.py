@@ -45,7 +45,11 @@ def poster(teams, shirts, emblem, name, country, badge, who=CLUBS):
         spread = min((step - home.width * 1.04) / 2, home.width * 0.62)
         y -= label / 2
         x0 = x + spread / 2 if who is NATIONS and away and not third else x  # two shirts only: over the name
-        for s, k, up in ((third, 1, -0.9), (away, -1, -0.9), (home, 0, 0.9)):
+        line = ((third, 1, -0.9), (away, -1, -0.9), (home, 0, 0.9))
+        if shirts.turned:  # each one's left sleeve, on the right, is in sight
+            x0 = x if third or not away else x + spread / 2
+            line = ((third, 1, 0), (away, 0, 0), (home, -1 if away else 0, 0))
+        for s, k, up in line:
             if s is not None:
                 art.paste(canvas, s, x0 + k * spread, y + up * dy, 12)
         at = (x, y + (high - label) / 2 + label * 0.42)

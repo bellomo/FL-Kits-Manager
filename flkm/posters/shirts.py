@@ -12,7 +12,7 @@ from flkm.fantasy import cloth
 from flkm.game import ftex
 from flkm.game.kits import Kit
 from flkm.photokit import fm
-from flkm.posters import shirt
+from flkm.posters import shirt, turned
 
 PARAMETERS = "common/character0/model/character/uniform/team/UniformParameter.bin"
 _RECORD = re.compile(rb"(\d+)_DEF_(\d)(?:st|nd|rd|th)(_realUni)?\.bin")
@@ -47,21 +47,23 @@ def collar_of(kit: Kit, own: dict) -> int:
 
 
 def draw(job) -> Image.Image:
-    data, collar, height = job
+    data, collar, height, view = job
     im = ftex.to_image(ftex.parse(data), opaque=True)
     if im.size != (fm.TEXELS, fm.TEXELS):
         im = im.resize((fm.TEXELS, fm.TEXELS), Image.LANCZOS)
-    s = shirt.shirt(im, collar)
+    s = view(im, collar)
     s = s.resize((round(s.width * height / s.height), height), Image.LANCZOS)
     return s.filter(ImageFilter.UnsharpMask(1.2, 60, 2))
 
 
 class Shirts:
-    """draws kits with that many processes (1: in this one); several threads may ask at once"""
+    """draws kits with that many processes (1: in this one); several threads may ask at once. turned: a
+    little towards the left sleeve, in place of the front"""
 
-    def __init__(self, files, jobs: int = 1):
+    def __init__(self, files, jobs: int = 1, turned: bool = False):
         cloth.ready(files)
         self.files, self.own, self.lock = files, game_collars(files), threading.Lock()
+        self.turned = turned
         self.pool = ProcessPoolExecutor(jobs, initializer=cloth.ready) if jobs > 1 else None
 
     def __enter__(self):
@@ -73,8 +75,10 @@ class Shirts:
 
     def make(self, kits: list[Kit], height: int) -> list[Image.Image]:
         run = self.pool.map if self.pool else map
+        view = turned if self.turned else shirt
         collars = [collar_of(k, self.own) for k in kits]
         with self.lock:
-            real = shirt.measured(self.files, collars, run)
-        jobs = [(k.file.read_bytes() if k.file else k.found.read(), real[c], height) for k, c in zip(kits, collars)]
+            real = view.measured(self.files, collars, run)
+        data = [k.file.read_bytes() if k.file else k.found.read() for k in kits]
+        jobs = [(d, real[c], height, view.shirt) for d, c in zip(data, collars)]
         return list(run(draw, jobs))

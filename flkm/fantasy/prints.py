@@ -6,7 +6,6 @@ crest blown up. Each function takes (team, r) and returns a mask 0..1; the same 
 graphic. Drawn on flat cloth coordinates (cloth.U across, cloth.V up, metres), so nothing stretches on the sides or
 sleeves."""
 
-import copy
 import re
 
 import numpy as np
@@ -201,10 +200,6 @@ def chequer(t, r):
 def city(t, r):  # the town's own motif, in flat shapes (motifs.py, drawings.py; cities.py says which)
     from flkm.fantasy import drawings, motifs
 
-    if t.get("motif_was"):  # another motif on a shirt already made: its dice go on as they did with the first one
-        mine = copy.deepcopy(r)
-        city({**t, "motif": t["motif_was"], "motif_was": None}, r)
-        r = mine
     kind = t["motif"]["kind"]
     return (drawings.drawing(t["motif"]) or motifs.CITY.get(kind) or motifs.OLD.get(kind) or PRINTS[kind])(t, r)
 

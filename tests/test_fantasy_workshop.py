@@ -10,7 +10,6 @@ from PIL import Image
 from flkm.fantasy import FantasyError, cloth, workshop
 from flkm.fantasy import run as runs
 from flkm.fantasy.colour import hexrgb
-from flkm.fantasy.corrections import MARKS
 from flkm.fantasy.web import Web
 from flkm.game import kits
 
@@ -113,7 +112,7 @@ def work(game, tmp_path, monkeypatch):
 def test_teams_by_what_they_have(work):
     got = work.teams(GENERIC)
     assert {k: [(t["id"], t["todo"]) for t in v] for k, v in got.items()} == {
-        ("coherent", "Serbia"): [(102, ["p3", "g1"])],
+        ("coherent", "Serbia"): [(102, ["p3", "g1", "g2"])],
         ("fantasy", "Serbia"): [(101, workshop.ALL)],
     }
     assert work.skipped == ["103 Ghost: the game's own kits, no kitserver folder"]
@@ -125,9 +124,10 @@ def test_an_invented_team_prepared(work):
     folder = work.country("fantasy", "Serbia", work.teams(GENERIC)["fantasy", "Serbia"])
     (t,) = workshop.teams_of(folder)
     assert np.abs(hexrgb(t["colours"]["primary"]) - NAVY).max() < 10
-    assert t["motif"]["why"] == "the club's name" and t["maker"]["text"] and t["sponsor"]["text"]
+    assert t["motif"]["why"] == "the club's name" and t["maker"]["text"] and t["sponsor"]
     assert (folder / "crests" / "101.png").is_file()
-    assert set(workshop.in_letters(folder)) == {t[k]["text"] for k in MARKS if "text" in t.get(k, {})} != set()
+    workshop.write(folder / "teams.json", [t | {"sponsor": {"text": "Alfa"}, "back_sponsor": {"text": "Beta"}}])
+    assert {"Alfa", "Beta"} <= set(workshop.in_letters(folder))
 
 
 def test_the_kits_beside_count_as_used(work, tmp_path):
@@ -142,8 +142,15 @@ def test_the_kits_beside_count_as_used(work, tmp_path):
     assert work.beside(beside, {101}) == 2
     assert work.motifs["Serbia", "L"] == {"peaks": 1, "peaks/hills": 1, "sea": 1}
     used = work.chooser.by_league["Serbia", "L"]
-    assert used == {"Nike": 1, "Q7": 1, "kind:telecom": 1, "Shop": 1}
+    names = {"Nike": 1, "Q7": 1, "brand:mts": 1, "kind:telecom": 1, "Shop": 1, "brand:shop": 1}
+    assert used == names | {"start:shop": 1, "whole:shop": 1}
     assert work.chooser.by_country["Serbia"] == {"Q7": 1, "Shop": 1}
+
+
+def test_a_logo_nobody_could_tell_of_counts_only_for_a_company_on_a_shirt(work):
+    work.web.unknown = {"Alfa": "busy", "Beta": "busy"}
+    work.letters = {"Beta", "Gama"}
+    assert work.unanswered() == ["logo of Beta: busy"]
 
 
 def test_a_team_made_like_its_real_shirt(work):
@@ -189,3 +196,41 @@ def test_names_put_right_are_said(work, monkeypatch):
 def test_a_painted_team_of_the_tests_is_a_prepared_one(tmp_path):
     folder = painted(tmp_path)
     assert workshop.teams_of(folder)[0]["id"] == 101 and shirt()
+
+
+def test_a_flag_or_the_towns_arms_on_the_chest(work, monkeypatch):
+    says = {"flag": 1, "arms": 0}
+    monkeypatch.setattr(workshop.details, "often", lambda team: says)
+    asked, t = [], {"id": 101, "name": "Rudar Test", "country": "Serbia"}
+    picture = Image.new("RGBA", (300, 200), (200, 30, 40, 255))
+
+    class Found:
+        iso_of = staticmethod({"Serbia": "RS"}.get)
+        flags = staticmethod(lambda: {"RS": "Flag.svg"})
+        arms = staticmethod(lambda iso: [["test", 10, 10, "Far.svg"], ["test", 43.1, 21, "Near.svg"]])
+
+        def picture(self, title):
+            asked.append(title)
+            return picture
+
+    work.web = Found()
+    monkeypatch.setattr(workshop.cities, "town_of", lambda web, name, iso: {"name": "test", "coord": (43, 21)})
+    assert work._emblem(t) == work._emblem(t) == {"emblem": {"logo": "flag_RS", "mode": "color"}}
+    assert asked == ["Flag.svg"]  # once
+    assert work._emblem(t | {"country": "Nowhere"}) == {}
+    says |= {"flag": 0, "arms": 1}
+    assert work._emblem(t) == {} and asked[-1] == "Near.svg"  # too wide for arms
+    (work.data / "logos" / "color" / "arms_RS_test.png").unlink()
+    picture = picture.crop((0, 0, 200, 200))
+    assert work._emblem(t)["emblem"]["logo"] == "arms_RS_test"
+    Found.arms = staticmethod(lambda iso: [])
+    assert work._emblem(t) == {}
+    says |= {"arms": 0}
+    assert work._emblem(t) == {}
+
+    def fails():
+        raise workshop.WebError("500")
+
+    Found.flags = staticmethod(fails)
+    says |= {"flag": 1}
+    assert work._emblem(t) == {}

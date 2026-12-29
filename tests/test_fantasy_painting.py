@@ -32,7 +32,7 @@ def test_leagues_stay_together_and_keepers_come_after(tmp_path):
     d = country(tmp_path, rows(3, "B") + rows(40, "A", 10) + rows(2, "C", 60) + rows(1, "D", 70))
     shirts, keepers = painting.groups(d)
     assert ids(shirts) == [list(range(10, 50)), [1, 2, 3], [60, 61, 70]]
-    assert [len(g) for g in keepers] == [30, 16] and keepers[0][0][1] == ["g1"]
+    assert [len(g) for g in keepers] == [30, 16] and keepers[0][0][1] == ["g1", "g2"]
     assert all(s == ["p1", "p2", "p3"] for g in shirts for _, s in g)
     assert painting.groups(d, "shirts")[1] == [] and painting.groups(d, "keepers")[0] == []
     alone, _ = painting.groups(d, alone=True)

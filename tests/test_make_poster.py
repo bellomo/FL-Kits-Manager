@@ -18,7 +18,12 @@ TAG = make_poster.TAG
 @pytest.fixture
 def shirts(monkeypatch):
     s = FakeShirts()
-    monkeypatch.setattr(make_poster, "Shirts", lambda files, jobs: s)
+
+    def made(files, jobs, turned):
+        s.turned = turned
+        return s
+
+    monkeypatch.setattr(make_poster, "Shirts", made)
     return s
 
 
@@ -97,6 +102,18 @@ def test_everything_of_the_game(run, made, origins, tmp_path):
     assert "summary: no league to show" in said and "Italy - Italy D1 - origins.png: 2 teams" in said
     assert "older than this run: Gone - League.png" in said and old.is_file()
     assert not any("older" in line for line in run("all", "--country", "Italy"))
+
+
+def test_turned_shirts_have_posters_of_their_own(run, made, pack, shirts, tmp_path):
+    run("--folder", str(pack), "--country", "Kenya", "--fantasy")
+    assert not shirts.turned
+    run("leagues", "summary", "--folder", str(pack), "--country", "Kenya", "--fantasy", "--turned")
+    assert shirts.turned
+    assert made() == [f"Kenya - NSL - turned{TAG}.png", f"Kenya - NSL{TAG}.png", "Pack - 1 leagues - turned.png"]
+    for file in (tmp_path / "out").iterdir():
+        os.utime(file, (1e9, 1e9))
+    older = [line for line in run("all", "--folder", str(pack), "--turned") if "older" in line]
+    assert older == ["older than this run: Pack - 1 leagues - turned.png"]  # not the ones from the front
 
 
 def test_a_zone_of_national_teams(game, run, made):

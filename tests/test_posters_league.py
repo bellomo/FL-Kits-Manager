@@ -41,3 +41,16 @@ def test_the_two_shirts_of_a_national_team_are_centred_on_its_name():
 
     assert abs(middle(league.NATIONS) - art.W / 2) < 3
     assert middle(league.CLUBS) < art.W / 2 - 50
+
+
+@pytest.mark.parametrize("slots", [("p1",), ("p1", "p2"), ("p1", "p2", "p3")])
+def test_of_turned_shirts_the_sleeve_on_the_right_is_never_covered(slots):
+    teams = [(f"T{i}", [kit(i, s) for s in slots]) for i in range(12)]
+    shirts = FakeShirts(COLOURS, turned=True)
+    picture = league.poster(teams, shirts, None, "X", "Y", ("A", "B"))
+    x, y, step = league.places(12)[0][0]
+    row = [picture.getpixel((i, round(y))) for i in range(round(x - step / 2), round(x + step / 2))]
+    ends = [max(i for i, c in enumerate(row) if c == COLOURS[s]) for s in slots]
+    assert ends == sorted(ends)  # home, away, third from the left, each over the next
+    assert row.count(COLOURS["p1"]) == max(row.count(COLOURS[s]) for s in slots)
+    assert abs((row.index(COLOURS["p1"]) + ends[-1]) / 2 - step / 2) < 10  # centred on the name

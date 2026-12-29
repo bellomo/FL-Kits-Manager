@@ -8,8 +8,8 @@ from flkm.game.kits import Kit
 class FakeShirts:
     """draws each kit as a rectangle, of its colour in `colours` (slot -> colour); keeps the kits asked"""
 
-    def __init__(self, colours=None):
-        self.colours, self.asked = colours or {}, []
+    def __init__(self, colours=None, turned=False):
+        self.colours, self.asked, self.turned = colours or {}, [], turned
 
     def __enter__(self):
         return self

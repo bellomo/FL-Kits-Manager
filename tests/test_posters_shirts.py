@@ -87,12 +87,21 @@ def test_kits_of_files_and_of_the_game_are_drawn(tmp_path, drawn):
     assert [im.size for im in made] == [(100, 200)] * 2 and made[0].getpixel((50, 100))[0] > 200
 
 
+def test_turned_shirts_come_from_the_other_view(monkeypatch, drawn):
+    data = build_ftex(2, 8, 8, [dxt1_block(0xF800) * 4])
+    monkeypatch.setattr(shirts.turned, "measured", lambda files, collars, run: dict.fromkeys(collars, 3))
+    monkeypatch.setattr(shirts.turned, "shirt", lambda im, collar: Image.new("RGBA", (10 * collar, 60)))
+    with shirts.Shirts(files(), turned=True) as s:
+        made = s.make([Kit(2, "p1", "", found=SimpleNamespace(read=lambda: data))], 120)
+    assert s.turned and [im.size for im in made] == [(60, 120)] and drawn["measured"] == []
+
+
 def test_a_texture_of_the_right_size_is_not_resized(monkeypatch, drawn):
     whole = Image.new("RGB", (fm.TEXELS, fm.TEXELS))
     monkeypatch.setattr(shirts.ftex, "parse", lambda data: None)
     monkeypatch.setattr(shirts.ftex, "to_image", lambda tex, opaque: whole)
     monkeypatch.setattr(whole, "resize", None)
-    assert shirts.draw((b"", 1, 100)).size == (50, 100)
+    assert shirts.draw((b"", 1, 100, shirts.shirt.shirt)).size == (50, 100)
 
 
 def test_more_processes_are_closed_at_the_end(monkeypatch, drawn):

@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from flkm.fantasy import FantasyError
-from flkm.fantasy.plan import SHIRTS
+from flkm.fantasy.plan import KITS, SHIRTS
 from flkm.game import ftex, ftex_write, kits
 from flkm.photokit import kitcolours, kitfolder, numbers
 from flkm.photokit.photo import grown
@@ -25,7 +25,7 @@ LAYOUT = {
     "BackNumberY": 19,
     "BackNumberSize": 25,
     "BackNumberSpacing": 8,
-    "ShortsNumberSide": 0,
+    "ShortsNumberSide": 0,  # the wearer's left leg, the maker's: the crest and the sponsor are on the other
     "ShortsNumberX": 16,
     "ShortsNumberY": 10,
     "ShortsNumberSize": 16,
@@ -191,7 +191,7 @@ def fonts(folder: Path, tex, shapes: dict | None = None) -> None:
 
 def slots_of(made: Path) -> list[str]:
     """the kits painted for a team"""
-    return [s for s in (*SHIRTS, "g1") if (made / f"{s}.png").is_file()]
+    return [s for s in KITS if (made / f"{s}.png").is_file()]
 
 
 def _info(made: Path, slot: str) -> dict:

@@ -74,7 +74,7 @@ def team(tmp_path, team_id=7, **more) -> dict:
         "crest": str(file),
         "colours": {"primary": "#c01020", "secondary": "#f4f4f2", "accent": "#101418"},
         "motif": {"kind": "castle", "why": "Castle, 1 km from Test", "town": "Test"},
-        "maker": {"logo": "bar", "text": "Bar", "style": "stripes3"},
+        "maker": {"logo": "bar", "text": "Bar"},
         "sponsor": {"text": "Test Bank", "font": "arialbd.ttf"},
         "brand_info": {"sponsor": {"name": "Test Bank"}},
     } | more

@@ -11,7 +11,7 @@ from PIL import Image
 from test_fantasy_logofiles import word
 
 from flkm import cli, fantasy_cli, mannequin, status
-from flkm.fantasy import FantasyError, cloth, install, paint, painting, remotif, workshop
+from flkm.fantasy import FantasyError, cloth, install, paint, painting, workshop
 from flkm.game import kitmap
 
 
@@ -35,17 +35,21 @@ def run(game, tmp_path, monkeypatch):
     return step
 
 
-def test_every_step_from_the_scan_to_the_game_and_back(run):
+def test_every_step_from_the_scan_to_the_game_and_back(run, monkeypatch):
+    monkeypatch.setattr(workshop, "in_letters", lambda folder: ["Alfa"])
     before = run.map.read_bytes()
     logos(run.data)
     assert run("scan")[1] == ["2 teams with generic shirts, 5 shirts"]
     assert run("fonts") == (0, ["2 fonts"])
     code, said = run("prepare", "--offline")
-    assert code == 0 and said[-1] == "2 teams prepared" and any("written in letters" in s for s in said)
+    assert code == 0 and said[-1] == "2 teams prepared" and "  written in letters, no logo: Alfa" in said
     code, said = run("paint")
     assert (code, said) == (0, ["2 teams painted"])
     pictures = {p.relative_to(run.data): p.read_bytes() for p in run.data.glob("*/*/out/*/*.png")}
-    assert sorted({p.name for p in pictures}) == ["g1.png", "p1.png", "p2.png", "p3.png"] and len(pictures) == 6
+    assert (
+        sorted({p.name for p in pictures}) == [f"{s}.png" for s in ("g1", "g2", "p1", "p2", "p3")]
+        and len(pictures) == 8
+    )
 
     code, said = run("paint", "--replay", "--team", "102", "--out", str(run.data / "again"))
     assert (code, said) == (0, ["1 teams painted again, 0 not the same"])
@@ -60,7 +64,7 @@ def test_every_step_from_the_scan_to_the_game_and_back(run):
     assert kitmap.load(run.map).entries[101].folder == "FantasyKits\\Serbia\\First League\\Rudar Test"
     now = kitmap.load(run.map).entries  # the line says where the real shirts kept come from
     assert status.source(now[101]) == ("fantasy", ()) and "was:" not in now[101].comment
-    assert 'was: "real"' in now[102].comment and status.source(now[102]) == ("pack", ("p3", "g1"))
+    assert 'was: "real"' in now[102].comment and status.source(now[102]) == ("pack", ("p3", "g1", "g2"))
     assert run("scan")[1] == ["2 teams with generic shirts, 5 shirts"]  # the kits under the fantasy ones
     assert run("undo", "--team", "101")[1][-1] == "the teams are back to the kits they had"
     assert kitmap.load(run.map).entries[101].folder == "gen"
@@ -79,7 +83,7 @@ def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
             made.mkdir(parents=True, exist_ok=True)
             for s in slots:
                 Image.new("RGB", (256, 256), "navy").save(made / f"{s}.png")
-            (made / "kit.json").write_text(json.dumps({s: {"collar": 20} for s in ("p1", "p2", "p3", "g1")}))
+            (made / "kit.json").write_text(json.dumps({s: {"collar": 20} for s in ("p1", "p2", "p3", "g1", "g2")}))
         return [(t["id"], None) for t, _ in group]
 
     monkeypatch.setattr(painting, "paint_group", paint_group)
@@ -149,7 +153,7 @@ def test_other_kits_for_one_team(run, monkeypatch):
         (out / "fantasy" / "Serbia", 4),
         (run.data / "fantasy" / "Serbia" / "out", 0),
     ]
-    assert seen[0][3][0][1] == ["p1", "p2", "p3", "g1"]
+    assert seen[0][3][0][1] == ["p1", "p2", "p3", "g1", "g2"]
 
 
 def test_many_teams_say_how_far_they_are(run):
@@ -192,6 +196,12 @@ def test_steps_out_of_order_are_said(run):
     painted(run.data)
     assert "not built" in run("install")[1][0]
     assert "fonts step" in run("build")[1][0]
+
+
+def test_what_no_site_answered_is_said(run, monkeypatch):
+    run("scan")
+    monkeypatch.setattr("flkm.fantasy.brands.Chooser._gather", lambda self, *a: self.web.missed.update(x="busy"))
+    assert "  no answer: busy" in run("prepare", "--offline")[1]
 
 
 def test_logos_are_asked_for_again(run, monkeypatch):
@@ -350,26 +360,3 @@ def test_an_error_is_one_line(run, monkeypatch):
 
     monkeypatch.setattr(fantasy_cli.Command, "scan", broken)
     assert run("scan") == (1, ["error: a reason"])
-
-
-def test_another_motif_on_the_shirts_already_painted(run, monkeypatch):
-    painted(run.data, motif={"kind": "castle", "why": "x"})
-    painted(run.data, team_id=102, motif={"kind": "castle", "why": "x"})
-    painted(run.data, team_id=103)  # no motif: not asked for
-    jobs = []
-
-    def one(job):
-        jobs.append(job)
-        row = {"id": job[2]["id"], "name": job[2]["name"], "motif": job[3]}
-        return row | ({"left": "why not"} if job[2]["id"] == 102 else {})
-
-    monkeypatch.setattr(remotif, "one", one)
-    code, said = run("motif", "--offline")
-    assert code == 0 and said[-2:] == ["102 Team 102: why not", "1 shirts with another motif, of 2 teams"]
-    folder = run.data / "fantasy" / "Serbia"
-    assert [r["id"] for r in json.loads((folder / "motifs" / "motifs.json").read_text(encoding="utf-8"))] == [101, 102]
-    assert jobs[0][:2] == (folder / "out", folder / "motifs") and Path(jobs[0][5]).name == "gen"
-    other = run.data / "elsewhere"
-    said = run("motif", "--offline", "--team", "101", "--out", str(other))[1]
-    assert said[-1] == "1 shirts with another motif, of 1 teams"
-    assert (other / "fantasy" / "Serbia" / "motifs.json").is_file() and jobs[-1][3] == jobs[0][3]

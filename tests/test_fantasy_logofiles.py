@@ -57,6 +57,16 @@ def test_what_can_be_used(tmp_path):
     assert not logofiles.usable(tmp_path, "x")  # a photo
 
 
+def test_a_photograph_without_its_sky_is_no_logo():
+    noise = np.random.default_rng(0).integers(100, 125, (300, 300, 4), np.uint8)
+    noise[..., 3] = 255
+    noise[:90, :, 3] = 0
+    assert logofiles._photo(Image.fromarray(noise, "RGBA"))
+    noise[..., :3] = 100  # the same shape in one ink
+    assert not logofiles._photo(Image.fromarray(noise, "RGBA"))
+    assert not logofiles._photo(Image.new("RGBA", (3, 3), "red"))  # nothing left inside
+
+
 @pytest.mark.parametrize("size", [(30, 200), (100, 100), (900, 90)])
 def test_too_small_or_too_long(tmp_path, size):
     logofiles.prepare(Image.new("RGBA", size, (200, 0, 0, 255)), tmp_path, "x")
@@ -123,3 +133,32 @@ def test_a_white_mark_with_an_outline_round_it(tmp_path):
     d.rectangle((60, 60, 140, 140), fill=(255, 255, 255, 255))
     logofiles.prepare(im, tmp_path, "x", inside=True)
     assert opened(tmp_path, "mono").shape == (81, 81, 4) and opened(tmp_path, "mono")[40, 40, 3] == 255
+
+
+def test_a_flag_keeps_its_white(tmp_path):
+    flag = Image.new("RGBA", (300, 200), "white")
+    flag.paste((200, 20, 30, 255), (0, 100, 300, 200))
+    logofiles.prepare(flag, tmp_path, "x", whole=True)
+    assert opened(tmp_path, "color").shape == (200, 300, 4) and opened(tmp_path, "color")[..., 3].min() == 255
+
+
+def two_colours():
+    """a word beside a red disc with a yellow ring in it"""
+    im = word(size=(600, 200))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 400, 200), fill=(255, 255, 255, 255))
+    d.ellipse((60, 10, 240, 190), fill=(200, 20, 30, 255))
+    d.ellipse((105, 55, 195, 145), fill=(250, 230, 40, 255))
+    d.ellipse((130, 80, 170, 120), fill=(200, 20, 30, 255))
+    d.point((150, 30), fill=(250, 230, 40, 255))
+    return im
+
+
+def test_a_drawing_in_a_badge_is_cut_out_of_its_shape(tmp_path):
+    logofiles.prepare(two_colours(), tmp_path, "x")
+    mono = opened(tmp_path, "mono")[..., 3]
+    y, x = mono.shape[0] // 2, 90
+    assert (
+        mono[y, x] > 250 and mono[y, x - 32] < 5 and mono[y, x - 65] > 250
+    )  # the hole of the ring, the ring, the disc
+    assert (mono[:, 350:] > 250).any() and logofiles.mode(tmp_path, "x") == "mono"

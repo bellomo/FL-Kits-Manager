@@ -154,11 +154,16 @@ def cache() -> Path:
     return settings.home() / "collars"
 
 
-def measured(files, collars, run=map) -> dict[int, int]:
-    """measures the collars not measured yet; run: map, or a pool's. A number the game does not have becomes 1, as in
-    the game itself: number -> number used"""
-    real = {n: n if files.find(f"{models.NOCLOTH}collar_{n:03d}.fmdl") else 1 for n in {1, *collars}}
+def known(files, collars) -> dict[int, int]:
+    """number -> number used: one the game does not have becomes 1, as in the game itself. The folder of the measures
+    is there from now on"""
     cache().mkdir(parents=True, exist_ok=True)
+    return {n: n if files.find(f"{models.NOCLOTH}collar_{n:03d}.fmdl") else 1 for n in {1, *collars}}
+
+
+def measured(files, collars, run=map) -> dict[int, int]:
+    """measures the collars not measured yet; run: map, or a pool's. number -> number used"""
+    real = known(files, collars)
     todo = sorted(n for n in set(real.values()) if not (cache() / f"{n}.npz").is_file())
     if todo:
         field = _field(files)

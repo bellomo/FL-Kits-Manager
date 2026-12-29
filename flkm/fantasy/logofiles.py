@@ -8,17 +8,20 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+from flkm.fantasy.files import write_whole
 from flkm.fantasy.tables import table
 
 WIDEST = 1400
 INK = 60  # this far from white is a full colour
+LOST = 0.18  # lines between two colours, over the length of the outline: more, and one colour alone hides a drawing
 GREY, SPECKS = 32, 6  # the most a printed ground may be from white; what a JPEG adds to it
 
 
-def prepare(picture, folder: Path, name: str, on_white=False, box=None, without=(), inside=False) -> str:
+def prepare(picture, folder: Path, name: str, on_white=False, box=None, without=(), inside=False, whole=False) -> str:
     """Adds a picture (path, bytes or image) to the logos. on_white: the white between its letters goes too, not only
     the ground round it; box: only this part of it, in hundredths (x0, y0, x1, y1); without: parts to leave out, the
-    same way; inside: the mark is the white part of the picture, what is round it an outline to leave out."""
+    same way; inside: the mark is the white part of the picture, what is round it an outline to leave out;
+    whole: its white is of the picture, a flag's, up to the corners."""
     source = io.BytesIO(picture) if isinstance(picture, bytes) else picture
     im = (source if isinstance(source, Image.Image) else Image.open(source)).convert("RGBA")
     for part in without:
@@ -36,14 +39,16 @@ def prepare(picture, folder: Path, name: str, on_white=False, box=None, without=
     white = np.array(im)
     white[..., :3] = 255
     white[..., 3] = (a[..., 3] * np.clip((from_white - none) / (INK - none), 0, 1)).clip(0, 255).astype(np.uint8)
+    if not _solid(Image.fromarray(white[..., 3])):
+        white[..., 3] = (white[..., 3] * (1 - inner(a[..., :3], white[..., 3]))).astype(np.uint8)
     if on_white:
         a[..., 3] = np.minimum(a[..., 3], np.clip(from_white * 2.5, 0, 255).astype(np.uint8))
-    elif a[..., 3].min() > 252:  # no transparency at all: the white it is printed on
+    elif not whole and a[..., 3].min() > 252:  # no transparency at all: the white it is printed on
         a[_ground(im)] = 0
     for kind, q in (("mono", white), ("color", a)):
-        (folder / kind).mkdir(parents=True, exist_ok=True)
         out = Image.fromarray(q, "RGBA")
-        out.crop(out.getchannel("A").getbbox()).save(folder / kind / f"{name}.png")
+        out.crop(out.getchannel("A").getbbox()).save(png := io.BytesIO(), "PNG")
+        write_whole(folder / kind / f"{name}.png", png.getvalue())
     return name
 
 
@@ -64,8 +69,61 @@ def _ground(im) -> np.ndarray:
     return out
 
 
+def _pairs(a, d):
+    """each pixel beside the one d further, down and across"""
+    return (a[d:], a[:-d]), (a[:, d:], a[:, :-d])
+
+
+def inner(rgb, alpha) -> np.ndarray:
+    """what one colour alone would hide, 0 to 1: the name in a badge of two colours, neither of them white. It is cut
+    out of the shape, and what is inside it (the hole of an "a") stays. All 0 where little would be lost"""
+    light, on = rgb.astype(np.float32) @ np.float32([0.299, 0.587, 0.114]), alpha > 230
+    none, d = np.zeros(on.shape, np.float32), max(2, round(max(on.shape) / 150))
+    lines = edge = 0
+    for (on1, on2), (l1, l2) in zip(_pairs(on, d), _pairs(light, d)):
+        lines += int((on1 & on2 & (np.abs(l1 - l2) > 70)).sum())
+        edge += int((on1 != on2).sum())
+    if lines <= LOST * edge:
+        return none
+    low, high = np.percentile(light[on], (2, 98))
+    pale = light > (low + high) / 2
+    parts, n = ndimage.label(on & pale)
+    more, m = ndimage.label(on & ~pale)
+    parts[more > 0] = more[more > 0] + n
+    size = np.bincount(parts.ravel(), minlength=n + m + 1)
+    cut = np.zeros(n + m + 1, bool)
+    boxes = ndimage.find_objects(parts)
+    for i in sorted(range(1, n + m + 1), key=lambda i: -size[i]):  # what is round a part comes before it
+        if size[i] < 12:
+            continue
+        box = tuple(slice(max(0, s.start - d - 1), s.stop + d + 1) for s in boxes[i - 1])
+        mine = parts[box] == i
+        ring = parts[box][ndimage.binary_dilation(mine, iterations=d) & ~ndimage.binary_dilation(mine)]
+        near = np.bincount(ring, minlength=1)
+        near[0] = 0
+        if near.sum() > 0.6 * len(ring) and size[round_it := int(near.argmax())] > size[i]:
+            cut[i] = not cut[round_it]
+    return ndimage.gaussian_filter(cut[parts].astype(np.float32), 0.7)
+
+
+def _textured(im) -> bool:
+    im = im.copy()
+    im.thumbnail((300, 300))
+    a = np.asarray(im).astype(np.float32)
+    on = a[..., 3] > 200
+    if sum(side.mean() > 0.6 for side in (on[0], on[-1], on[:, 0], on[:, -1])) < 3:
+        return False
+    grey = a[..., :3].mean(2)
+    steps = ndimage.maximum_filter(grey, 3) - ndimage.minimum_filter(grey, 3)
+    steps = steps[ndimage.binary_erosion(on, iterations=2)]
+    return steps.size > 0 and float(((steps > 4) & (steps < 60)).mean()) > 0.5
+
+
 def _photo(im) -> bool:
-    """a photograph instead of a logo: a full box with many shades in it"""
+    """a photograph instead of a logo: a full box with many shades in it, or one with texture nearly everywhere, even
+    where its sky went away with the ground"""
+    if _textured(im):
+        return True
     a = np.asarray(im.resize((200, 200)), int).reshape(-1, 4)
     on = a[:, 3] > 128
     if on.mean() < 0.98:
@@ -85,9 +143,14 @@ def usable(folder: Path, name: str) -> bool:
     return min(w, h) >= 40 and max(w, h) >= 150 and 0.2 < w / h < 8 and 0.04 < cover < 0.97
 
 
+def _solid(alpha: Image.Image) -> bool:
+    """a badge full of ink: it goes in its colours"""
+    return np.asarray(alpha.crop(alpha.getbbox()), np.float32).mean() / 255 > 0.62
+
+
 def mode(folder: Path, name: str) -> str:
     """mono, unless the mark is a solid badge whose one-colour shape would be a blob, or one known to lose its name"""
     if name in table("corrections")["in_colour"]:
         return "color"
     with Image.open(folder / "mono" / f"{name}.png") as im:
-        return "color" if np.asarray(im.getchannel("A"), np.float32).mean() / 255 > 0.62 else "mono"
+        return "color" if _solid(im.getchannel("A")) else "mono"

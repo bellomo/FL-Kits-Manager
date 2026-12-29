@@ -7,12 +7,41 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - `fantasy`: **the true logo of a sponsor more often**. It is also looked for among all the pictures of the company's
   Wikipedia page, by its other names and initials on Commons, and for companies of which only the name is known. Only a
   file with a name of the company is taken: a page also shows the logos of its partners.
-- `fantasy`: a company without a logo gives way to the next one; the name in letters comes after five without one.
+- `fantasy`: a company without a logo gives way to those that have one; the name in letters comes only when none is found.
+- `fantasy`: a logo in one colour keeps the name inside its badge, cut out of the shape: before, some were a blank disc.
+- `fantasy`: the work can be stopped at any moment: its files are written whole.
+- `fantasy`: a branch is its brand: "Orange Madagascar" and "Orange S.A.", "Coca-Cola" and "Coca-Cola FEMSA" are never both in a league, and a branch without a logo
+  has the one of its multinational. Companies of the next countries come as soon as none with a logo is left.
+- `fantasy`: the logos are gathered before the sponsors are given out: the places on the shirts of a country's
+  leagues are counted, level by level, then as many logos are looked for (Wikidata, Wikipedia for many companies at once, Commons one by
+  one until they are enough). A company of one league is not in another of the country while others with a logo are left.
+- `fantasy`: the small shops of a town, which are invented, have an invented logo too: a drawing of the trade with
+  the name, or a badge (`shops.py`); `prepare --again` gives it to the ones written in letters.
+- `fantasy`: the questions to Wikimedia say the program's page, as its rules ask: the logos come about five times faster.
+- `fantasy`: the sponsors in letters written by hand for 23 teams of Belarus and New Zealand are gone: they covered
+  the logos found.
+- `fantasy`: what is no sponsor in a country is never picked (`no_sponsor`, in place of `swap`): the company put in its
+  place afterwards could be another team's already.
+- `fantasy`: a photograph is known for one also when its sky went away with the ground: some were on shirts as logos.
+- `fantasy`: more arms makers, tobacco companies and state offices are kept off the shirts.
+- `fantasy`: a site that does not answer is never taken for "this company has no logo": nothing is kept, and `prepare`
+  says what was not answered (`no answer: ...`).
 - `fantasy`: **never the same company on two teams of a league**, wherever it is on the shirt. When the country's are not enough they
   come from the neighbouring countries, then from the rest of the continent.
 - `fantasy`: **sponsors on the back and on a sleeve as often as on real shirts**: under the number, over it, both or
-  none, and on about half of the teams one sign on the left sleeve, never a name in letters. Every place has another
+  none, and one sign on the left sleeve, never a name in letters. Every place has another
   company, and the chests of a league are served first. Before, every team had one under the number and nothing else.
+- `fantasy`: **a second goalkeeper's kit for every team** whose goalkeeper is made: nearly always the first one in other
+  colours, as on real teams.
+- `fantasy`: **more sponsors on the front**, one or two below the chest's and a small one on both sides of the neck.
+- `fantasy`: **the small things of real kits**, as often as on 1000 real home shirts looked at one by one: panels, bands and
+  blades on the shorts; sponsors on the shorts, over the crest (never on the leg with the number) and behind; the maker's
+  label and the cloth's name at the hem; the club's name, year or crest behind the neck; seams; the country's flag or
+  the town's arms in the middle of the chest; stars over the crest, only for the 60 or so teams that wear them and whose
+  crest in the game does not show them.
+- `fantasy`: **how many sponsors, and where, depends on the country**, as counted on 366 real teams: several on the front in
+  Central America, Brazil, the Andes, Indonesia and Italy, one only in England, Germany or Spain; a sleeve sponsor on nine
+  teams in ten in Britain and the Nordic countries, on hardly any in the Gulf.
 - `fantasy`: **away shirts in as many colours as the real ones**: four in ten are neither white nor black (before, two),
   in a club colour or in one of their own with the club's on it.
 - `fantasy`: the shirt with the town's motif is also in halves, quarters, stripes or with a sash. Before it was nearly
@@ -29,7 +58,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   flared, bent, thicker or thinner, fading towards the hem, the chest or the sides. Which nine goes by the kind of
   design: a town's motif never leans, what is mirrored stays mirrored. A league seldom gets the same look twice.
   `kit.json` says which ones (`variant`, `print_variant`); in a team's `kits` they may be fixed (0 is the traced one).
-  Kits made before have look 0 when they are painted again.
+- `fantasy`: **the shirts of a team share their collar as often as real ones**: home and away have the same one on about
+  half of the teams (before, on one in ten).
+- Posters: **`--turned`**, the shirts turned a little towards the left sleeve, so that its sponsor is seen as well as the
+  front.
 - `fantasy`: **stripes, hoops and prints run straight on the cloth**, as on the textures of real kits. Before, they
   followed the bend of the body and came out wavy.
 - `fantasy`: **each maker's kits look like its real ones**. Its own signs are on the shoulders or the sides, the shorts
@@ -40,8 +72,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   shirts. Puma no longer has a band down the side.
 - `fantasy`: the true marks of Macron, Jako, Lotto, New Balance, Select, Airness and Mizuno instead of their names in
   letters, and today's marks of adidas, Puma, Kappa and Le Coq Sportif.
-- `fantasy`: teams prepared before keep the maker's signs they had. Painted again, their away shirt and the one with the
-  town's motif may come out with other colours or another design; kits not painted again stay as they are.
+- `fantasy`: kits made by an earlier version stay as they are, but can no longer be painted again the same: `prepare` and
+  `paint` give them new ones. `fantasy motif`, which was for those kits only, is gone.
 - `fantasy`: a wide logo is written in letters only when it is more than seven times as wide as high (before, five).
 
 ## 0.8.0

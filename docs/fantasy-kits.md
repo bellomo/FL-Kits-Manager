@@ -7,7 +7,7 @@ user's own game, in a folder of their own (`FantasyKits`), and never belong in a
 
 Two kinds of teams:
 
-- **invented** (`fantasy\<country>`): every shirt is generic. Three shirts and the goalkeeper's are made new.
+- **invented** (`fantasy\<country>`): every shirt is generic. Three shirts and the goalkeeper's two are made new.
 - **coherent** (`coherent\<country>`): the team has some real shirts. They stay as they are, byte for byte; only the
   generic ones are made, with the marks, maker, crest and number font of the real ones.
 
@@ -23,8 +23,7 @@ other leagues of the country's `teams.json`, and counts their sponsors, makers a
 | `fonts` | real kits of the game (`data/fonts.json` says which) | `fonts\`: number and name fonts, all cut to the same measures |
 | `prepare` | the kits now, crests, Wikidata, Commons, the real shirts | `<kind>\<country>\teams.json`, `crests\`, `logos\` |
 | `logo` (by hand) | a picture or a Commons title | one more logo in `logos\` |
-| `paint` | `teams.json` | `out\<id>\p1.png p2.png p3.png g1.png`, `kit.json`, `memory.json` |
-| `motif` | the pictures, the game | `motifs\<id>\<slot>.png`, `motifs\motifs.json`: the shirts with another motif |
+| `paint` | `teams.json` | `out\<id>\p1.png p2.png p3.png g1.png g2.png`, `kit.json`, `memory.json` |
 | `sheet` | the pictures | `sheets\`: to look at them before they go in the game |
 | `build` | the pictures, the team's folder now | `install\<country>\<league>\<team>`: whole kitserver folders |
 | `install` | those folders | the game: `content\kits\FantasyKits` and two marked blocks of `map.txt` |
@@ -49,18 +48,38 @@ in the corrections. The fantasy kits already installed are not counted.
   choices come out again.
 - **Makers' signs** (`signs.py`, `makers` in `data/brands.json`): what each maker puts on shoulders, sides, shorts and
   socks, how often, and the pictures of its marks (downloaded the first time a team gets that maker). The colour is
-  the one of the kit that reads best on the cloth there. A team prepared before 0.9.0 has `style` instead of `brand`
-  in the `maker` of its `teams.json` and keeps the old tapes; `prepare` it again to have the new signs.
+  the one of the kit that reads best on the cloth there.
 - **Logos** (`Web.find_logos`): Wikidata's; without one, the logo at the top of the company's Wikipedia page, then another
   picture of that page whose file has the company's name, another name of it or its initials, then a file on Commons, by
   the whole name or by those others (the initials only when the file's page says the whole name). A company without a
-  logo gives way to the next one drawn; after five without one, the first is written in letters.
-- **Places of the sponsors** (`places` in `data/brands.json`, as on 144 real teams looked at): the chest always; on the back
-  under the number (`back_sponsor`), over it (`top_sponsor`), both or none; on the left sleeve of about half of the teams
-  (`sleeve_sponsor`). Always different companies, the chests of the league served first. The sleeve has a sign, never
+  logo gives way to those whose logo is on Wikidata, up to eight, then to eight others looked for together; only then the
+  first is written in letters. A small shop of the town, invented
+  with its logo (`shops.py`: words of the trades in `shop_trades`), stays one time in three.
+  In one colour, what a badge has inside in another colour is cut out of its shape (`logofiles.inner`).
+- **Places of the sponsors** (`places` in `data/brands.json`, counted on 366 real teams): the chest always; on the back
+  under the number (`back_sponsor`), over it (`top_sponsor`), both or none; on the left sleeve (`sleeve_sponsor`); one or
+  two more below the chest's (`second_sponsor`, `third_sponsor`); the same one on both sides of the neck
+  (`shoulder_sponsor`). How often depends on the country, else on its region, else on the average of all (`else`: no real
+  kits of Africa, Oceania and part of Asia were counted). Two or more on the front: 70% of the teams in Central America
+  and Mexico, 55% in Brazil, 45% in Italy, none in England, Germany or Spain. Always different companies: the chests of
+  the league are served first, then the sleeves, then the rest. The sleeve has a sign, never
   letters nor a logo more than 2.2 times as wide as high; when no company of the
   country has one, a neighbour's, then one of the continent's; else it stays plain.
-- **No company twice in a league**, wherever it is on the shirt. When the country's are not enough: those of its region, then of the
+- **On the shorts** (`shorts` in `places`, from 1000 real shirts): by the crest (`shorts_sponsor`), behind on both legs
+  (`shorts_back_sponsor`), both or none. Nearly nine teams in ten in Japan, six in Brazil, one in five in Italy, none in
+  China, Indonesia and the USA. As large as on real ones, a long name in letters on two lines. The front one is always on the leg without the number: the number is on the wearer's
+  left leg (`ShortsNumberSide` 0), over the maker.
+- **Small things** (`details.py`; how often, by country or region, in `details` of `data/brands.json`): the maker's label at
+  the hem and, for the makers with a `cloth`, its cloth's name on the other side; behind the neck the name, the year or
+  the town, the crest in one ink or the maker's mark; seams; `emblem`, the country's flag or the town's arms (from
+  Wikidata, kept in the data folder's `logos`) in the middle of the chest. They are the same on all the kits of a team.
+  Shorts without the maker's sign are plain or have one of eleven designs (`details.SHORTS`), all clear of the number.
+- **Stars** always over the crest (it goes down a little where a sponsor beside the neck needs the room): only the teams in `stars` of `data/corrections.json` (Wikipedia's list of stars on badges,
+  against the crests of the game: most crests already show theirs).
+- **Logos first**: the places on the shirts of a whole country are counted, that many logos are gathered, then given
+  out; prepare all of its leagues together. `no answer: ...` at the end: a site was busy, run `prepare` again.
+- **A branch is its brand** ("Orange Madagascar", "Orange S.A."): not both in a league; without a logo it has its multinational's.
+- **No company twice in a league**, wherever it is on the shirt. When none of the country's with a logo is left: those of its region, then of the
   next regions and of the rest of the continent; at the very end a shirt without sponsor.
 - **Motif** (`cities.py`): what the town is known for (castle, bridge, mine, port, river...), from Wikidata.
 - **Kits made elsewhere** (`--beside <data folder>`): a league that has fantasy kits already, made in another data folder,
@@ -83,10 +102,17 @@ in the corrections. The fantasy kits already installed are not counted.
   one with a club colour on it. The town's motif is tone on tone, or on halves, quarters, stripes, a sash (a quarter).
 - The away kit contrasts with the home one, light against dark, shorts and socks too. The third has colours the club
   does not wear, bright, never brown or dull. The goalkeeper clashes with none of the three and has long sleeves.
-- Collar shape, recipe, print and number font come back seldom in a league.
+- The goalkeeper always has a second kit, as 426 of the 5079 teams in the game do: on five teams in six (`plan.TWIN`) it is
+  the first one in other colours, far from it and from the three shirts, else another design. A team that keeps its real
+  goalkeeper's kit gets no second one.
+- Recipe, print and number font come back seldom in a league.
+- The shirts of a team share their collar as often as real ones do (`paint.ALIKE`, from the 488 teams with three real
+  kits in the game): all three in a quarter of the teams, two in 43%, none in 32%. A recipe that needs another shape
+  keeps its own. `"kits": {"p1": {"collar": 26}}` in a team (a model, or `"crew"`, `"v"`, `"polo"`) fixes it.
 - Crest at y 1153, sponsor at y 1315, measured on 3643 crests and 848 sponsors of real kits. The sponsor
-  over the number at y 822; the sleeve's at (1440, 965), on long sleeves at (1500, 392): a maker's row of signs on the
-  shoulders stops before it. A mark that would not read
+  over the number at y 822; the sleeve's at (1440, 965), on long sleeves at (1500, 392): a maker's row of
+  signs on the shoulders stops before it. The ones beside the neck at (896, 1068) and (1152, 1068). A second and a
+  third 46 px below the one before, smaller; where the cloth needs a plain field, one for all. A mark that would not read
   gets another colour, a field of plain cloth (the sponsor) or an outline. Letters the cloth hides wear a thin line, and
   so do letters of a mid tone (red, green) on cloth both light and dark. A logo in its own colours that the cloth
   swallows wears a line, or becomes its shape in a colour that reads; one all of one colour is always printed in the
@@ -104,11 +130,6 @@ in the corrections. The fantasy kits already installed are not counted.
   the league does not have yet. Some motifs belong to one land only: the koru, the yurt, the baobab.
 - To change the motif alone, edit `motif` in `teams.json` (`kind`, and `drawing` for one of its drawings) and paint with
   `--team`: the team is painted from its memory and its other shirts stay the same pictures.
-- Kits with no `memory.json` (the ones made before it existed): `motif` chooses the motifs anew and changes the drawing
-  only (`remotif.py`). The shirt is painted twice, with the motif it has and with the new one, and takes the second
-  picture only where the two differ. Collar, shorts, socks, crest, maker, sponsor and their colours stay. A shirt is
-  left as it is, with the reason, if it does not come out as it is, if the marks would read worse, or if the game has
-  another picture. The kits themselves are not touched: the pictures go in a folder of their own.
 
 ### Logos that did not come
 
@@ -118,7 +139,7 @@ stay. It says the teams that changed: `paint --team` paints them again.
 
 ### What `build` makes
 
-A folder for each team. An invented team's has the painted kits and no other: a fourth shirt, a second goalkeeper's or a
+A folder for each team. An invented team's has the painted kits and no other: a fourth shirt, a third goalkeeper's or a
 competition's own, if its folder had them, are left out, and so are numbers on the chest and any file no `config.txt`
 names (notes, pictures, textures of other kits).
 
@@ -149,7 +170,7 @@ The docstring of `flkm/fantasy/corrections.py` explains each key.
 | Key | What it corrects |
 |---|---|
 | `names` | a company's official name → the name a shirt shows |
-| `swap` | what was picked but is no sponsor (offices, arms makers) → a real company of that country |
+| `no_sponsor` | ISO code of a country → what its list of companies has but is no sponsor (offices, arms makers): never picked |
 | `logos` | a company → its true logo on Wikimedia Commons |
 | `in_colour` | a logo that in one colour is only a disc or a box, its name lost → why: it keeps its colours |
 | `no_logo` | a logo that is blurred, cut, or a photograph → why: the name is written in letters instead |

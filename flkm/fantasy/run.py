@@ -18,7 +18,6 @@ def pick(r, weights: dict):
 class Run:
     def __init__(self, seed: int = 0):
         self.seed = seed
-        self.variants = True  # designs in ten looks each (variants.py); not in the runs of before
         self.used: dict[
             tuple[str, str], int
         ] = {}  # (kind, name) -> times: recipes "rc", prints "pr" and "bo", looks "rv" and "pv"
@@ -44,7 +43,6 @@ class Run:
         """what this run remembers now, and the plans of one team, for a json file"""
         return {
             "seed": self.seed,
-            "variants": self.variants,
             "used": [[k, n, v] for (k, n), v in self.used.items()],
             "colours": {k: [_plain(c) for c in v] for k, v in self.colours.items()},
             "plans": {s: {k: _plain(v) for k, v in p.items()} for (t, s), p in self.plans.items() if t == team_id},
@@ -54,7 +52,6 @@ class Run:
     def recall(cls, memory: dict, team_id: int) -> "Run":
         """a run that remembers what `memory` says"""
         run = cls(memory["seed"])
-        run.variants = memory.get("variants", False)
         run.used = {(k, n): v for k, n, v in memory["used"]}
         run.colours = {k: [_array(c) for c in v] for k, v in memory["colours"].items()}
         run.plans = {(team_id, s): {k: _array(v) for k, v in p.items()} for s, p in memory["plans"].items()}

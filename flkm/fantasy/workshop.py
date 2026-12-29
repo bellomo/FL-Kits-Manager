@@ -18,17 +18,29 @@ from PIL import Image
 
 from flkm import catalog
 from flkm.fantasy import crest as crests
-from flkm.fantasy import FantasyError, brands, cities, cloth, coherent, corrections, install, logofiles, shirtmarks
+from flkm.fantasy import (
+    FantasyError,
+    brands,
+    cities,
+    cloth,
+    coherent,
+    corrections,
+    details,
+    install,
+    logofiles,
+    shirtmarks,
+)
 from flkm.fantasy import run as runs
 from flkm.fantasy.colour import hexs, lum
+from flkm.fantasy.files import write_whole
 from flkm.fantasy.marks import Logos
-from flkm.fantasy.plan import SHIRTS
+from flkm.fantasy.plan import KITS, SHIRTS
 from flkm.fantasy.tables import use_own
-from flkm.fantasy.web import Web, WebError
+from flkm.fantasy.web import Web, WebError, km, slug
 from flkm.game import kits, logos
 from flkm.photokit import kitfolder, texture
 
-ALL = [*SHIRTS, "g1"]
+ALL = list(KITS)
 WHITE, DARK, GOLD = (np.array(c, float) for c in ((244, 244, 242), (22, 23, 26), (212, 175, 55)))
 
 
@@ -39,8 +51,7 @@ def ready(data: Path) -> None:
 
 
 def write(file: Path, value) -> None:
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_whole(file, json.dumps(value, ensure_ascii=False, indent=1))
 
 
 def logos_of(data: Path) -> Logos:
@@ -142,6 +153,7 @@ class Prepare:
         self.map = install.base_map(install.map_file(game))
         self.chooser = brands.Chooser(web, data / "logos", say, banks)
         self.skipped: list[str] = []
+        self.letters: set[str] = set()  # the companies written in letters
         self.counted: set[int] = set()  # the teams of beside
         self.motifs: dict[tuple[str, str], dict] = {}  # (country, league) -> what cities.motif keeps
 
@@ -176,7 +188,8 @@ class Prepare:
             if folder is None or not folder.is_dir():
                 self.skipped.append(f"{t.id} {t.name}: the game's own kits, no kitserver folder")
                 continue
-            todo = [s for s in todo if s in ALL]
+            todo = [s for s in (*SHIRTS, "g1") if s in todo]
+            todo += ["g2"] if "g1" in todo else []  # the goalkeeper's two are of one design
             real = kit_real(folder, todo)
             kind = "coherent" if real else "fantasy"
             row = {"id": t.id, "name": t.name.strip(), "league": league, "country": country}
@@ -213,6 +226,8 @@ class Prepare:
 
     def _invented(self, teams) -> list[dict]:
         chosen = self.chooser.choose([t for t, _ in teams])
+        for row in chosen.values():
+            self.letters |= {row["brand_info"][s]["name"] for s in corrections.MARKS if "text" in row.get(s, {})}
         out = []
         for t, crest in teams:
             found = {k.slot: k for k in kits.folder_kits(t["id"], self.map.path_of(t["id"]), "")}
@@ -221,12 +236,38 @@ class Prepare:
                 self.skipped.append(f"{t['id']} {t['name']}: no kit to read its colours from")
                 continue
             town = cities.motif(self.web, t["name"], self.web.iso_of(t["country"]), self._motifs(t))
-            out.append(t | {"colours": club_colours(colours, crest), "motif": town} | chosen[t["id"]])
+            row = t | {"colours": club_colours(colours, crest), "motif": town} | chosen[t["id"]]
+            out.append(row | self._emblem(row))
         for line in corrections.fix_names(out):
             self.say(line)
         corrections.true_logos(out, self._true_logo)
         corrections.by_team(out)
         return out
+
+    def unanswered(self) -> list[str]:
+        """the companies written in letters only because no site said whether they have a logo"""
+        return sorted(f"logo of {n}: {why}" for n, why in self.web.unknown.items() if n in self.letters)
+
+    def _emblem(self, team: dict) -> dict:
+        """{"emblem": the mark in the middle of the chest}: for a few teams the country's flag or the town's arms"""
+        iso, dice = self.web.iso_of(team["country"]), np.random.default_rng([team["id"], 78]).random()
+        says = details.often(team)
+        try:
+            if dice < says["flag"]:
+                name, title = f"flag_{iso}", self.web.flags().get(iso)
+            elif iso and dice < says["flag"] + says["arms"] and (town := cities.town_of(self.web, team["name"], iso)):
+                near = [a for a in self.web.arms(iso) if a[0] == town["name"] and km(a[1:3], town["coord"]) < 30]
+                name, title = f"arms_{iso}_{slug(town['name'])}", near[0][3] if near else None
+            else:
+                return {}
+            if title and logos_of(self.data).file(name, "color") is None:
+                logofiles.prepare(self.web.picture(title), self.data / "logos", name, whole=name.startswith("flag"))
+            mark = title and logos_of(self.data).open(name, "color")
+        except (WebError, OSError):  # nice to have
+            return {}
+        # a town's wide picture is the wordmark of its council: nobody would read it there
+        good = title and mark.width < (2.2 if name.startswith("flag") else 1.3) * mark.height
+        return {"emblem": {"logo": name, "mode": "color"}} if good else {}
 
     def again(self, folder: Path) -> list[int]:
         """the logos of a country already prepared, asked for again (Chooser.again): its teams.json written anew where

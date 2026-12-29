@@ -16,9 +16,13 @@ import urllib.request
 from pathlib import Path
 
 from flkm.fantasy import FantasyError
+from flkm.fantasy.files import write_whole
 from flkm.fantasy.tables import table
 
-AGENT = {"User-Agent": "fantasy-kits-brands/1.0 (personal, low volume)"}
+# with a contact, as Wikimedia asks: about five times as many pictures a minute as without. The program's page: never
+# an address of the one who runs it
+AGENT = {"User-Agent": "FLKitsManager-bot/1.0 (https://github.com/bellomo/FL-Kits-Manager) Python-urllib/3"}
+PAUSE = 0.5  # seconds after an answer: one question at a time, under the five a second Wikimedia allows
 SPARQL = "https://query.wikidata.org/sparql"
 API = "https://www.wikidata.org/w/api.php"
 UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/"
@@ -29,7 +33,9 @@ LEGAL = re.compile(
     r"\s*\(.*?\)|\b(d\.?o\.?o|a\.?d|s\.?a|ltd|limited|plc|inc|llc|gmbh|ag|s\.?p\.?a|corp|co)\b\.?$", re.I
 )
 LOGO_WORDS = "logo logos logotype logotipo logotip wordmark new company".split()
+TITLES = [f"{n}.{kind}" for kind in ("svg", "png", "jpg") for n in ("{} logo", "{} Logo", "Logo {}")] + ["{}-Logo.svg"]
 GLUE = "the of and for".split()  # words a logo's file may leave out of the company's name
+ANYBODY = "hotel hostel radio casino market museum pharmacy restaurant store theatre".split()  # what, not who
 A_LOGO = re.compile(r"logo|wordmark|\.svg$", re.I)
 A_FIRM = re.compile(
     r"compan|business|enterprise|brand|corporation|manufactur|brewer|\bbank|conglomerate|retail|airline|operator|"
@@ -44,6 +50,10 @@ class WebError(FantasyError):
     """no answer, or an unusable one"""
 
 
+class Unanswered(WebError):
+    """the site refused, busy, or could not be reached: it says nothing about what was asked"""
+
+
 def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.urlopen, sleep=time.sleep) -> bytes:
     """the answer's bytes; waits when the site asks (429, 403); gives up soon on 400, 404 or a too long query (500)"""
     request = urllib.request.Request(url + ("?" + urllib.parse.urlencode(params) if params else ""), headers=AGENT)
@@ -51,7 +61,7 @@ def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.u
         try:
             with opener(request, timeout=90) as answer:
                 data = answer.read()
-            sleep(1.5)
+            sleep(PAUSE)
             return data
         except urllib.error.HTTPError as e:
             error, wait = e, e.headers.get("Retry-After") or ""
@@ -61,7 +71,8 @@ def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.u
         except (OSError, http.client.HTTPException) as e:  # also an answer cut halfway
             error = e
             sleep(3 * (i + 1))
-    raise WebError(f"{url}: {error}")
+    definite = isinstance(error, urllib.error.HTTPError) and error.code in (400, 404, 500)
+    raise (WebError if definite else Unanswered)(f"{url}: {error}")
 
 
 # ---------------------------------------------------------------- small helpers
@@ -87,6 +98,11 @@ def initials(name) -> list[str]:
     """of a name of three words or more, with and without its small words"""
     words = norm(LEGAL.sub("", name or "")).split()
     return ["".join(w[0] for w in some) for some in ([w for w in words if w not in GLUE], words) if len(some) >= 3]
+
+
+def anybodys(name) -> bool:
+    """a name too short or too common to know a company by: a logo of that name may be another's"""
+    return len(core(name)) < 4 or core(name) in ANYBODY
 
 
 def says(file: str) -> set[str]:
@@ -128,14 +144,36 @@ def _coord(s) -> tuple[float, float] | None:
 class Web:
     """the questions, with their answers kept in `cache`; `get` fetches a page (fetch; None: only what is kept)"""
 
-    def __init__(self, cache, get=fetch, say=print):
-        self.cache, self.get, self.say = Path(cache), get, say
+    def __init__(self, cache, get=fetch, say=print, sleep=time.sleep):
+        self.cache, self.get, self.say, self.sleep = Path(cache), get, say, sleep
+        self.unknown: dict[str, str] = {}  # company -> why nobody could say whether it has a logo
+        self.found: dict[str, str] = {}  # Q number -> the logo found for a company Wikidata gives none for
+        self.ahead: dict[str, tuple] = {}  # company -> its logo on Wikipedia and its other names (look_ahead)
         self.failed: dict[str, str] = {}
+        self.missed: dict[str, str] = {}  # what no site answered -> why: not to be taken for "there is none"
 
     def _get(self, url, params=None, **more) -> bytes:
         if self.get is None:
             raise WebError("the web is not used (--offline)")
-        return self.get(url, params, **more)
+        asked = f"{url} {sorted(params.items()) if params else ''}"
+        try:
+            data = self.get(url, params, **more)
+        except Unanswered as e:
+            self.missed[asked] = str(e)
+            raise
+        self.missed.pop(asked, None)
+        return data
+
+    def _api(self, url: str, ask: dict, waits=(10, 30, 60, 0), **more) -> dict:
+        """an answer of the sites' API; an error in it ("too busy") is no answer: asked again a little later"""
+        for wait in waits:
+            answer = json.loads(self._get(url, ask, **more))
+            if "error" not in answer:
+                return answer
+            self.sleep(wait)
+        error = f"{url}: {str(answer['error'])[:90]}"
+        self.missed[f"{url} {sorted(ask.items())}"] = error
+        raise Unanswered(error)
 
     def kept(self, name: str, make):
         """the answer kept in that file, else a new one; a question that failed is not asked again in this run"""
@@ -154,8 +192,7 @@ class Web:
             self.failed[name] = f"{name}: {e}"
             self.say(f"  without {name}: {str(e)[-80:]}")
             raise
-        self.cache.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        write_whole(file, json.dumps(data, ensure_ascii=False))
         return data
 
     def company_logos(self) -> dict[str, str]:
@@ -267,7 +304,9 @@ class Web:
                 rows = self.sparql(f"""SELECT ?c ?sl WHERE {{ ?c wdt:P31 wd:{kind} ; wdt:P17 wd:{q} ;
                   wikibase:sitelinks ?sl . FILTER(?sl > 1) FILTER NOT EXISTS {{ ?c wdt:P576 [] }} }}
                   ORDER BY DESC(?sl) LIMIT 400""")
-            except WebError:
+            except Unanswered:
+                raise
+            except WebError:  # too long a question
                 continue
             best |= {_id(_v(b, "c")): int(_v(b, "sl")) for b in rows}
         if len(best) < 30:
@@ -302,6 +341,27 @@ class Web:
             return list(out.values())
 
         return self.kept(f"places_{iso}.json", make)
+
+    def flags(self) -> dict[str, str]:
+        """ISO code -> the picture of the country's flag"""
+
+        def make():
+            rows = self.sparql("""SELECT ?iso (SAMPLE(?f) AS ?flag) WHERE { ?c wdt:P297 ?iso ; wdt:P41 ?f }
+              GROUP BY ?iso""")
+            return {_v(b, "iso"): _v(b, "flag") for b in rows}
+
+        return self.kept("flags.json", make)
+
+    def arms(self, iso) -> list:
+        """the coats of arms of the country's towns: [town, latitude, longitude, picture]"""
+
+        def make():
+            rows = self.sparql(f"""SELECT ?l ?coord ?arms WHERE {{ ?p wdt:P17 wd:{self._q(iso)} ; wdt:P94 ?arms ;
+              wdt:P1082 ?pop ; wdt:P625 ?coord ; rdfs:label ?l . FILTER(LANG(?l) IN ("en", "mul"))
+              FILTER(?pop > 5000) }} LIMIT 20000""")
+            return [[norm(_v(b, "l")), *w, _v(b, "arms")] for b in rows if (w := _coord(_v(b, "coord")))]
+
+        return self.kept(f"arms_{iso}.json", make)
 
     def clubs(self, iso) -> list:
         """the country's football clubs: [names, town, latitude, longitude]"""
@@ -344,6 +404,8 @@ class Web:
             return self.sparql(f"""SELECT ?x ?t ?xy ?sl ?l WHERE {{ VALUES ?t {{ {" ".join("wd:" + t for t in types)} }}
               ?x wdt:P31 ?t ; wdt:P17 wd:{q} ; wdt:P625 ?xy ; wikibase:sitelinks ?sl . FILTER(?sl > 1)
               OPTIONAL {{ ?x rdfs:label ?l FILTER(LANG(?l) = "en") }} }} ORDER BY DESC(?sl) LIMIT 3000""")
+        except Unanswered:
+            raise
         except WebError:
             if len(types) <= 2:
                 return []
@@ -368,10 +430,10 @@ class Web:
 
         def make():
             ask = {"action": "wbsearchentities", "search": name, "language": "en", "type": "item", "limit": 5}
-            hits = json.loads(self._get(API, ask | {"format": "json"})).get("search", [])
+            hits = self._api(API, ask | {"format": "json"}).get("search", [])
             for hit in hits:
                 ask = {"action": "wbgetentities", "ids": hit["id"], "props": "claims|sitelinks", "format": "json"}
-                item = json.loads(self._get(API, ask))["entities"][hit["id"]]
+                item = self._api(API, ask)["entities"][hit["id"]]
                 claims = item.get("claims", {})
                 if "P31" not in claims:
                     continue
@@ -393,27 +455,59 @@ class Web:
         the page that has its name, else a file of its name on Commons; what picture() takes, or None. Many are asked
         together: the sites want few questions. Without an answer now: not in it"""
         files = {n: self.cache / f"logo_{slug(n)}.json" for n in companies}
-        kept = {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
-        out = {n: logo or None for n, logo in kept.items() if logo is not None}  # false: nothing; null: before 0.9
-        left = [n for n in companies if n not in out]
+        out = self._logos_kept(files)
+        left = [n for n in companies if n not in out and "logos" not in self.failed]
         for i in range(0, len(left), 50):  # as many as a question may have
             some = left[i : i + 50]
             try:
                 nameless = [n for n in some if not companies[n]]
                 known = {n: companies[n] for n in some if companies[n]} | (self._items(nameless) if nameless else {})
-                found, forms = self._on_wikipedia(known) if known else ({}, {})
+                self._ask_wikipedia(known)
                 for n in some:
-                    logo = found.get(n)
+                    logo, forms = self.ahead.get(n, (None, ()))
                     if not logo and (n in known or " " in norm(n)):  # one word alone may be anybody's
-                        logo = self._on_commons(n, forms.get(n, ()))
+                        try:
+                            logo = self._on_commons(n, forms)
+                        except Unanswered as e:
+                            self.unknown[n] = str(e)
+                            self.missed = {k: v for k, v in self.missed.items() if not k.startswith(COMMONS)}
+                            continue
                     out[n] = logo
-                    self.cache.mkdir(parents=True, exist_ok=True)
-                    files[n].write_text(json.dumps(logo or False), encoding="utf-8")
+                    write_whole(files[n], json.dumps(logo or False))
+                    if logo and n in known:
+                        self.found[known[n]] = logo
             except WebError as e:
-                if "logos" not in self.failed:  # said once
-                    self.say(f"  logos not looked for: {e}")
+                self.say(f"  logos not looked for: {e}")
                 self.failed["logos"] = str(e)
+                break
         return out
+
+    def _logos_kept(self, files: dict[str, Path]) -> dict[str, str | None]:
+        """of those looked for already; in the files, false: there is none; null: to be looked for again"""
+        kept = {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
+        return {n: logo or None for n, logo in kept.items() if logo is not None}
+
+    def look_ahead(self, companies: dict[str, str | None]) -> None:
+        """asks Wikipedia and Commons for many companies at once, before find_logos wants them one by one: the sites
+        answer only so many questions a minute. What there is goes into `found`. Those without a Q number wait for
+        find_logos"""
+        kept = self._logos_kept({n: self.cache / f"logo_{slug(n)}.json" for n in companies})
+        self.found |= {companies[n]: logo for n, logo in kept.items() if logo and companies[n]}
+        left = [(n, q) for n, q in companies.items() if q and n not in kept]
+        try:
+            for i in range(0, len(left), 50):
+                self._ask_wikipedia(dict(left[i : i + 50]))
+        except WebError:  # find_logos asks again, and says so
+            return
+
+    def _ask_wikipedia(self, companies: dict[str, str]) -> None:
+        if new := {n: q for n, q in companies.items() if n not in self.ahead}:
+            found, forms = self._on_wikipedia(new)
+            found = found | self._by_title([n for n in new if n not in found and not anybodys(n)])
+            self.ahead |= {n: (found.get(n), forms.get(n, ())) for n in new}
+            self.found |= {new[n]: logo for n, logo in found.items()}
+            for n, logo in found.items():
+                write_whole(self.cache / f"logo_{slug(n)}.json", json.dumps(logo))
 
     def _items(self, names: list[str]) -> dict[str, str]:
         """name -> its Q number, of those whose page on the English Wikipedia is about a company of that name"""
@@ -428,10 +522,7 @@ class Web:
     def _on_wikipedia(self, companies: dict[str, str]) -> tuple[dict[str, str], dict[str, list[str]]]:
         """name -> its logo, of those that have one there; name -> the other names of the company, its initials first"""
         ask = {"action": "wbgetentities", "ids": "|".join(sorted(set(companies.values())))}
-        answer = json.loads(self._get(API, ask | {"props": "sitelinks|labels|aliases", "format": "json"}))
-        if "entities" not in answer:
-            raise WebError(str(answer)[:90])
-        items = answer["entities"]
+        items = self._api(API, ask | {"props": "sitelinks|labels|aliases", "format": "json"})["entities"]
         wikis: dict[str, dict[str, str]] = {}  # language -> company -> its page
         forms = {}
         for name, q in companies.items():
@@ -460,7 +551,7 @@ class Web:
         moved: dict[str, str] = {}
         more: dict = {}
         for _ in range(10):  # the pictures of many pages come in more answers
-            answer = json.loads(self._get(f"https://{language}.wikipedia.org/w/api.php", ask | more))
+            answer = self._api(f"https://{language}.wikipedia.org/w/api.php", ask | more)
             got = answer.get("query", {})
             moved |= {m["from"]: m["to"] for k in ("normalized", "redirects") for m in got.get(k, [])}
             for p in got.get("pages", {}).values():
@@ -498,21 +589,46 @@ class Web:
             return {}
         ask = {"action": "query", "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 960}
         there = self._pages(language, ask, best.values())
-        where = {f: p["imageinfo"][0]["thumburl"] for f, p in there.items() if p.get("imageinfo")}
+        where = {f: i[0]["thumburl"] for f, p in there.items() if "thumburl" in (i := p.get("imageinfo") or [{}])[0]}
         return {n: where[f] for n, f in best.items() if f in where}
+
+    def _by_title(self, names: list[str]) -> dict[str, str]:
+        """name -> the logo on Commons under one of the names such files have, for some companies in one question"""
+        guess = {
+            f"File:{form}": name
+            for name in names
+            if (whole := re.sub(r"[#<>\[\]|{}]", "", LEGAL.sub("", name)).strip())
+            for form in (f.format(whole[:1].upper() + whole[1:]) for f in TITLES)
+        }
+        titles, found = list(guess), {}
+        for i in range(0, len(titles), 50):
+            ask = {"action": "query", "titles": "|".join(titles[i : i + 50]), "redirects": 1, "format": "json"}
+            answer = self._api(COMMONS, ask).get("query", {})
+            moved = {m["from"]: m["to"] for m in answer.get("redirects", [])}
+            there = {p["title"] for p in answer.get("pages", {}).values() if "missing" not in p and "invalid" not in p}
+            for t in titles[i : i + 50]:  # the better kinds of file first
+                if (file := moved.get(t, t)) in there:
+                    found.setdefault(guess[t], file)
+        return found
 
     def _on_commons(self, name: str, forms=()) -> str | None:
         """a file of the whole name, else of another of its names (forms) that says the whole name on its page: the
-        same initials may be another company's"""
+        same initials may be another company's. The search is slow and often busy for hours: _by_title comes first,
+        and here there is no long wait"""
         whole = LEGAL.sub("", name).strip()
-        others = [f for f in forms if core(f) != core(name) and len(core(f)) > 2][:3]
-        for form in [name, *others]:
-            words = [w for w in norm(LEGAL.sub("", form)).split() if w not in LOGO_WORDS]
-            ask = {"action": "query", "list": "search", "srnamespace": 6, "srlimit": 20, "format": "json"}
-            ask["srsearch"] = " ".join(f"intitle:{w}" for w in words) + " intitle:logo"
-            if form != name:
-                ask["srsearch"] += f' "{whole}"'
-            hits = json.loads(self._get(COMMONS, ask)).get("query", {}).get("search", [])
+        if "search" in self.failed:  # not asked again in this run once it could not say
+            raise Unanswered(self.failed["search"])
+        ask = {"action": "query", "list": "search", "srnamespace": 6, "srlimit": 500, "format": "json"}
+        try:
+            answer = self._api(COMMONS, ask | {"srsearch": f'intitle:logo "{whole}"'}, waits=(5, 0), tries=2)
+        except Unanswered as e:
+            self.failed["search"] = str(e)
+            raise
+        hits = answer.get("query", {}).get("search", [])
+        for form in [
+            *([] if anybodys(name) else [name]),
+            *(f for f in forms if core(f) != core(name) and len(core(f)) > 2),
+        ]:
             if logo := next((h["title"] for h in hits if core(form) in says(h["title"])), None):
                 return logo
         return None

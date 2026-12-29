@@ -586,6 +586,7 @@ shirts, the collars, the logos), and is only read.
 | Option | What it does |
 |---|---|
 | `--country`, `--league`, `--team 1,2`, `--zone` | only some leagues or zones |
+| `--turned` | the shirts turned a little towards the left sleeve, to show its sponsor too; ` - turned` in the name of the file, so the posters from the front stay |
 | `--missing`, `--since "2026-12-27 18:00"` | only the posters not there yet, or not made after then: to go on after a stop |
 | `--badge "FIRST LINE\|SECOND LINE"`, `--title`, `--subtitle` | what the banner says |
 | `--logos <folder>` | logos the game does not have, `<country> - <league>.png` |
@@ -653,12 +654,12 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fm_packs.py` | `fm scan` and `fm build`: the 3D kits of a pack, the teams they are for, all of them converted into kitserver folders |
 | `flkm/make_poster.py` | The script of the [posters](#posters): arguments, which posters, names of the files |
 | `flkm/posters/sources.py`, `league.py`, `nations.py`, `origins.py`, `summary.py` | Posters: the kits of the game or of a pack; each kind of poster |
-| `flkm/posters/shirts.py`, `shirt.py`, `art.py` | Posters: many shirts at once; a shirt from its texture with the game's collar; background, lettering and banner |
+| `flkm/posters/shirts.py`, `shirt.py`, `turned.py`, `art.py` | Posters: many shirts at once; a shirt from its texture with the game's collar, from the front or turned; background, lettering and banner |
 | `flkm/status.py` | The `status` command: which kits every team has and from where, by league |
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
-| `flkm/fantasy/recipes.py`, `prints.py`, `drawn.py`, `traced.py`, `patterns.py`, `masks.py`, `variants.py`, `motifs.py`, `drawings.py`, `cloth.py`, `fabric.py`, `signs.py`, `paint.py`, `remotif.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, each maker's own signs, the cloth's grain, the finished texture, another motif on a finished one |
+| `flkm/fantasy/recipes.py`, `prints.py`, `drawn.py`, `traced.py`, `patterns.py`, `masks.py`, `variants.py`, `motifs.py`, `drawings.py`, `cloth.py`, `fabric.py`, `signs.py`, `details.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, each maker's own signs, labels, seams, stars and the other small things, the cloth's grain, the finished texture |
 | `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py`, `readable.py`, `crest.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read, a real mark kept itself on cloth of another colour, the crest in one colour on some away, third and goalkeeper's kits |
 | `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |
 | `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: number fonts from real kits; the kitserver files (fine DXT5, `config.txt`, numbers that read) |

@@ -97,12 +97,3 @@ def test_a_run_gives_the_same_design_in_another_look():
     run, r = Run(), np.random.default_rng(0)
     got = [V.choose(run, r, "rv", "stripes") for _ in range(10)]
     assert len(set(got)) >= 6
-    run.variants = False
-    assert V.choose(run, r, "rv", "stripes") == 0
-
-
-def test_a_run_of_before_the_looks_has_none():
-    memory = Run().memory(7)
-    assert Run.recall(memory, 7).variants
-    del memory["variants"]
-    assert not Run.recall(memory, 7).variants

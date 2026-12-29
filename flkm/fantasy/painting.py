@@ -14,7 +14,7 @@ from pathlib import Path
 from flkm.fantasy import FantasyError, paint
 from flkm.fantasy.plan import SHIRTS
 from flkm.fantasy.run import Run
-from flkm.fantasy.workshop import ALL, in_league, logos_of, teams_of
+from flkm.fantasy.workshop import in_league, logos_of, teams_of
 
 SHARES, KEEPERS, COHERENT = 3, 30, 12
 
@@ -34,7 +34,7 @@ def groups(folder: Path, what="all", alone=False, leagues=None) -> tuple[list, l
     """(shirts, keepers): each a list of runs, a run [(team, slots)]; keepers come after the shirts. what: all, shirts
     or keepers; leagues: only theirs (None: all)"""
     teams = [t for t in teams_of(folder) if in_league(t, leagues)]
-    if any("plans" not in t and set(t["todo"]) != set(ALL) for t in teams):
+    if any("plans" not in t and not set(SHIRTS) <= set(t["todo"]) for t in teams):
         raise FantasyError(f"{folder}: prepared without the plans of the real shirts: run the prepare step again")
     invented = [t for t in teams if "plans" not in t]
     real = sorted((t for t in teams if "plans" in t), key=lambda t: (t["league"], t["id"]))

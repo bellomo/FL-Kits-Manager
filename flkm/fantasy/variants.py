@@ -356,9 +356,7 @@ def of_recipe(name: str, n: int) -> Look:
 
 
 def choose(run, r, kind: str, name: str) -> int:
-    """one of the ten, seldom the one this run gave the same design before; the traced one for a run of before"""
-    if not run.variants:
-        return 0
+    """one of the ten, seldom the one this run gave the same design before"""
     got = pick(r, run.fresh({f"{name} {n}": 1.0 for n in range(COUNT)}, kind))
     run.count(kind, got)
     return int(got.split()[-1])

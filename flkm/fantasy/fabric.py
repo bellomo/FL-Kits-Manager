@@ -48,24 +48,3 @@ def apply(img: np.ndarray, layout: str) -> np.ndarray:
     detail[zone["shorts"]] = AMP["knit"] * grain("knit")[zone["shorts"]]
     d, on = detail[..., None], (C.SHIRT | rib | zone["shorts"])[..., None]
     return np.where(on, img * (1 + d) + d * 90 * (1 - img / 255), img)  # shows on dark cloth too
-
-
-def taping(style: str, img: np.ndarray, colour, ridge=None) -> None:
-    """the maker's own tape: stripes3 (three stripes down the arms), tape, chevrons, diamonds, side; else nothing;
-    ridge: the arms' ridge, when it is not the cloth's own (remotif.py)"""
-    ridge = C.Z - (C.ZMID if ridge is None else ridge)
-    arm = C.SHIRT & C.SHOULDER
-    if style == "stripes3":
-        for k in (-1, 0, 1):
-            img[arm & (np.abs(ridge - k * 0.016) < 0.0045)] = colour
-    elif style == "tape":
-        img[arm & (np.abs(ridge) < 0.009)] = colour
-        img[arm & (np.abs(np.abs(ridge) - 0.012) < 0.0018)] = colour
-    elif style == "chevrons":
-        d = (C.AX - 0.30) - 0.9 * np.abs(ridge)
-        img[C.SLEEVE & ((np.abs(d) < 0.005) | (np.abs(d - 0.022) < 0.005))] = colour
-    elif style == "diamonds":
-        u = (C.AX % 0.03) - 0.015
-        img[arm & (np.abs(u) + 1.4 * np.abs(ridge) < 0.011)] = colour
-    elif style == "side":
-        img[C.BODY & (np.abs(C.Z - 0.05) < 0.010) & (C.AX > 0.12) & (C.Y < 1.42)] = colour

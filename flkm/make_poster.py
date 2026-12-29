@@ -3,6 +3,8 @@ r"""Posters (PNG) of the kits, league by league: of the ones in the game, or of 
     python flkm\make_poster.py [leagues|origins|nations|summary|all ...] --out <folder>                      the game's
     python flkm\make_poster.py [leagues|origins|nations|summary|all ...] --out <folder> --folder <kit pack>  a pack's
 
+--turned: the shirts a little towards the left sleeve, to show its sponsor too.
+
   leagues  a poster for each league: the home, away and third shirt of every team (the default)
   origins  for each league, the shirts inspired by the towns and where their motifs come from (posters/origins.py):
            needs --texts and --drawings
@@ -34,6 +36,7 @@ from flkm.posters.shirts import Shirts
 KINDS = ("leagues", "origins", "nations", "summary")
 JOBS = 12
 AT_ONCE = 3  # posters put together at the same time, on shirts drawn by JOBS processes
+TURNED = " - turned"  # in the name of the file, with --turned: beside the ones from the front
 TAG = " [100% Fantasy]"  # in the name of the file, when every kit of the league is an invented one
 NATIONS = "National teams"
 
@@ -68,6 +71,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--badge", type=lines, help='what the banner says of the kits, "FIRST LINE|SECOND LINE"')
     p.add_argument("--title", help="the title: of the summary, or of the only league")
     p.add_argument("--subtitle", default="Around the world", help="summary: the line below the title")
+    p.add_argument(
+        "--turned", action="store_true", help="the shirts a little towards the left sleeve, with its sponsor"
+    )
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     a = p.parse_args(argv)
     if wrong := [k for k in a.kinds if k not in (*KINDS, "all")]:
@@ -94,7 +100,7 @@ class Maker:
 
     def __init__(self, args, source, shirts, say):
         self.args, self.source, self.shirts, self.say = args, source, shirts, say
-        self.out = Path(args.out)
+        self.out, self.turned = Path(args.out), TURNED if args.turned else ""
         self.badge = args.badge or self._badge()
         self.chosen = self._leagues()
         self._motifs = functools.cache(lambda country: origins.motifs(args.drawings, country))
@@ -132,7 +138,7 @@ class Maker:
 
     def file(self, country: str, name: str, more: str = "") -> Path:
         tag = TAG if self.source.fantasy(country, name) else ""
-        return self.out / f"{file_name(self.label(country, name) + more)}{tag}.png"
+        return self.out / f"{file_name(self.label(country, name) + more)}{self.turned}{tag}.png"
 
     def done(self, file: Path) -> bool:
         """there already, and not to be made again"""
@@ -175,7 +181,7 @@ class Maker:
         return [lambda z=z: self._zone(z, zones[z]) for z in asked]
 
     def _zone(self, zone: str, teams) -> None:
-        file = self.out / NATIONS / f"{NATIONS} - {zone}.png"
+        file = self.out / NATIONS / f"{NATIONS} - {zone}{self.turned}.png"
         if self.done(file):
             return
         if worn := self._worn(teams, zone):
@@ -232,7 +238,9 @@ class Maker:
         title = a.title or (self.source.name if pack else "All-fantasy leagues")
         whole = not pack and not a.title and len(self.chosen) == len(self.source.leagues)
         file = self.out / (
-            f"All fantasy leagues{TAG}.png" if whole else f"{file_name(title)} - {len(rows)} leagues.png"
+            f"All fantasy leagues{self.turned}{TAG}.png"
+            if whole
+            else f"{file_name(title)} - {len(rows)} leagues{self.turned}.png"
         )
         if self.done(file):
             return None
@@ -264,7 +272,7 @@ def main(argv: list[str], out=print) -> int:
     try:
         cat = catalog.load(settings.game_folder(args.game))
         source = sources.Folder(args.folder, cat, args.fantasy, args.teams) if args.folder else sources.Game(cat)
-        with Shirts(cat.files, args.jobs) as shirts:
+        with Shirts(cat.files, args.jobs, args.turned) as shirts:
             maker = Maker(args, source, shirts, out)
             works = [w for kind in args.kinds for w in getattr(maker, kind)()]
             out(f'to go on if it stops: --since "{args.since or start}"')
@@ -274,7 +282,9 @@ def main(argv: list[str], out=print) -> int:
         return 1
     if "all" in args.asked and not (args.country or args.league or args.team or args.missing):
         old = [f for f in sorted(maker.out.rglob("*.png")) if f.stat().st_mtime < (args.since or start).timestamp()]
-        for f in old:  # of leagues that are no longer there: not deleted
+        for f in [
+            f for f in old if (TURNED in f.name) == args.turned
+        ]:  # of leagues that are no longer there: not deleted
             out(f"older than this run: {f.relative_to(maker.out)}")
     return 1 if wrong else 0
 

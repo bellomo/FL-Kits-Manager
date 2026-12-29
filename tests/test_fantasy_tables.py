@@ -19,7 +19,7 @@ def test_the_users_corrections_are_added_and_win(tmp_path):
     tables.use_own(tmp_path)
     now = tables.table("corrections")
     assert now["names"][old] == "MINE" and len(now["names"]) == len(app["names"])
-    assert now["coherent"]["1"] == {"none": 1} and now["swap"] == app["swap"]
+    assert now["coherent"]["1"] == {"none": 1} and now["no_sponsor"] == app["no_sponsor"]
     tables.use_own(tmp_path / "nothing there")
     assert tables.table("corrections") == app
 
