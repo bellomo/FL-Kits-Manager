@@ -182,7 +182,8 @@ The docstring of `flkm/fantasy/corrections.py` explains each key.
 | `real_shirts`, `generic_shirts` | what `scan` gets wrong |
 | `coherent` | how the sponsor of a real shirt is cut: rectangle and ink read by eye, the shirt to take it from, a clean logo, letters, no sponsor; the design of a shirt it lacks (`kits`)... |
 
-Your own go in `corrections.json` in the data folder, with the same keys: they are added to the app's, and win.
+Your own go in `corrections.json` in the data folder, with the same keys: they are added to the app's, and win. The window's
+check with Claude (`check.py`) writes there too, only `no_logo`, `in_colour`, `no_sponsor`, `names` and a team's `colours`.
 
 ### What stays by hand
 

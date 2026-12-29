@@ -91,6 +91,14 @@ def test_kit_method_is_remembered(home):
         assert settings.load() == settings.Settings(game_dir="D:/game")  # a bad method does not lose the rest
 
 
+def test_the_check_of_the_fantasy_kits_is_remembered(home):
+    assert not settings.Settings().fantasy_check  # it uses the user's Claude: only when asked
+    settings.save(settings.Settings(fantasy_check=True, fantasy_check_model="opus"))
+    assert settings.load() == settings.Settings(fantasy_check=True, fantasy_check_model="opus")
+    (home / "settings.json").write_text('{"fantasy_check": "yes", "fantasy_check_model": [1]}', encoding="utf-8")
+    assert settings.load() == settings.Settings()
+
+
 def test_the_kit_methods_are_the_ones_of_kits_from_photos():
     """the window offers the methods of kits from photos; the FM 3D ones are for the kits command only"""
     from flkm.photokit import team

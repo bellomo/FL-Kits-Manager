@@ -314,6 +314,14 @@ sponsors: for your own game only, never in a published pack.**
 The first time in a country the makers, sponsors and logos are looked for on the web (Wikidata, Wikimedia Commons), and it takes a
 while; the answers are kept in `%APPDATA%\FLKitsManager\fantasy`.
 
+**With Claude** (optional, off until you turn it on): `Check the kits with Claude`, before Start, has Claude look at the kits
+once they are made. The page says before how many tokens it should use, and your usage limits as last known. Claude can correct a
+few things only (a blurred logo, one that lost its name, a company that is no sponsor, a long name, the club's colours); the
+app looks at each value, writes it in your own `corrections.json` in that folder, makes those teams again and has them
+looked at once more. What stays wrong is said on the team. If a limit is reached the kits are good all the same, the teams
+left say `not checked`, and `Check the others…` goes on later. `Check with Claude…` does it for one team. Kits made
+like a team's real shirts are only looked at, not corrected.
+
 <a id="export"></a>
 
 ### 📤 Export kits
@@ -689,6 +697,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/status.py` | The `status` command: which kits every team has and from where, by league |
 | `flkm/fantasy_cli.py` | The `fantasy` command: invented kits in place of the generic ones, step by step ([method](docs/fantasy-kits.md)) |
 | `flkm/fantasy/job.py` | Fantasy kits for the teams chosen, from what they wear to the folders ready: progress, problems, stop |
+| `flkm/fantasy/check.py` | Fantasy kits just made, looked at by Claude: what it may correct, the user's `corrections.json`, the teams made again |
 | `flkm/fantasy/accept.py` | Fantasy kits kept: staged like any other change, each with its mark (`fantasy.txt`) |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are painted together; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |

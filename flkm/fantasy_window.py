@@ -8,18 +8,24 @@ failed makes only those again. Closing the window does not stop the work. The ki
 Accept puts them among the changes that wait for Deploy.
 
 A team that is done, chosen in the list, shows its new kits beside the ones it has now: they can be discarded, or made
-again (Another one: other designs, from another seed)."""
+again (Another one: other designs, from another seed).
+
+With Claude Code there, the page can also have Claude look at the kits once they are made (flkm/fantasy/check.py): an
+option before Start, off until the user turns it on, that says what it should use; or Check with Claude… on one team
+afterwards. Without an answer the kits are good all the same: the rows say not checked, and Check the others… asks."""
 
 import datetime
 import threading
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -38,7 +44,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from flkm import render
+from flkm import claude_run, render
+from flkm.claude_dialog import MODELS, limits_text
+from flkm.fantasy import check
+from flkm.fantasy.check import Checked
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
 from flkm.game import kits
 from flkm.photokit import models
@@ -62,6 +71,14 @@ MARKS = {
     "cancelled": "–",
 }
 SITE_TRIES = "asked 6 times, then the work goes on without it"
+CHECKS = {
+    "waiting": "Claude will look at it",
+    "checking": "Claude is looking at it",
+    "right": "checked",
+    "noted": "checked",
+    "corrected": "corrected by Claude",
+    "not checked": "not checked",
+}
 _TEAM = Qt.UserRole
 
 
@@ -73,6 +90,23 @@ class Row:
     problems: list[str] = field(default_factory=list)
     made: Made | None = None
     seed: int = 0  # the one its kits come from
+    check: str = ""  # by Claude: none, waiting, or the state of a Checked
+    check_text: str = ""  # why it is not checked
+    notes: list[str] = field(default_factory=list)  # what it saw
+
+    def look_at(self) -> list[str]:
+        return self.problems + self.notes
+
+
+@dataclass(frozen=True)
+class Claude:
+    """what the page asks of the app's Claude: ready() is it there; runs() the runs logged; confirm(task) shows what
+    they will use, and gives the model or None; check(made, options, model, tell, stop) -> {team id: Made}"""
+
+    ready: Callable[[], bool]
+    runs: Callable[[], list]
+    confirm: Callable[[claude_run.Task], str | None]
+    check: Callable
 
 
 class _Signals(QObject):
@@ -91,6 +125,17 @@ def picture(kit: kits.Kit) -> QLabel:
     return label
 
 
+def _kits_in(team_id: int, folder: Path) -> dict[str, kits.Kit]:
+    """slot -> kit of a kitserver folder; none when it is gone (an undo, another program)"""
+    return {k.slot: k for k in kits.folder_kits(team_id, folder, "")} if folder.is_dir() else {}
+
+
+def _put(made: dict, checked: dict) -> None:
+    """the kits after a check take the place of those before"""
+    made.clear()
+    made.update(checked)
+
+
 def _count(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
 
@@ -106,6 +151,7 @@ class FantasyWindow(QDialog):
     open_team = Signal(int)
     begun = Signal()  # Start: the choice was carried out
     changed = Signal()  # the app's status bar follows
+    check_chosen = Signal(bool, str)  # Start: whether Claude checks the kits, and which one
 
     def __init__(
         self,
@@ -113,12 +159,16 @@ class FantasyWindow(QDialog):
         keep: Callable[[list[Made]], dict[int, str]],
         parent: QWidget | None = None,
         clock: Callable[[], float] | None = None,
+        claude: Claude | None = None,
+        checks: tuple[bool, str] = (False, check.MODEL),
     ):
         super().__init__(parent)
         self.setWindowTitle("Fantasy kits")
         self.setMinimumSize(760, 560)
         self.setModal(False)
-        self.work, self.keep = work, keep
+        self.work, self.keep, self.claude = work, keep, claude
+        self.model = ""  # the Claude chosen at Start to look at the kits; none
+        self.checking = False  # does it look at the kits of the run going on?
         self.clock = clock or (lambda: datetime.datetime.now().timestamp())
         self.rows: dict[int, Row] = {}
         self.items: dict[int, QTreeWidgetItem] = {}
@@ -159,10 +209,29 @@ class FantasyWindow(QDialog):
             more.addWidget(w)
         more.addStretch(1)
         self.more.hide()
+        self.claude_box = QCheckBox("Check the kits with Claude")
+        self.claude_box.setToolTip(
+            "Claude looks at the kits once they are made, and corrects what it can: it uses your Claude usage limits"
+        )
+        self.claude_box.setChecked(checks[0])
+        self.model_box = QComboBox()
+        for alias, text in MODELS.items():
+            self.model_box.addItem(text, alias)
+        self.model_box.setCurrentIndex(self.model_box.findData(checks[1]))
+        self.model_box.setToolTip("The Claude model that looks at the kits")
+        self.claude_label = QLabel(wordWrap=True)
+        self.claude_label.setStyleSheet("color: gray")
+        self.claude_row = QWidget()
+        row = QHBoxLayout(self.claude_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.claude_box)
+        row.addWidget(self.model_box)
+        row.addStretch(1)
         self.choice = QWidget()
         choice = QVBoxLayout(self.choice)
         choice.setContentsMargins(0, 0, 0, 0)
-        for w in (self.about, self.fake_button, self.real_button, self.again_box, self.more_button, self.more):
+        options = (self.fake_button, self.real_button, self.again_box, self.claude_row, self.claude_label)
+        for w in (self.about, *options, self.more_button, self.more):
             choice.addWidget(w)
 
         self.overall = QProgressBar()
@@ -197,13 +266,19 @@ class FantasyWindow(QDialog):
         self.again_button.setToolTip("Make this team's kits again with other designs: they take the place of these")
         self.discard_button = QPushButton("Discard")
         self.discard_button.setToolTip(DISCARD_HELP)
+        self.check_button = QPushButton("Check with Claude…")
+        self.check_button.setToolTip("Claude looks at this team's new kits; first the app shows what it should use")
+        self.notes_label = QLabel(wordWrap=True)  # what there is to look at
+        self.notes_label.setStyleSheet(f"color: {NOTE_COLOUR}")
         preview = QVBoxLayout(self.preview)
         preview.setContentsMargins(0, 0, 0, 0)
         preview.addWidget(self.preview_title)
+        preview.addWidget(self.notes_label)
         preview.addWidget(self.preview_scroll, 1)
         row = QHBoxLayout()
         row.addWidget(self.again_button)
         row.addWidget(self.discard_button)
+        row.addWidget(self.check_button)
         row.addStretch(1)
         preview.addLayout(row)
         self.preview.hide()
@@ -215,6 +290,10 @@ class FantasyWindow(QDialog):
         self.start_button.setToolTip("Make the kits: nothing changes in the game until you accept them and deploy")
         self.cancel_button = QPushButton("Cancel")
         self.retry_button = QPushButton("Retry failed")
+        self.resume_button = QPushButton("Check the others…")
+        self.resume_button.setToolTip(
+            "Claude looks at the kits it has not checked; first the app shows what it should use"
+        )
         self.accept_button = QPushButton("Accept")
         self.accept_button.setToolTip("Put the kits made among the changes: Changes > Deploy to the game installs them")
         self.close_button = QPushButton("Close")
@@ -222,7 +301,7 @@ class FantasyWindow(QDialog):
             "Close this page: the work goes on, and the button in the status bar opens it again"
         )
         buttons = QHBoxLayout()
-        for b in (self.start_button, self.cancel_button, self.retry_button, self.accept_button):
+        for b in (self.start_button, self.cancel_button, self.retry_button, self.resume_button, self.accept_button):
             buttons.addWidget(b)
         buttons.addStretch(1)
         buttons.addWidget(self.close_button)
@@ -235,8 +314,9 @@ class FantasyWindow(QDialog):
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self._tick)
         self.more_button.toggled.connect(self.more.setVisible)
-        for box in (self.real_button, self.again_box):
+        for box in (self.real_button, self.again_box, self.claude_box):
             box.toggled.connect(self._plan)
+        self.model_box.currentIndexChanged.connect(self._plan)
         self.problems_box.toggled.connect(self._filter)
         self.start_button.clicked.connect(self.start)
         self.cancel_button.clicked.connect(self.cancel)
@@ -249,6 +329,8 @@ class FantasyWindow(QDialog):
         self.tree.currentItemChanged.connect(lambda: self._compare())
         self.again_button.clicked.connect(self.another)
         self.discard_button.clicked.connect(self.discard)
+        self.check_button.clicked.connect(lambda: self._check([self._current().look.id]))
+        self.resume_button.clicked.connect(lambda: self._check(self._unchecked()))
         self._show_state()
 
     # --- before: what will be made -----------------------------------------------------------------------------------
@@ -306,21 +388,72 @@ class FantasyWindow(QDialog):
                 item.setForeground(column, QBrush() if todo else QBrush(QColor(OUT_COLOUR)))
         leagues = self.tree.topLevelItemCount()
         self.title.setText(f"{_count(leagues, 'league')}, {_count(len(self.rows), 'team')}: {making} to make")
+        self._claude_plan(making)
         self._show_state()
         self.start_button.setEnabled(making > 0)
+
+    def _claude_there(self) -> bool:
+        return self.claude is not None and self.claude.ready()
+
+    def _claude_plan(self, teams: int) -> None:
+        """the option of the check, and what it should use for so many teams"""
+        there = self._claude_there()
+        on = there and self.claude_box.isChecked()
+        self.claude_row.setVisible(there)
+        self.model_box.setEnabled(on)
+        self.claude_label.setVisible(on)
+        if not on:
+            return
+        done, runs = self.claude.runs(), check.runs(teams)
+        tokens = runs * claude_run.estimate(done, check.about(teams))
+        said = [f"About {tokens:,} tokens to look at them ({_count(runs, 'run')}), and more for those it corrects."]
+        limits = claude_run.last_limits(done)
+        if limits:
+            said.append(limits_text(limits) + ".")
+        if warning := claude_run.limit_warning(limits, datetime.datetime.now(datetime.timezone.utc)):
+            said.append(warning)
+        self.claude_label.setText(" ".join(said))
 
     # --- the work ----------------------------------------------------------------------------------------------------
 
     def start(self) -> None:
         self.options = self._chosen_options()
+        self.model = self.model_box.currentData() if self._claude_there() and self.claude_box.isChecked() else ""
+        self.check_chosen.emit(self.claude_box.isChecked(), self.model_box.currentData())
         self.begun.emit()
-        self._run(list(self.rows), self.options.seed)
+        self._run(list(self.rows), self.options.seed, self.model)
 
-    def _run(self, teams: list[int], seed: int) -> None:
-        self.asked, self.stop, self.stage = teams, threading.Event(), "running"
+    def _run(self, teams: list[int], seed: int, model: str = "") -> None:
+        """makes the kits of these teams; model: the Claude that looks at them afterwards"""
+        self.checking = bool(model)
         for i in teams:
-            row = self.rows[i]
-            row.state, row.text, row.problems, row.made, row.seed = "waiting", "", [], None, seed
+            self.rows[i] = Row(self.rows[i].look, seed=seed)
+        looks, options = [self.rows[i].look for i in teams], replace(self.options, seed=seed)
+
+        def work(tell, stop, made):
+            made |= self.work(looks, options, tell, stop)
+            if model and made and not stop.is_set():
+                _put(made, self.claude.check(dict(made), options, model, tell, stop))
+
+        self._begin(teams, work)
+
+    def _check(self, teams: list[int]) -> None:
+        """Claude looks at kits made already, when the user agrees to what it should use"""
+        model = self.claude.confirm(check.about(len(teams), self.model_box.currentData()))
+        if not model:
+            return
+        for i in teams:
+            self.rows[i].check, self.rows[i].notes = "waiting", []
+        before = {i: self.rows[i].made for i in teams}
+        options = replace(self.options, seed=self.rows[teams[0]].seed)
+        self._begin(teams, lambda tell, stop, made: made.update(self.claude.check(before, options, model, tell, stop)))
+
+    def _unchecked(self) -> list[int]:
+        return [i for i, r in self.rows.items() if r.state == "done" and r.check == "not checked"]
+
+    def _begin(self, teams: list[int], work: Callable) -> None:
+        self.asked, self.stop, self.stage = teams, check.Stop(), "running"
+        for i in teams:
             self._row(i)
         self._compare()
         self.step_label.setText("Starting…")
@@ -329,16 +462,14 @@ class FantasyWindow(QDialog):
         self.timer.start()
         self._show_state()
         self.changed.emit()
-        looks = [self.rows[i].look for i in teams]
-        threading.Thread(
-            target=self._work, args=(looks, replace(self.options, seed=seed), self.stop), daemon=True
-        ).start()
+        threading.Thread(target=self._work, args=(work, self.stop), daemon=True).start()
 
-    def _work(self, looks: list[Look], options: Options, stop: threading.Event) -> None:
+    def _work(self, work: Callable, stop: threading.Event) -> None:
+        made, why = {}, ""  # what was made before an error stays
         try:
-            made, why = self.work(looks, options, self.signals.said.emit, stop), ""
+            work(self.signals.said.emit, stop, made)
         except Exception as e:  # noqa: BLE001 (whatever it is, the page says it)
-            made, why = {}, str(e) or type(e).__name__
+            why = str(e) or type(e).__name__
         self.signals.ended.emit(made, why)
 
     def _said(self, event) -> None:
@@ -353,11 +484,17 @@ class FantasyWindow(QDialog):
         row = self.rows[event.id]
         if isinstance(event, Problem):
             row.problems.append(event.text)
+        elif isinstance(event, Checked):
+            row.check, row.check_text, row.notes = event.state, event.text, list(event.notes)
         else:
+            if row.made and event.state == "working":  # made again, corrected
+                row.problems = []
             row.state, row.text = event.state, event.text
-            if event.made:
+            if row.made is not event.made:
                 row.made = event.made
                 self._compare(only=event.id)
+            if event.state == "done" and self.checking and not row.check:
+                row.check = "waiting"
         self._row(event.id)
         self._numbers()
         if isinstance(event, Team) and event.state != "working":
@@ -372,7 +509,9 @@ class FantasyWindow(QDialog):
             row = self.rows[i]
             if why and row.state in ("waiting", "working", "cancelled"):
                 row.state, row.text = "failed", why
-                self._row(i)
+            if row.check in ("waiting", "checking"):
+                row.check, row.check_text = "not checked", why or "cancelled"
+            self._row(i)
         self.wait_label.hide()
         self.step_label.setText(f"It stopped: {why}" if why else "Finished: nothing is in the game yet")
         self._show_state()
@@ -400,7 +539,7 @@ class FantasyWindow(QDialog):
         return [i for i, r in self.rows.items() if r.state in ("failed", "cancelled")]
 
     def retry(self) -> None:
-        self._run(self._left(), self.options.seed)
+        self._run(self._left(), self.options.seed, self.model)
 
     # --- after -------------------------------------------------------------------------------------------------------
 
@@ -426,8 +565,7 @@ class FantasyWindow(QDialog):
             self.preview.show()
             self.resize(max(self.width(), COMPARING[0]), self.height())
             self.splitter.setSizes(COMPARING[1])
-        now = {k.slot: k for k in kits.folder_kits(row.look.id, row.look.folder, "")}
-        new = {k.slot: k for k in kits.folder_kits(row.look.id, row.made.built, "")}
+        now, new = (_kits_in(row.look.id, folder) for folder in (row.look.folder, row.made.built))
         page = QWidget()
         grid = QGridLayout(page)
         for column, text in enumerate(("Now", "New")):
@@ -445,6 +583,10 @@ class FantasyWindow(QDialog):
         if row is None:
             return
         self.preview_title.setText(row.look.name + (" (discarded)" if row.state == "discarded" else ""))
+        self.notes_label.setText("\n".join(row.look_at()))
+        self.notes_label.setVisible(bool(row.look_at()))
+        self.check_button.setVisible(self._claude_there() and row.state == "done")
+        self.check_button.setEnabled(self.stage == "over")
         self.again_button.setEnabled(self.stage == "over")
         self.discard_button.setVisible(row.state in ("done", "discarded"))
         self.discard_button.setText("Keep them" if row.state == "discarded" else "Discard")
@@ -489,7 +631,7 @@ class FantasyWindow(QDialog):
     def summary(self) -> str:
         """'31 teams: 12 done, 2 to look at, 17 waiting'"""
         n = Counter(r.state for r in self.rows.values())
-        look_at = sum(r.state in ("done", "accepted") and bool(r.problems) for r in self.rows.values())
+        look_at = sum(r.state in ("done", "accepted") and bool(r.look_at()) for r in self.rows.values())
         said = {
             "done": n["done"] + n["accepted"],
             "to look at": look_at,
@@ -498,12 +640,14 @@ class FantasyWindow(QDialog):
             "discarded": n["discarded"],
             "cancelled": n["cancelled"],
             "waiting": n["waiting"] + n["working"],
+            "not checked": sum(r.state == "done" and r.check == "not checked" for r in self.rows.values()),
         }
         return f"{_count(len(self.rows), 'team')}: {', '.join(f'{v} {k}' for k, v in said.items() if v)}"
 
     def counts(self) -> tuple[int, int]:
         """(teams that have had their last word, teams)"""
-        return sum(r.state not in ("waiting", "working") for r in self.rows.values()), len(self.rows)
+        going = ("waiting", "working", "checking")
+        return sum(r.state not in going and r.check not in going for r in self.rows.values()), len(self.rows)
 
     def _numbers(self) -> None:
         ended, teams = self.counts()
@@ -523,19 +667,22 @@ class FantasyWindow(QDialog):
             "skipped": f"left out: {row.text}",
             "cancelled": "cancelled",
         }[row.state]
-        notes = f" · {_count(len(row.problems), 'thing')} to look at" if row.problems else ""
-        item.setText(2, f"{MARKS.get(row.state, '○')} {said}{notes}")
+        checked = f" · {CHECKS[row.check]}" if row.check and row.state in ("done", "accepted") else ""
+        look_at = row.look_at()
+        notes = f" · {_count(len(look_at), 'thing')} to look at" if look_at else ""
+        item.setText(2, f"{MARKS.get(row.state, '○')} {said}{checked}{notes}")
         colours = {"done": DONE_COLOUR, "accepted": DONE_COLOUR, "failed": FAILED_COLOUR, "skipped": OUT_COLOUR}
         colours["discarded"] = OUT_COLOUR
-        colour = NOTE_COLOUR if row.problems and row.state in ("done", "accepted") else colours.get(row.state)
+        colour = NOTE_COLOUR if look_at and row.state in ("done", "accepted") else colours.get(row.state)
         for column in range(3):
             item.setForeground(column, QBrush(QColor(colour)) if colour and column == 2 else QBrush())
-        item.setToolTip(2, "\n".join([said, *row.problems]))
+        why = [f"{CHECKS[row.check]}: {row.check_text}"] if row.check_text else []
+        item.setToolTip(2, "\n".join([said, *why, *look_at]))
         self._hide(team_id)
 
     def _hide(self, team_id: int) -> None:
         row = self.rows[team_id]
-        self.items[team_id].setHidden(self.problems_box.isChecked() and not (row.problems or row.state == "failed"))
+        self.items[team_id].setHidden(self.problems_box.isChecked() and not (row.look_at() or row.state == "failed"))
 
     def _filter(self) -> None:
         for team_id in self.rows:
@@ -560,6 +707,7 @@ class FantasyWindow(QDialog):
             "Make the kits of the teams that failed or were cancelled; the others stay as they are"
         )
         self.retry_button.setVisible(over and bool(self._left()))
+        self.resume_button.setVisible(over and self._claude_there() and bool(self._unchecked()))
         ready = len(self.ready())
         self.accept_button.setVisible(over)
         self.accept_button.setEnabled(ready > 0)

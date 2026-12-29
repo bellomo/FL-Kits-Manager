@@ -2093,6 +2093,41 @@ def test_teams_ticked_in_the_list_get_fantasy_kits(qtbot, game, dialogs, fantasy
     assert not w.fantasy_progress_action.isEnabled()
 
 
+def test_claude_looks_at_the_fantasy_kits(qtbot, game, dialogs, fantasy, home, monkeypatch):
+    """asked for on the page: it is shown the kits, those it corrects are made again; the choice is remembered"""
+    first = {"186": {"problems": ["a torn sleeve"], "fixes": [{"fix": "no_logo", "mark": "sponsor"}]}}
+    answers = [json.dumps(first), '{"186": {"problems": []}}', "{}"]
+    fake = FakeClaude(answer=lambda prompt, folder: answers.pop(0))
+    use_fake_claude(monkeypatch, fake)
+    (home / "fantasy" / "check").mkdir(parents=True)
+    monkeypatch.setattr(main_window.check, "picture", lambda made, data, file: file)
+    correction = ("no_logo", "wd_acme", "seen by Claude")
+    monkeypatch.setattr(main_window.check, "correction", lambda made, fix: correction)
+    w = bologna(qtbot, game)
+    qtbot.waitUntil(lambda: w.claude is not None)
+    w.make_fantasy_kits([186])
+    until(qtbot, w, "choice")
+    page = w.fantasy_window
+    page.claude_box.setChecked(True)
+    page.model_box.setCurrentIndex(page.model_box.findData("opus"))
+    page.start_button.click()
+    until(qtbot, w, "over")
+    assert [r["model"] for r in fake.runs] == ["claude-opus-5-5"] * 2 and len(fantasy.jobs) == 2
+    assert "wd_acme" in (home / "fantasy" / "corrections.json").read_text(encoding="utf-8")
+    assert "corrected by Claude" in page.items[186].text(2)
+    assert [r.kind for r in claude_run.runs(home)] == ["fantasy check"] * 2
+    assert settings.load().fantasy_check and settings.load().fantasy_check_model == "opus"
+
+    page.tree.setCurrentItem(page.items[186])
+    monkeypatch.setattr(ClaudeRunDialog, "exec", lambda self: QDialog.Rejected)
+    page.check_button.click()
+    assert len(fake.runs) == 2
+    monkeypatch.setattr(ClaudeRunDialog, "exec", lambda self: QDialog.Accepted)
+    page.check_button.click()
+    until(qtbot, w, "over")
+    assert len(fake.runs) == 3 and "not checked" in page.items[186].text(2)
+
+
 def test_a_choice_cancelled_while_the_kits_are_looked_at(qtbot, game, fantasy, monkeypatch):
     later = []
     w = bologna(qtbot, game)

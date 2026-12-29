@@ -1,6 +1,7 @@
 """The page of the fantasy kits: what will be made, then how it goes, then the kits to accept. The kits are made by a
 fake work function here: the real one is tested in test_fantasy_job."""
 
+import datetime
 import threading
 from pathlib import Path
 
@@ -10,7 +11,9 @@ from PySide6.QtWidgets import QLabel
 
 from conftest import build_ftex, buttons_without_tooltip, dxt5_block
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
-from flkm.fantasy_window import FantasyWindow
+from flkm.fantasy.check import Checked
+from flkm.claude_run import Done, Limits, Window
+from flkm.fantasy_window import Claude, FantasyWindow
 
 HERE = Path("kits")
 FAKE = Look(1, "Alfa", "First League", "Serbia", fake=("p1", "p2", "p3", "g1"), folder=HERE)
@@ -56,8 +59,8 @@ class Work:
                 continue
             if look.id in self.problems:
                 tell(Problem(look.id, "letters", "chest: ACME in letters, no logo found"))
-            tell(Team(look.id, "done", ", ".join(todo)))
             made[look.id] = kits(look, todo)
+            tell(Team(look.id, "done", ", ".join(todo), made[look.id]))
         return made
 
     def keep(self, made):
@@ -67,9 +70,9 @@ class Work:
 
 @pytest.fixture
 def page(qtbot):
-    def make(work=None, looks=(FAKE, MIXED, REAL, DONE, BARE)):
+    def make(work=None, looks=(FAKE, MIXED, REAL, DONE, BARE), **more):
         work = work or Work()
-        w = FantasyWindow(work, work.keep)
+        w = FantasyWindow(work, work.keep, **more)
         qtbot.addWidget(w)
         w.show()
         w.choose(list(looks))
@@ -342,3 +345,160 @@ def test_the_kits_of_a_team_show_as_soon_as_they_are_done(compared):
     assert not w.preview.isVisible()
     w._said(Team(1, "done", "p1", made))
     assert w.preview.isVisible()
+
+
+# ---------------------------------------------------------------- the check by Claude
+
+
+class Looks:
+    """Claude as the page knows it; what it says of each team, "right" else"""
+
+    def __init__(self, there=True, agrees="opus", runs=(), hold=False, wrong=None, **said):
+        self.there, self.agrees, self.logged, self.hold, self.wrong = there, agrees, list(runs), hold, wrong
+        self.said_of = {int(k[1:]): v for k, v in said.items()}
+        self.asked, self.confirmed, self.began = [], [], threading.Event()
+
+    def confirm(self, task):
+        self.confirmed.append(task)
+        return self.agrees
+
+    def check(self, made, options, model, tell, stop):
+        self.asked.append((sorted(made), options.seed, model))
+        for i in made:
+            tell(Checked(i, "checking"))
+        self.began.set()
+        if self.wrong:
+            raise self.wrong
+        if self.hold:
+            stop.wait(10)
+            return made
+        for i in made:
+            state, *more = self.said_of.get(i, ("right",))
+            if state == "corrected":
+                tell(Team(i, "working", "painting p1"))
+                tell(Team(i, "done", "p1", kits(made[i].look, ("p1",))))
+            tell(Checked(i, state, *more))
+        return made
+
+    def app(self):
+        return Claude(lambda: self.there, lambda: self.logged, self.confirm, self.check)
+
+
+def test_the_check_is_offered_only_with_claude_and_is_off(page):
+    assert not page().claude_row.isVisible()
+    assert not page(claude=Looks(there=False).app()).claude_row.isVisible()
+    w = page(claude=Looks().app())
+    assert w.claude_row.isVisible() and not w.claude_box.isChecked() and not w.claude_label.isVisible()
+    assert not w.model_box.isEnabled() and buttons_without_tooltip(w) == []
+
+
+def test_what_the_check_should_use_is_said_before(page):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    limits = Limits(Window(0.9, now + datetime.timedelta(hours=1), "allowed"), None, now)
+    runs = [Done("fantasy check", "", "sonnet", 40000, 0.1, now, limits)] * 3
+    w = page(claude=Looks(runs=runs).app())
+    w.claude_box.setChecked(True)
+    text = w.claude_label.text()
+    assert "About 40,000 tokens" in text and "(1 run)" in text
+    assert "5-hour: 90% used" in text and "this run could reach it" in text
+    w = page(claude=Looks().app(), checks=(True, "opus"))  # as the user left it
+    assert w.claude_box.isChecked() and w.model_box.currentData() == "opus"
+    assert "60,000" in w.claude_label.text() and "used" not in w.claude_label.text()
+
+
+def test_the_kits_made_are_looked_at_by_claude(page, qtbot):
+    looks = Looks(t1=("corrected", "", ("still pale",)), t2=("not checked", "limit reached"))
+    w = page(claude=looks.app(), work=Work(problems=(1,)))
+    chosen = []
+    w.check_chosen.connect(lambda *a: chosen.append(a))
+    w.claude_box.setChecked(True)
+    w.start_button.click()
+    finish(qtbot, w)
+    assert chosen == [(True, "sonnet")] and looks.asked == [([1, 2], 0, "sonnet")]
+    assert (
+        said_of(w, 1) == "✓ done: p1 · corrected by Claude · 1 thing to look at"
+    )  # the letters went with the old kits
+    assert said_of(w, 2) == "✓ done: p3 · not checked" and "limit reached" in w.items[2].toolTip(2)
+    assert "1 not checked" in w.title.text() and len(w.ready()) == 2
+    assert w.resume_button.isVisible()
+    w.tree.setCurrentItem(w.items[1])
+    assert w.notes_label.text() == "still pale"
+
+
+def test_without_the_option_claude_is_not_asked(page, qtbot):
+    looks = Looks()
+    w = page(claude=looks.app())
+    w.start_button.click()
+    finish(qtbot, w)
+    assert looks.asked == [] and not w.resume_button.isVisible() and "check" not in said_of(w, 1)
+
+
+def test_the_teams_not_checked_can_be_checked_later(page, qtbot):
+    looks = Looks(t1=("not checked", "limit reached"))
+    w = page(claude=looks.app())
+    w.claude_box.setChecked(True)
+    w.start_button.click()
+    finish(qtbot, w)
+    looks.agrees = None
+    w.resume_button.click()
+    assert len(looks.asked) == 1 and w.stage == "over"  # the user did not agree
+    looks.agrees, looks.said_of = "opus", {}
+    w.resume_button.click()
+    assert "1 team," in looks.confirmed[-1].what
+    finish(qtbot, w)
+    assert looks.asked[-1] == ([1], 0, "opus") and not w.resume_button.isVisible()
+    assert said_of(w, 1).endswith("· checked") and len(w.ready()) == 2
+
+
+def test_one_team_can_be_checked(page, qtbot):
+    looks = Looks(t1=("noted", "", ("a torn sleeve",)))
+    w = page(claude=looks.app())
+    w.start_button.click()
+    finish(qtbot, w)
+    w.tree.setCurrentItem(w.items[1])
+    w.again_button.click()
+    finish(qtbot, w)
+    assert looks.asked == []  # another one is not checked by itself
+    w.check_button.click()
+    finish(qtbot, w)
+    assert looks.asked == [([1], 1, "opus")] and w.notes_label.text() == "a torn sleeve"
+    looks.there = False
+    w._show_state()
+    assert not w.check_button.isVisible()
+
+
+def test_a_check_cancelled_keeps_the_kits(page, qtbot):
+    looks = Looks(hold=True)
+    w = page(claude=looks.app(), work=Work(fail=(2,)))
+    w.claude_box.setChecked(True)
+    w.start_button.click()
+    qtbot.waitUntil(lambda: said_of(w, 1).endswith("Claude is looking at it"))
+    w.tree.setCurrentItem(w.items[1])
+    assert w.counts() == (4, 5) and w.check_button.isVisible() and not w.check_button.isEnabled()
+    w.cancel_button.click()
+    assert w.stop.claude.cancelled
+    finish(qtbot, w)
+    assert said_of(w, 1).endswith("not checked") and [m.look.id for m in w.ready()] == [1]
+    looks.hold, w.fake_work.fail = False, set()
+    w.retry_button.click()  # with the check, as chosen at the start
+    finish(qtbot, w)
+    assert looks.asked[-1] == ([2], 0, "sonnet")
+
+
+def test_a_check_that_breaks_keeps_the_kits(page, qtbot):
+    w = page(claude=Looks(wrong=ValueError("odd")).app())
+    w.claude_box.setChecked(True)
+    w.start_button.click()
+    finish(qtbot, w)
+    assert len(w.ready()) == 2 and "odd" in w.items[1].toolTip(2) and "odd" in w.step_label.text()
+
+
+def test_no_check_when_the_work_is_cancelled(page, qtbot):
+    looks, work = Looks(), Work(hold=True)
+    w = page(claude=looks.app(), work=work)
+    w.claude_box.setChecked(True)
+    w.start_button.click()
+    assert work.said.wait(10)
+    w.cancel_button.click()
+    finish(qtbot, w)
+    assert looks.asked == []

@@ -57,9 +57,9 @@ from flkm.competition_tree import CompetitionTree
 from flkm.game import ftex, kits, logos, process
 from flkm.history_dialog import DeployHistoryDialog, describe
 from flkm.export_dialog import ExportDialog
-from flkm.fantasy import accept
+from flkm.fantasy import accept, check
 from flkm.fantasy import job as fantasy_job
-from flkm.fantasy_window import FantasyWindow
+from flkm.fantasy_window import Claude, FantasyWindow
 from flkm.import_dialog import ImportDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
@@ -1173,18 +1173,23 @@ class MainWindow(QMainWindow):
         """Claude Code found, and signed in (or the app cannot tell: the run will say)"""
         return self.claude is not None and (self.claude_account is None or self.claude_account.logged_in)
 
+    def _confirm_claude(self, task: claude_run.Task) -> str | None:
+        """shows what the task will use: the model to run it with, or None"""
+        dialog = ClaudeRunDialog(task, self.claude_account, claude_run.runs(settings.home()), _utc_now(), self)
+        return dialog.model() if dialog.exec() == QDialog.Accepted else None
+
     def run_claude(self, task: claude_run.Task, on_done) -> None:
         """shows what the run will use and, after Run, runs the task in the background; on_done(Done) at the end"""
         if not self._claude_ready():
             QMessageBox.warning(self, APP_NAME, "Claude Code is not ready: see the Claude menu.")
             return
         home = settings.home()
-        dialog = ClaudeRunDialog(task, self.claude_account, claude_run.runs(home), _utc_now(), self)
-        if dialog.exec() != QDialog.Accepted:
+        model = self._confirm_claude(task)
+        if not model:
             return
         work = home / "claude_work"
         work.mkdir(parents=True, exist_ok=True)
-        model, cli = dialog.model(), self.claude.path
+        cli = self.claude.path
         self.statusBar().showMessage("Claude is working…")
 
         def finished(done: claude_run.Done) -> None:
@@ -1295,7 +1300,17 @@ class MainWindow(QMainWindow):
 
     def _fantasy_page(self) -> FantasyWindow:
         if self.fantasy_window is None:
-            self.fantasy_window = FantasyWindow(self._do_fantasy, self._keep_fantasy, self)
+            its = Claude(
+                self._claude_ready,
+                lambda: claude_run.runs(settings.home()),
+                self._confirm_claude,
+                self._check_fantasy,
+            )
+            checks = self.settings.fantasy_check, self.settings.fantasy_check_model
+            self.fantasy_window = FantasyWindow(self._do_fantasy, self._keep_fantasy, self, claude=its, checks=checks)
+            self.fantasy_window.check_chosen.connect(
+                lambda on, model: self._save(fantasy_check=on, fantasy_check_model=model)
+            )
             self.fantasy_window.open_team.connect(self._open_team)
             self.fantasy_window.begun.connect(lambda: self.tree.choose(False))
             self.fantasy_window.changed.connect(self._fantasy_progress)
@@ -1340,6 +1355,20 @@ class MainWindow(QMainWindow):
         return fantasy_job.Job(
             self.game_dir, settings.home() / "fantasy", chosen, options, tell, stop, _workers()
         ).run()
+
+    def _check_fantasy(self, made, options, model, tell, stop):
+        """in the thread of the page: Claude looks at the kits made; those it corrects are made again"""
+        home, cli = settings.home(), self.claude.path
+
+        def ask(task, folder):
+            done = claude_run.run_task(cli, task, folder, cancel=stop.claude)
+            claude_run.log_run(home, done)
+            return done
+
+        def again(looks):
+            return self._do_fantasy(looks, options, tell, stop)
+
+        return check.Check(home / "fantasy", ask, again, tell, stop, model).run(made)
 
     def _keep_fantasy(self, made: list) -> dict[int, str]:
         """the kits accepted wait for Deploy; the teams whose kits could not be staged, and why"""
