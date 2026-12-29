@@ -2,9 +2,11 @@
 
 At first it sums up what was chosen, a poster for each league with its teams, and asks how the kits are to be shown: the
 shirt alone or with the shorts and the socks, from the front, from behind or both, straight or turned a little; the
-format of the files and the folder. Start turns it into the progress of the work (make_poster.make_chosen, in a
-thread): each poster waiting, working, done, failed and why, or cancelled. Beside it the posters of the folder can be
-looked at (poster_view.py): each new one is shown as soon as it is done. Closing the window does not stop the work."""
+format of the files. Start turns it into the progress of the work (make_poster.make_chosen, in a
+thread): each poster waiting, working, done, failed and why, or cancelled. The posters of the folder can be looked at
+(poster_view.py), each new one as soon as it is done: the poster has the whole window but a line below it and, while
+there is something to choose or to follow, the options and the list of the posters, below too.
+Closing the window does not stop the work."""
 
 import threading
 from collections.abc import Callable
@@ -21,11 +23,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QLineEdit,
     QProgressBar,
     QPushButton,
     QRadioButton,
-    QSplitter,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -58,6 +58,7 @@ KINDS = {  # the format of the files (settings.POSTER_FORMATS) -> the same
     "webp": ("WebP", "About six times smaller than PNG, and the eye sees no difference"),
     "jpg": ("JPEG", "About three times smaller than PNG: every program opens it"),
 }
+LIST = 170  # px: the height of the list of the posters, the rest is the poster's
 COLOURS = {"done": "#2e7d32", "failed": "#c62828", "cancelled": "#808080"}
 
 
@@ -96,7 +97,7 @@ class PosterWindow(QDialog):
         self.signals.said.connect(self._said)
         self.signals.ended.connect(self._ended)
 
-        self.title = QLabel("Choose teams in the list of the app to make their posters")
+        self.title = QLabel()  # what was chosen, then how it goes
         bold = self.title.font()
         bold.setBold(True)
         self.title.setFont(bold)
@@ -110,15 +111,7 @@ class PosterWindow(QDialog):
         grid.addWidget(self.turned_box, 2, 1, 1, 3)
         self.kind_buttons = self._radios(grid, 3, "Files", KINDS)
         self.kind_buttons[kind].setChecked(True)
-        self.folder_row = QWidget()
-        row = QHBoxLayout(self.folder_row)
-        row.setContentsMargins(0, 0, 0, 0)
-        self.folder_edit = QLineEdit(folder, placeholderText="The folder the posters are saved in")
-        self.folder_button = QPushButton("Choose…")
-        self.folder_button.setToolTip("Choose the folder: posters of the same teams made there before are replaced")
-        row.addWidget(QLabel("Folder:"))
-        row.addWidget(self.folder_edit, 1)
-        row.addWidget(self.folder_button)
+        self.folder = Path(folder) if folder else None  # where the posters are saved, and looked at
         self.posters = PosterView()
         self.teams_buttons = self._radios(grid, 4, "Teams", TEAMS)
         self.teams_row = [grid.itemAtPosition(4, column).widget() for column in range(len(TEAMS) + 1)]
@@ -127,12 +120,12 @@ class PosterWindow(QDialog):
 
         self.overall = QProgressBar()
         self.tree = QTreeWidget()
+        self.tree.setMaximumHeight(LIST)
         self.tree.setHeaderLabels(["Poster", "Teams", "How it goes"])
         for column in (0, 1):
             self.tree.header().setSectionResizeMode(column, QHeaderView.ResizeToContents)
 
         self.start_button = QPushButton("Start")
-        self.start_button.setToolTip("Make the posters: the game and its kits are only read")
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setToolTip(
             "Before Start: close the page. After: the posters begun are finished, no other is"
@@ -143,30 +136,22 @@ class PosterWindow(QDialog):
         self.again_button.setToolTip("Back to the options, for other posters of the same teams")
         self.close_button = QPushButton("Close")
         self.close_button.setToolTip("Close this page: the work goes on, and Poster > Posters… opens it again")
-        buttons = QHBoxLayout()
-        for b in (self.start_button, self.cancel_button, self.open_button, self.again_button):
-            buttons.addWidget(b)
-        buttons.addStretch(1)
-        buttons.addWidget(self.close_button)
-        left, sides = QWidget(), QSplitter()
-        layout = QVBoxLayout(left)
-        layout.setContentsMargins(0, 0, 0, 0)
-        for w in (self.title, self.choice, self.folder_row, self.overall):
-            layout.addWidget(w)
-        layout.addWidget(self.tree, 1)
-        layout.addLayout(buttons)
-        sides.addWidget(left)
-        sides.addWidget(self.posters)
-        sides.setChildrenCollapsible(False)
-        sides.setStretchFactor(1, 1)
-        QVBoxLayout(self).addWidget(sides)
+        for b in (self.start_button, self.cancel_button, self.again_button, self.open_button, self.close_button):
+            self.posters.bar.addWidget(b)
+        line, asked, layout = QHBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
+        line.addWidget(self.title)
+        line.addWidget(self.overall, 1)
+        asked.addWidget(self.choice)
+        asked.addWidget(self.tree, 1)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.addWidget(self.posters, 1)
+        layout.addLayout(line)
+        layout.addLayout(asked)
 
-        self.folder_edit.textChanged.connect(self._folder_changed)
         self.tree.itemClicked.connect(self._clicked)
-        self.folder_button.clicked.connect(self._choose_folder)
         self.start_button.clicked.connect(self.start)
         self.cancel_button.clicked.connect(self._cancel)
-        self.open_button.clicked.connect(lambda: open_folder(self.folder()))
+        self.open_button.clicked.connect(lambda: open_folder(self.folder))
         self.again_button.clicked.connect(lambda: self.choose(self.asked))
         self.close_button.clicked.connect(self.close)
         self._folder_changed()
@@ -213,16 +198,16 @@ class PosterWindow(QDialog):
     def kind(self) -> str:
         return next(k for k, b in self.kind_buttons.items() if b.isChecked())
 
-    def folder(self) -> Path | None:
-        text = self.folder_edit.text().strip()
-        return Path(text) if text else None
+    def set_folder(self, folder: str) -> None:
+        self.folder = Path(folder) if folder else None
+        self._folder_changed()
 
     def _folder_changed(self) -> None:
-        self.posters.show_folder(self.folder())
+        self.posters.show_folder(self.folder)
         self._show_state()
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt name)
-        self.posters.show_folder(self.folder())  # what there is now
+        self.posters.show_folder(self.folder)  # what there is now
         super().showEvent(event)
 
     def _clicked(self, item: QTreeWidgetItem) -> None:
@@ -231,27 +216,37 @@ class PosterWindow(QDialog):
         file = next(self.states[key].file for key, i in self.items.items() if i is row)
         if file:
             self.posters.pause()
-            self.posters.show_folder(self.folder(), file)
+            self.posters.show_folder(self.folder, file)
 
-    def _choose_folder(self) -> None:
-        if folder := QFileDialog.getExistingDirectory(self, "Folder for the posters", self.folder_edit.text()):
-            self.folder_edit.setText(folder)
+    def choose_folder(self, parent: QWidget | None = None) -> None:
+        """asked in front of parent, else of this window"""
+        if folder := QFileDialog.getExistingDirectory(parent or self, "Folder for the posters", str(self.folder or "")):
+            self.set_folder(folder)
             self.folder_used.emit(folder)
 
     def _show_state(self) -> None:
         choice, running, over = (self.stage == s for s in ("choice", "running", "over"))
         self.choice.setVisible(choice)
-        self.folder_row.setEnabled(not running)  # the posters are going there
-        self.overall.setVisible(running or over)
-        self.tree.setVisible(self.stage != "empty")
+        self.overall.setVisible(running)
+        said = over and any(p.state != "done" for p in self.states.values())  # which ones are not there, and why
+        self.title.setVisible(self.stage != "empty")
+        self.tree.setVisible(choice or running or said)
         self.start_button.setVisible(choice)
-        self.start_button.setEnabled(bool(self.folder() and self.leagues))
+        self.start_button.setEnabled(bool(self.leagues))
+        self.start_button.setToolTip(
+            f"Make the posters in {self.folder or 'a folder you choose'}: those of the same teams made there before are"
+            " replaced. The game and its kits are only read"
+        )
         self.cancel_button.setVisible(choice or running)
         self.cancel_button.setEnabled(not (running and self.stop.is_set()))
         self.open_button.setVisible(bool(self.posters.files))
         self.again_button.setVisible(over)
 
     def start(self) -> None:
+        if self.folder is None:
+            self.choose_folder()
+        if self.folder is None:
+            return
         self.stage, self.stop = "running", threading.Event()
         self.overall.setRange(0, sum(map(len, self.leagues.values())))  # the teams
         self.overall.setValue(0)
@@ -260,10 +255,10 @@ class PosterWindow(QDialog):
         self.title.setText(f"Making {_count(len(self.leagues), 'poster')}…")
         self._show_state()
         self.begun.emit()
-        self.folder_used.emit(str(self.folder()))
+        self.folder_used.emit(str(self.folder))
         self.kind_used.emit(self.kind())
         ids = [t.id for teams in self.leagues.values() for t in teams]
-        args = ids, self.view(), self.folder(), self.kind(), self.signals.said.emit, self.stop
+        args = ids, self.view(), self.folder, self.kind(), self.signals.said.emit, self.stop
         threading.Thread(target=self._work, args=args, daemon=True).start()
 
     def _work(self, *args) -> None:
@@ -293,7 +288,7 @@ class PosterWindow(QDialog):
     def _said(self, poster: Poster) -> None:
         self._row(poster)
         if poster.file:  # it is shown, unless the user is watching the others go by
-            self.posters.show_folder(self.folder(), None if self.posters.playing else poster.file)
+            self.posters.show_folder(self.folder, None if self.posters.playing else poster.file)
         self.overall.setValue(sum(map(self._teams_done, self.states.values())))
         self._show_state()
 

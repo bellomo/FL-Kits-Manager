@@ -360,14 +360,16 @@ game is only read.
    | Seen from | the front, the back, or both |
    | Turned a little | towards the left sleeve, to show its sponsor too; else straight |
    | Files | PNG (nothing is lost, about 4 MB a league), WebP (about six times smaller, no difference to the eye) or JPEG (about three times smaller, every program opens it) |
-   | Folder | where the posters are saved; one of the same teams, options and format made there before is replaced |
+
+   The posters are saved in the folder chosen with Poster → **Folder of the posters…** (`Start`, or **Posters…**, asks for it the first time);
+   one of the same teams, options and format made there before is replaced.
 
 3. `Start` turns the page into the progress, with a bar that goes on team by team: each poster done, or failed and why, and the teams left out because they have no kits.
    `Cancel` finishes the posters begun and makes no other. Closing the page does not stop the work: Poster →
    **Posters…** opens it again. `Other options` goes back to the choices, for the same teams.
-4. **Look at them** on the right of the page: each poster is shown as soon as it is done, and so is the one of the row you
+4. **Look at them** in the page, as large as the window: each poster is shown as soon as it is done, and so is the one of the row you
    click. `Back` and `Forward` go through all the posters of the folder, also the ones made before; `Play` shows them one after
-   the other, 3 seconds each, until `Pause`. Maximise the window, as the app's, to see them larger. Without choosing teams: Poster → **Posters…**. The folder and the format are remembered.
+   the other, 3 seconds each, until `Pause`. Maximise the window, as the app's, to see them larger. Without choosing teams: Poster → **Posters…**, also for those made with the `poster` command. The folder and the format are remembered.
 
 The options are in the name of the file, so posters of different kinds stay side by side; with only some teams of a league,
 so is their number. The first posters of a kind take longer: the game's collars are measured, once.

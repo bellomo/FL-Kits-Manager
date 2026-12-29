@@ -308,6 +308,9 @@ class MainWindow(QMainWindow):
         self.posters_action.setStatusTip("Look at the posters made, and follow the ones being made")
         poster_menu.addAction(self.choose_posters_action)
         poster_menu.addAction(self.posters_action)
+        self.posters_folder_action = QAction("&Folder of the posters…", self)
+        self.posters_folder_action.setStatusTip("Choose the folder the posters are saved in, and looked at")
+        poster_menu.addAction(self.posters_folder_action)
         view = self.menuBar().addMenu("&View")
         self.larger_text_action = QAction("&Larger text", self, shortcuts=[QKeySequence("Ctrl++"), "Ctrl+="])
         self.smaller_text_action = QAction("&Smaller text", self, shortcut=QKeySequence("Ctrl+-"))
@@ -379,7 +382,8 @@ class MainWindow(QMainWindow):
         self.kits_progress_button.clicked.connect(self._show_kits_window)
         self.choose_teams_action.toggled.connect(lambda on: self._choose_teams(on, "fantasy"))
         self.choose_posters_action.toggled.connect(lambda on: self._choose_teams(on, "posters"))
-        self.posters_action.triggered.connect(self._show_poster_window)
+        self.posters_action.triggered.connect(self._look_at_posters)
+        self.posters_folder_action.triggered.connect(self._choose_posters_folder)
         self.tree.posters_requested.connect(self.make_posters)
         self.tree.choosing_ended.connect(lambda: self.choose_posters_action.setChecked(False))
         self.fantasy_progress_action.triggered.connect(self._show_fantasy_window)
@@ -1533,6 +1537,21 @@ class MainWindow(QMainWindow):
         w.show()
         w.raise_()
         w.activateWindow()
+
+    def _look_at_posters(self) -> None:
+        """the first time their folder is asked: there may be some made by the command"""
+        w = self._poster_page()
+        if w.stage == "empty" and w.folder is None:
+            w.choose_folder(self)
+        if w.stage != "empty" or w.folder:
+            self._show_poster_window()
+
+    def _choose_posters_folder(self) -> None:
+        w = self._poster_page()
+        if w.stage == "running":
+            self.statusBar().showMessage(f"Posters are being made in {w.folder}: wait for them, or cancel them.")
+        else:
+            w.choose_folder(self)
 
     def make_posters(self, team_ids: list[int]) -> None:
         """the page of the posters, with the teams chosen and how the posters are to be"""

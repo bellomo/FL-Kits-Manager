@@ -2162,7 +2162,7 @@ def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch
     w.tree.make_button.click()
     page = w.poster_window
     assert page.isVisible() and page.stage == "choice" and w.tree.choosing
-    page.folder_edit.setText(str(tmp_path))
+    page.set_folder(str(tmp_path))
     page.start_button.click()
     assert not w.tree.choosing and not w.choose_posters_action.isChecked()
     qtbot.waitUntil(lambda: asked != [])
@@ -2183,20 +2183,44 @@ def test_posters_of_the_teams_ticked(qtbot, game, dialogs, tmp_path, monkeypatch
     assert not w.tree.choosing
 
 
-def test_the_posters_made_before_can_be_looked_at(qtbot, game, dialogs, tmp_path):
+def test_the_posters_made_before_can_be_looked_at(qtbot, dialogs, tmp_path, monkeypatch):
+    """also those of the command line: the first time their folder is asked, then it is remembered"""
     Image.new("P", (2560, 1440)).save(tmp_path / "Laos.png")
+    answers = ["", str(tmp_path)]
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: answers.pop(0))
     w = make_window(qtbot)
     w.posters_action.trigger()  # also without a game
-    assert w.poster_window.isVisible() and "No posters" in w.poster_window.posters.name.text()
-    w.poster_window.folder_used.emit(str(tmp_path))
+    assert not w.poster_window.isVisible()  # no folder: nothing to look at
+    w.posters_action.trigger()
+    assert w.poster_window.isVisible() and w.poster_window.posters.name.text() == "1 of 1: Laos.png"
     w.poster_window.kind_used.emit("jpg")
     w = make_window(qtbot)
     w.posters_action.trigger()
-    assert w.poster_window.posters.name.text() == "1 of 1: Laos.png" and w.poster_window.stage == "empty"
+    assert (
+        answers == [] and w.poster_window.posters.name.text() == "1 of 1: Laos.png" and w.poster_window.stage == "empty"
+    )
     assert w.poster_window.kind() == "jpg"
 
 
-def test_the_posters_have_a_window_of_their_own(qtbot, dialogs):
+def test_the_folder_of_the_posters_is_chosen_from_the_menu(qtbot, dialogs, tmp_path, monkeypatch):
+    Image.new("P", (2560, 1440)).save(tmp_path / "Laos.png")
+    asked, answers = [], ["", str(tmp_path)]
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: asked.append(a[2]) or answers.pop(0))
+    w = make_window(qtbot)
+    w.posters_folder_action.trigger()
+    assert settings.load().poster_folder is None  # not chosen: as before
+    w.posters_folder_action.trigger()
+    assert settings.load().poster_folder == str(tmp_path) and not w.poster_window.isVisible()
+    w.posters_action.trigger()
+    assert w.poster_window.posters.name.text() == "1 of 1: Laos.png"
+    w.poster_window.stage = "running"
+    w.posters_folder_action.trigger()  # they are going there
+    assert "being made" in w.statusBar().currentMessage() and len(asked) == 2
+    w.poster_window.stage = "empty"
+
+
+def test_the_posters_have_a_window_of_their_own(qtbot, dialogs, tmp_path):
+    settings.save(settings.Settings(poster_folder=str(tmp_path)))
     w = make_window(qtbot)
     w.posters_action.trigger()
     page = w.poster_window
@@ -2214,7 +2238,7 @@ def test_closing_the_app_stops_the_posters(qtbot, game, dialogs, tmp_path, monke
     w = make_window(qtbot)
     w.open_game(kit_game(game))
     w.make_posters([186])
-    w.poster_window.folder_edit.setText(str(tmp_path))
+    w.poster_window.set_folder(str(tmp_path))
     w.poster_window.start_button.click()
     assert w.close()
     qtbot.waitUntil(lambda: stopped == [True])

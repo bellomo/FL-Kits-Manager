@@ -46,7 +46,7 @@ def page(qtbot, tmp_path):
         qtbot.addWidget(w)
         w.choose(LEAGUES)
         w.show()
-        w.folder_edit.setText(str(folder))
+        w.set_folder(str(folder))
         return w
 
     return make
@@ -65,9 +65,9 @@ def test_the_choice_is_summed_up(page):
     assert (italy.text(0), italy.text(1)) == ("Italy - Serie A", "2") and w.items[OTHER].text(0) == "Other teams"
     assert [italy.child(i).text(0) for i in range(2)] == ["Alfa", "Beta"]
     assert w.view() == View() and buttons_without_tooltip(w) == []
-    assert not w.start_button.isEnabled()  # no folder yet
-    w.folder_edit.setText("D:/posters")
-    assert w.start_button.isEnabled() and not w.open_button.isVisible()
+    assert not w.open_button.isVisible()  # no folder yet
+    w.set_folder("D:/posters")
+    assert "posters" in w.start_button.toolTip() and not w.open_button.isVisible()
     assert w.items[ITALY].isExpanded() is False and "No posters" in w.posters.name.text()
     w.cancel_button.click()
     assert not w.isVisible() and w.work.asked == []
@@ -79,6 +79,32 @@ def test_the_window_can_be_minimised_and_maximised(page):
     assert w.windowType() == Qt.Window  # not a dialog of the app: Windows has a place for it in the taskbar
     for button in (Qt.WindowMinimizeButtonHint, Qt.WindowMaximizeButtonHint, Qt.WindowCloseButtonHint):
         assert flags & button
+
+
+def room(w):
+    """what the poster leaves of the window: at its sides, above it and below"""
+    picture = w.posters.picture
+    above = picture.mapTo(w, picture.rect().topLeft()).y()
+    return w.width() - picture.width(), above, w.height() - picture.height() - above
+
+
+def test_the_poster_has_the_whole_window_but_a_line_below_it(qtbot, page, tmp_path):
+    Image.new("P", (2560, 1440)).save(tmp_path / "a.png")
+    w = page(Work(Poster(ITALY, "done", "a.png", tmp_path / "a.png"), Poster(OTHER, "done", "a.png")))
+    w.resize(1600, 960)
+    qtbot.wait(20)
+    assert w.tree.isVisible() and room(w)[0] <= 20 and room(w)[1] <= 10  # the options are below it
+    w.start_button.click()
+    over(qtbot, w)
+    qtbot.wait(20)
+    assert not w.tree.isVisible()  # all of them are done: nothing to read there
+    assert room(w)[0] <= 20 and room(w)[1] <= 10 and room(w)[2] <= 80
+    looked = PosterWindow(None, folder=str(tmp_path))  # opened only to look at them
+    qtbot.addWidget(looked)
+    looked.show()
+    assert not looked.title.isVisible()  # nothing was chosen: nothing to say
+    qtbot.wait(20)
+    assert room(looked)[0] <= 20 and room(looked)[1] <= 10 and room(looked)[2] <= 45
 
 
 ZONE = ("National teams", "Southern Europe")
@@ -104,16 +130,17 @@ def test_with_or_without_the_national_teams(qtbot, page):
     assert list(w.items) == [ITALY, OTHER] and not w.teams_buttons["all"].isVisible()
 
 
-def test_the_folder_is_chosen(page, monkeypatch, tmp_path):
+def test_start_asks_for_the_folder_when_none_was_chosen(qtbot, page, monkeypatch, tmp_path):
     w = page(Work(), "")
-    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: "")
-    w.folder_button.click()
-    assert w.folder_edit.text() == ""
-    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
-    used = []
+    used, answers = [], ["", str(tmp_path)]
     w.folder_used.connect(used.append)
-    w.folder_button.click()
-    assert w.folder() == tmp_path and used == [str(tmp_path)]
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: answers.pop(0))
+    w.start_button.click()
+    assert w.stage == "choice" and w.folder is None and used == []  # not chosen: nothing begins
+    w.start_button.click()
+    assert w.stage == "running" and w.folder == tmp_path and used[0] == str(tmp_path)
+    over(qtbot, w)
+    assert w.work.asked[0][2] == tmp_path and answers == []
 
 
 def test_the_options_reach_the_work_and_the_page_follows_it(qtbot, page, tmp_path, monkeypatch):
@@ -155,7 +182,7 @@ def test_a_poster_is_shown_when_it_is_done(qtbot, page, tmp_path):
     w.folder_used.connect(used.append)
     w.start_button.click()
     qtbot.waitUntil(lambda: w.posters.file.stem == "b")
-    assert used == [str(tmp_path)] and not w.folder_row.isEnabled()
+    assert used == [str(tmp_path)]
     w.posters.play()
     w._said(Poster(OTHER, "done", "old.png", tmp_path / "old.png"))
     assert w.posters.file.stem == "b" and w.posters.playing  # the user is watching
@@ -164,7 +191,6 @@ def test_a_poster_is_shown_when_it_is_done(qtbot, page, tmp_path):
     w._clicked(w.items[OTHER])
     assert w.posters.file.stem == "old"
     over(qtbot, w)
-    assert w.folder_row.isEnabled()
 
 
 def test_the_bar_goes_on_team_by_team(qtbot, page):
@@ -197,4 +223,4 @@ def test_work_that_stops_says_why(qtbot, page, error, why):
     w = page(Work(error=error))
     w.start_button.click()
     assert over(qtbot, w) == dict.fromkeys(LEAGUES, f"failed: {why}")
-    assert w.title.text() == "Posters: 2 failed"
+    assert w.title.text() == "Posters: 2 failed" and w.tree.isVisible()  # which ones, and why
