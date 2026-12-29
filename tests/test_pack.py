@@ -2,6 +2,7 @@
 config.txt and its textures), often with the map lines to copy (`186, "Serie A Enilive\\Bologna"`) in a .txt file.
 The ids of a pack can be another patch's, so each team is matched by id and checked by name."""
 
+import time
 import zipfile
 
 import pytest
@@ -159,6 +160,8 @@ def test_a_password_protected_zip_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(zipfile.ZipFile, "read", locked)
     with pytest.raises(pack.PackError, match="password"):
         p.kit_files(p.teams[0], "p1")
+    with pytest.raises(pack.PackError, match="password"):
+        pack.open_pack(z)
 
 
 def test_names_in_a_zip_that_try_to_leave_the_pack_are_ignored(tmp_path):
@@ -212,6 +215,77 @@ def test_several_teams_with_the_name(tmp_path):
     [m] = pack.match(pack.open_pack(team_folder(tmp_path, "Real Madrid", 9, slots=("p1",))).teams, GAME)
     assert (m.team.id, m.how, m.sure) == (500, "name", False)
     assert m.note == "also Real Madrid Castilla"
+
+
+def teams_of(tmp_path, *paths):
+    for path in paths:
+        team_folder(tmp_path / "Pack", path, 1, slots=("p1",))
+    return pack.open_pack(tmp_path / "Pack").teams
+
+
+CARACAS = Team(700, "Real Madrid CF", "RMC", "Liga FUTVE", "Venezuela", "CONMEBOL")
+JUNIORS = Team(701, "Real Madrid CF", "RMJ", "Segunda", "Spain", "UEFA")
+
+
+def test_the_country_and_the_league_of_the_folders_decide_between_teams_of_one_name(tmp_path):
+    paths = ("Spain/LaLiga/Real Madrid", "Spain/SEGUNDA/Real Madrid CF", "Venezuela/Other/Real Madrid")
+    game = [CARACAS, JUNIORS, *GAME]
+    found = {m.pack_team.path: m for m in pack.match(teams_of(tmp_path, *paths), game)}
+    assert [found[f"Pack/{p}"].team.id for p in paths] == [500, 701, 700]
+    assert all(m.sure for m in found.values())
+
+
+def test_the_whole_name_decides_between_teams_of_nearly_the_same(tmp_path):
+    [m] = pack.match(teams_of(tmp_path, "Real Madrid Castilla"), GAME)
+    assert (m.team.id, m.sure, m.note) == (501, True, "")
+
+
+def test_a_team_of_another_country_is_to_be_checked(tmp_path):
+    [m] = pack.match(teams_of(tmp_path, "Italy/Serie D/Real Madrid Castilla"), GAME)
+    assert (m.team.id, m.sure, m.note) == (501, False, "of Spain in this game")
+
+
+def test_nearly_the_same_spelling(tmp_path):
+    [m] = pack.match(teams_of(tmp_path, "Real Madrid Castila"), GAME)
+    assert (m.team.id, m.how) == (501, "name")
+
+
+def test_a_name_with_nothing_to_compare_is_only_itself(tmp_path):
+    clubs = Team(800, "AFC", "", "Tweede Divisie", "Netherlands", "UEFA")
+    [m] = pack.match(teams_of(tmp_path, "FC"), [*GAME, clubs])
+    assert m.team is None
+    [m] = pack.match([pack.PackTeam("Netherlands/Afc", "Afc", ("p1",), None)], [*GAME, clubs])
+    assert (m.team.id, m.sure) == (800, True)
+
+
+@pytest.mark.parametrize("name, sure", [("Bologna Futuro", False), ("Bologna 1909", True), ("Bologna", True)])
+def test_a_name_with_a_word_more_may_be_another_team(tmp_path, name, sure):
+    [m] = pack.match(teams_of(tmp_path, name), GAME)
+    assert (m.team.id, m.sure, m.note) == (186, sure, "" if sure else "named Bologna FC in this game")
+
+
+def test_many_teams_are_matched_quickly():
+    """1000 folders and as many teams: comparing each with each took a minute"""
+    words = [
+        a + b + c
+        for a in "bdfglmnprt"
+        for b in "aeiou"
+        for c in ("lan", "ron", "vik", "mos", "tur", "zel", "kas", "pol")
+    ]
+    names = [f"{x} {y}" for x in words[:20] for y in words[-50:]]
+    game = [Team(i, f"{n} FC", "", "L", "Italy", None) for i, n in enumerate(names)]
+    asked = [pack.PackTeam(f"Italy/L/{n} FC", f"{n} FC", ("p1",), None) for n in names]
+    start = time.perf_counter()
+    assert [m.team.id for m in pack.match(asked, game) if m.sure] == list(range(1000))
+    assert time.perf_counter() - start < 15
+
+
+def test_the_size_of_a_team_s_kits(tmp_path):
+    folder = serie_a(tmp_path)
+    whole = sum(f.stat().st_size for f in (folder / "Serie A Enilive" / "Bologna").rglob("*/*"))
+    for source in (folder, zipped(folder, tmp_path / "pack.zip")):
+        p = pack.open_pack(source)
+        assert p.size(p.teams[0]) == whole
 
 
 def test_no_team_found(tmp_path):

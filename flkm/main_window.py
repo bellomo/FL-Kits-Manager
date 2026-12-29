@@ -11,12 +11,13 @@ import datetime
 import functools
 import io
 import os
+import shutil
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QProgressDialog,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -62,7 +64,7 @@ from flkm.fantasy import accept, check
 from flkm.fantasy import job as fantasy_job
 from flkm.fantasy_edit_dialog import CorrectionsDialog
 from flkm.fantasy_window import Claude, FantasyWindow
-from flkm.import_dialog import ImportDialog
+from flkm.import_dialog import ImportDialog, size_text
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
 from flkm.poster_window import PosterWindow
@@ -89,6 +91,10 @@ README_URL = f"{REPO_URL}#readme"
 GAME_NAME = "SP Football Life 2027"
 PICTURES = "Pictures (*.png *.dds *.jpg *.jpeg *.webp)"
 _SYSTEM_FONT: list[QFont] = []  # the application font before the user changed the text size
+
+
+class _Steps(QObject):
+    done = Signal(int)  # from a thread: how many
 
 
 def _system_font() -> QFont:
@@ -695,41 +701,103 @@ class MainWindow(QMainWindow):
 
     def import_pack(self, source: Path) -> None:
         """matches the pack's team folders with the game's teams, and its logos with the teams and competitions; the
-        kits and logos the user confirms wait for Deploy"""
-        try:
+        kits and logos the user confirms wait for Deploy. A pack can be very large: it is read, and its kits are copied,
+        in a thread, behind a small window with Cancel"""
+        teams, competitions = self.catalog.teams, self.catalog.competitions
+
+        def read() -> tuple:
             kit_pack = pack.open_pack(source)
-        except pack.PackError as e:
-            QMessageBox.warning(self, APP_NAME, str(e))
-            return
-        found = logo_pack.find(kit_pack, self.catalog.teams, self.catalog.competitions)
-        if not kit_pack.teams and not found:
+            return kit_pack, pack.match(kit_pack.teams, teams), logo_pack.find(kit_pack, teams, competitions)
+
+        def done(result: tuple) -> None:
+            wanted = not busy.wasCanceled()
+            self._not_busy()
+            if wanted:
+                self._import(source, *result)
+
+        busy = self._start_busy(f"Reading {source.name}…", 0)
+        run_in_thread(read, done, self._import_failed)
+
+    def _start_busy(self, text: str, steps: int) -> QProgressDialog:
+        """the window shown in front while a pack is read or copied; steps 0: how many is not known"""
+        self.busy = QProgressDialog(text, "Cancel", 0, steps, self)
+        self.busy.setWindowTitle(APP_NAME)
+        self.busy.findChild(QPushButton).setToolTip("Stop here: nothing is written to the game")
+        self.busy.setWindowModality(Qt.WindowModal)
+        self.busy.setAutoReset(False)
+        self.busy.show()
+        return self.busy
+
+    def _not_busy(self) -> None:
+        self.busy.reset()
+        self.busy.deleteLater()
+
+    def _import_failed(self, message: str) -> None:
+        self._not_busy()
+        QMessageBox.warning(self, APP_NAME, message)
+
+    def _import(self, source: Path, kit_pack: pack.Pack, matches: list[pack.Match], found: list) -> None:
+        """what the user chooses of a pack that was read"""
+        if not matches and not found:
             QMessageBox.information(
                 self,
                 APP_NAME,
                 f"No kitserver team folders (with kit folders like p1, g1) or logos found in {source.name}.",
             )
             return
-        kits_added = self._import_kits(source, kit_pack) if kit_pack.teams else None
-        logos_added = self._import_logos(source, kit_pack, found) if found else None
-        if kits_added is None and logos_added is None:  # every dialog cancelled
+        kits = self._choose_kits(source, kit_pack, matches) if matches else None
+        chosen_logos = self._choose_logos(source, kit_pack, found) if found else None
+        if kits is None and chosen_logos is None:  # every dialog cancelled
             return
+        jobs = [(pack_team, team, slot) for pack_team, team in kits or [] for slot in pack_team.slots]
+        busy = self._start_busy(f"Copying the kits from {source.name}…", len(jobs))
+        steps = _Steps()
+        steps.done.connect(busy.setValue)
+
+        def add() -> tuple[int, list[str]]:
+            added, failed = 0, []
+            with self.staging.together():
+                for n, (pack_team, team, slot) in enumerate(jobs, 1):
+                    if busy.wasCanceled():
+                        break
+                    where = pack_team.path or "(the pack itself)"
+                    try:
+                        files = kit_pack.kit_files(pack_team, slot)
+                        texture = kit_pack.texture_name(pack_team, slot)
+                        self.staging.add_kit(team.id, team.name, slot, files, texture, f"{source.name}: {where}")
+                        added += 1
+                    except (pack.PackError, ftex.FtexError, ValueError, OSError) as e:
+                        failed.append(f"{where} {slot}: {e}")
+                    steps.done.emit(n)
+            return added, failed
+
+        def done(result: tuple[int, list[str]]) -> None:
+            added, failed = result
+            self._not_busy()
+            if failed:
+                QMessageBox.warning(self, APP_NAME, "Some kits were not added:\n" + "\n".join(failed[:20]))
+            self._imported(source, added, self._add_logos(source, kit_pack, chosen_logos or []))
+
+        run_in_thread(add, done, self._import_failed)
+
+    def _imported(self, source: Path, kits_added: int, logos_added: int) -> None:
         self._update_changes()
         if self.pages.currentWidget() is self.comp_page:
             self.show_competition(self.comp_id)
         elif self.team_id is not None:
             self.show_team(self.team_id)
-        self.statusBar().showMessage(
-            f"{_count(kits_added or 0, logos_added or 0)} from {source.name} waiting for Deploy."
-        )
+        self.statusBar().showMessage(f"{_count(kits_added, logos_added)} from {source.name} waiting for Deploy.")
 
-    def _import_logos(self, source: Path, kit_pack: pack.Pack, found: list) -> int | None:
-        """the logos the user confirms are staged; None if the dialog is cancelled"""
+    def _choose_logos(self, source: Path, kit_pack: pack.Pack, found: list) -> list | None:
+        """the logos the user confirms; None if the dialog is cancelled"""
         dialog = LogoImportDialog(
             source.name, found, self.catalog.search, self.catalog.search_competitions, kit_pack.read, self
         )
-        if dialog.exec() != QDialog.Accepted:
-            return None
-        made, failed = logo_pack.logos_of(kit_pack, dialog.chosen(), source.name)
+        return dialog.chosen() if dialog.exec() == QDialog.Accepted else None
+
+    def _add_logos(self, source: Path, kit_pack: pack.Pack, chosen: list) -> int:
+        """stages the logos; how many"""
+        made, failed = logo_pack.logos_of(kit_pack, chosen, source.name)
         for logo in made:
             files = logo.files
             if logo.slot == "crest":
@@ -739,26 +807,23 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, "Some logos were not added:\n" + "\n".join(failed[:20]))
         return len(made)
 
-    def _import_kits(self, source: Path, kit_pack: pack.Pack) -> int | None:
-        """the kits the user confirms are staged; None if the dialog is cancelled"""
-        matches = pack.match(kit_pack.teams, self.catalog.teams)
-        dialog = ImportDialog(source.name, matches, self.catalog.search, self)
+    def _choose_kits(self, source: Path, kit_pack: pack.Pack, matches: list[pack.Match]) -> list[tuple] | None:
+        """the team folders the user confirms and the teams they go to; None if the dialog is cancelled, or there is no
+        room to keep their kits until Deploy"""
+        dialog = ImportDialog(source.name, matches, self.catalog.search, kit_pack.size, self)
         if dialog.exec() != QDialog.Accepted:
             return None
-        added, failed = 0, []
-        for pack_team, team in dialog.chosen():
-            where = pack_team.path or "(the pack itself)"
-            for slot in pack_team.slots:
-                try:
-                    files = kit_pack.kit_files(pack_team, slot)
-                    texture = kit_pack.texture_name(pack_team, slot)
-                    self.staging.add_kit(team.id, team.name, slot, files, texture, f"{source.name}: {where}")
-                    added += 1
-                except (pack.PackError, ftex.FtexError, ValueError, OSError) as e:
-                    failed.append(f"{where} {slot}: {e}")
-        if failed:
-            QMessageBox.warning(self, APP_NAME, "Some kits were not added:\n" + "\n".join(failed[:20]))
-        return added
+        chosen = dialog.chosen()
+        needed, home = sum(kit_pack.size(pack_team) for pack_team, _ in chosen), settings.home()
+        if needed > shutil.disk_usage(home).free:
+            QMessageBox.warning(
+                self,
+                APP_NAME,
+                f"There is not enough room for these kits: until Deploy they are kept in {home}, and need "
+                f"{size_text(needed)}. Import fewer leagues at a time.",
+            )
+            return None
+        return chosen
 
     def replace_kit(self, slot: str) -> None:
         team = self.catalog.get(self.team_id)

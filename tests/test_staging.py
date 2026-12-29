@@ -41,6 +41,16 @@ def test_same_slot_again_replaces_the_change(home, tmp_path):
     assert s.path(c).read_bytes() == (tmp_path / "b.ftex").read_bytes()
 
 
+def test_many_changes_are_written_together(home, tmp_path):
+    s = Staging(home / "staging")
+    with pytest.raises(ZeroDivisionError), s.together():
+        s.add(186, "Bologna FC", "p1", texture(tmp_path))
+        s.add(186, "Bologna FC", "p2", texture(tmp_path))
+        assert Staging(home / "staging").changes == []
+        raise ZeroDivisionError
+    assert len(Staging(home / "staging").changes) == 2  # also when it stops
+
+
 def test_changes_of_a_team_by_slot(home, tmp_path):
     s = Staging(home / "staging")
     p1 = s.add(186, "Bologna FC", "p1", texture(tmp_path))

@@ -12,6 +12,7 @@
 A new change for the same kit replaces the old one; a new logo keeps the staged files it does not replace.
 """
 
+import contextlib
 import json
 import shutil
 from dataclasses import asdict, dataclass
@@ -43,6 +44,7 @@ class Staging:
     def __init__(self, folder: Path):
         self.folder = Path(folder)
         self.changes: list[Change] = self._load()
+        self._held = False  # together: the list is written once
 
     def _load(self) -> list[Change]:
         try:
@@ -51,7 +53,19 @@ class Staging:
         except (OSError, ValueError, TypeError, KeyError):
             return []
 
+    @contextlib.contextmanager
+    def together(self):
+        """many changes one after the other: the list of them all is written at the end, not at each"""
+        self._held = True
+        try:
+            yield
+        finally:
+            self._held = False
+            self._save()
+
     def _save(self) -> None:
+        if self._held:
+            return
         self.folder.mkdir(parents=True, exist_ok=True)
         data = {"changes": [asdict(c) for c in self.changes]}
         (self.folder / "staging.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

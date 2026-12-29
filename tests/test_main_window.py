@@ -4,9 +4,11 @@ line or the settings, else the user chooses it; the chosen folder and the kit vi
 import contextlib
 import datetime
 import json
+import shutil
 import threading
 import zipfile
 from pathlib import Path, PurePath
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -15,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, Q
 
 import flkm
 from conftest import build_ftex, buttons_without_tooltip, competition_record, dxt5_block, team_record, wesys
-from flkm import claude, claude_kits, claude_run, deploy, export, main_window, settings
+from flkm import claude, claude_kits, claude_run, deploy, export, main_window, pack, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_kits_window import Job
 from flkm.main_window import CHECK_TASK
@@ -726,6 +728,53 @@ def test_kits_that_cannot_be_added_are_listed(qtbot, game, tmp_path, dialogs, ac
     w.import_pack(base)
     assert [c.slot for c in w.staging.changes] == ["p1"]
     assert dialogs.warnings[0].startswith("Some kits were not added:\nSerie A Kitpack/Bologna p3: ")
+
+
+def test_only_the_leagues_ticked_are_imported(qtbot, game, tmp_path, dialogs, monkeypatch):
+    base = tmp_path / "World"
+    for league, name in (("Serie A", "Bologna"), ("Serie D", "Zalgiris")):
+        make_pack(tmp_path / league)
+        shutil.move(tmp_path / league / "Serie A Kitpack" / name, base / "Italy" / league / name)
+    seen = []
+
+    def choose(dialog):
+        seen.append(dialog.chosen())
+        dialog.groups["Italy", "Serie A"].setCheckState(0, Qt.Checked)
+        return QDialog.Accepted
+
+    monkeypatch.setattr(ImportDialog, "exec", choose)
+    w = bologna(qtbot, game)
+    w.import_pack(base)
+    assert seen == [[]] and [(c.team_id, c.slot) for c in w.staging.changes] == [(186, "p1"), (186, "p3")]
+
+
+def test_an_import_can_be_cancelled_while_it_goes(qtbot, game, tmp_path, dialogs, accept_import, monkeypatch):
+    w = bologna(qtbot, game)
+    add = w.staging.add_kit
+
+    def one(*args):
+        w.busy.cancel()
+        return add(*args)
+
+    monkeypatch.setattr(w.staging, "add_kit", one)
+    w.import_pack(make_pack(tmp_path))
+    assert [c.slot for c in w.staging.changes] == ["p1"]  # the one begun stays
+    assert "1 kit from" in w.statusBar().currentMessage()
+
+
+def test_a_pack_no_longer_wanted_while_it_is_read(qtbot, game, tmp_path, dialogs, accept_import, monkeypatch):
+    w = bologna(qtbot, game)
+    read = pack.open_pack
+    monkeypatch.setattr(main_window.pack, "open_pack", lambda source: (w.busy.cancel(), read(source))[1])
+    w.import_pack(make_pack(tmp_path))
+    assert accept_import == [] and w.staging.changes == []
+
+
+def test_kits_that_do_not_fit_on_the_disk(qtbot, game, tmp_path, dialogs, accept_import, monkeypatch):
+    w = bologna(qtbot, game)
+    monkeypatch.setattr(shutil, "disk_usage", lambda folder: SimpleNamespace(free=100))
+    w.import_pack(make_pack(tmp_path))
+    assert w.staging.changes == [] and "not enough room" in dialogs.warnings[0]
 
 
 def test_quit_action_closes_the_window(qtbot):

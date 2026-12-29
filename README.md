@@ -279,13 +279,17 @@ are not touched. The makers' logos stay in their cache for the next teams.
 ### 📦 Replace many: import kits and logos
 
 Kits and logos are often shared as packs: a folder or a zip. Changes → **Import kits and logos (folder)…** or
-**(zip)…** reads one and finds out where each thing goes; a dialog lists what was found, with the sure ones ticked and
-the others (in orange) saying why they need checking. Untick what you do not want, then **Add to changes**: all of it
-waits for Deploy, like a single replacement.
+**(zip)…** reads one and finds out where each thing goes; a dialog lists what was found; the sure ones can be ticked
+together, the others (in orange) say why they need checking. **Add to changes**: all that is ticked waits for Deploy, like
+a single replacement.
 
 - **Kits:** a kitserver folder per team, with a folder per kit (`p1`, `p2`, ... players; `g1`, ... goalkeepers) and
   its `config.txt` and textures, often with the `map.txt` lines to copy. Each team folder is matched with a game team
-  by the id of those lines, checked by name (ids change between patches), or by name alone; **Choose team…** picks
+  by the id of those lines, checked by name (ids change between patches), or by name alone; the country and the league
+  of the folders decide between teams of the same name. The teams are listed in the pack's own folders: of a pack with
+  many leagues, like a fantasy release, **tick the countries, the leagues or the teams you want** (a tick on a folder takes its
+  sure teams), and find them with the search. Of a pack with one league all the sure teams start ticked. Teams the
+  game does not have are said, and left out: an import adds no team to the game. **Choose team…** picks
   the team by id or name. Each kit of the pack replaces the team's kit of the same kind; the team's other kits stay.
 - **Logos:** pictures named as the game names them, wherever they are in the pack (`e_000186_r_l.png` is a team's
   crest, `emb_0016_w_ll.png` the white variant of a competition's logo; the largest size of each is used), and
@@ -786,7 +790,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photo_kit_dialog.py` | Kits from photos dialog: photos added, dropped or pasted in boxes, kits made in the background, current and new |
 | `flkm/export.py` | Export kits: the teams chosen by team, league or nation, their kit folders and `map.txt` lines in one zip |
 | `flkm/export_dialog.py` | Export kits dialog: teams by federation, nation and league with check boxes |
-| `flkm/import_dialog.py` | Import dialog: the pack's team folders, the game team of each one, Choose team… |
+| `flkm/import_dialog.py` | Import dialog: the pack's team folders by country and league, the game team of each one, Choose team… |
 | `flkm/logo_import_dialog.py` | Logo import dialog: the pack's logos, a picture of each, where it goes, Choose… |
 | `flkm/pack.py` | Kit packs (folder or zip): team folders, their kits, map lines; matching with the game's teams |
 | `flkm/logo_pack.py` | Logos in a pack: by game file name or by team or competition name; the files of the chosen ones |

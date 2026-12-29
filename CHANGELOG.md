@@ -28,6 +28,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   `--help` lists the commands and a wrong one is said. `--game` may be left out everywhere, and `--country`, `--league`, `--team`
   mean the same in `fantasy`, `poster`, `status` and `fm build`: only those teams. For the posters `--team` used to mean the
   whole leagues of the teams: that is `--team ... --whole` now. Options from a file (`@file`) in every command.
+- **Import the leagues you want** from a large pack, like a whole fantasy release: the dialog lists its countries, leagues and
+  teams with check boxes, a search and how much room they need. A pack of 4000 teams is read in seconds, not minutes,
+  and the window stays alive meanwhile, with Cancel. The country and the league decide between teams of the same name,
+  and a team with a word more ("Milan Futuro") is no longer taken for the other one.
 - The local build no longer empties the folder of the exe: posters saved in it stay.
 - The search of the team list finds leagues and countries too; Sources → **Only teams with fake kits**.
 - A deploy can put in **all the kits of a team at once**, in place of those it has (for the fantasy kits); Undo gives the old

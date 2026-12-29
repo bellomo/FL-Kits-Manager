@@ -91,10 +91,11 @@ def find(p: Pack, teams: list[Team], comps: list[Competition]) -> list[LogoFile]
     paths = p.paths
     kit_folders = {str(PurePosixPath(x).parent) for x in paths if PurePosixPath(x).name.lower() == "config.txt"}
     game_named = [x for x in paths if _CREST.match(PurePosixPath(x).name) or _EMBLEM.match(PurePosixPath(x).name)]
+    known = set(game_named)
     others = [
         x
         for x in paths
-        if x.lower().endswith(PICTURES) and x not in set(game_named) and str(PurePosixPath(x).parent) not in kit_folders
+        if x.lower().endswith(PICTURES) and x not in known and str(PurePosixPath(x).parent) not in kit_folders
     ]
     found = _by_file_name(game_named, {t.id: t for t in teams}, {c.id: c for c in comps}) + _by_name(
         others, teams, comps
