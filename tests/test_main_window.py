@@ -2068,6 +2068,8 @@ def test_help_about_tells_the_version_and_links_to_the_releases_and_the_readme(q
     assert title == "About FL Kits Manager" and f"FL Kits Manager {flkm.__version__}" in text
     assert 'href="https://github.com/bellomo/FL-Kits-Manager/releases"' in text
     assert 'href="https://github.com/bellomo/FL-Kits-Manager#readme"' in text
+    assert 'href="https://github.com/bellomo/FL-Kits-Manager/blob/main/KITS_TERMS.md"' in text
+    assert "property of their respective owners" in text and "never for sale" in text
 
 
 # --- fantasy kits ----------------------------------------------------------------------------------------------------

@@ -40,6 +40,9 @@ def test_release_workflow_uses_the_same_build_script():
     workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     assert "scripts/build.ps1" in workflow
     assert "pyinstaller " not in workflow  # no second copy of the build command
+    [copied] = [line for line in workflow.splitlines() if "Copy-Item" in line]
+    names = copied.replace("Copy-Item", "").replace("dist/FLKitsManager/", "").replace(",", " ").split()
+    assert "LICENSE.md" in names and all((ROOT / n).is_file() for n in names)  # what goes in the zip is there
 
 
 def test_the_build_puts_the_checked_u2net_model_in_the_exe():
@@ -52,7 +55,7 @@ def test_the_build_puts_the_checked_u2net_model_in_the_exe():
 
 def test_the_exe_has_the_license_notes():
     text = BUILD.read_text(encoding="utf-8")
-    assert "Copy-Item THIRD_PARTY_LICENSES.md dist\\FLKitsManager" in text
+    assert "Copy-Item THIRD_PARTY_LICENSES.md, KITS_TERMS.md dist\\FLKitsManager" in text
     assert "-m flkm.buildfiles licenses dist\\FLKitsManager\\licenses" in text
     assert "Copy-Item licenses\\*.txt dist\\FLKitsManager\\licenses\\common" in text
     names = sorted(p.name for p in (ROOT / "licenses").iterdir())

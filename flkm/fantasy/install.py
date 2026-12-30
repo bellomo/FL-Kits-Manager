@@ -3,7 +3,7 @@ before the app's own block, one after it, for the teams the app has a line for (
 app's window deploys again its block goes last: then install once more.
 
 map.txt is backed up first; undo takes the lines out and every team goes back to the kits it had (the folders stay on
-disk, unused). The game must be closed. FantasyKits is for the user alone: never in a pack."""
+disk, unused). The game must be closed. The kits may be shared for free only, with their notice (KITS_TERMS.md)."""
 
 import datetime
 import re
@@ -25,6 +25,15 @@ BLOCKS = (
 )
 APP = "# >>> FL Kits Manager"
 MARK = "fantasy.txt"  # in the folder of a kit the app has deployed: it is an invented one
+TERMS_URL = "https://github.com/bellomo/FL-Kits-Manager/blob/main/KITS_TERMS.md"
+NOTICE = f"""FANTASY KIT - NOT REAL
+Made with FL Kits Manager for SP Football Life 2027. This kit is fiction: no club has worn or approved it.
+The pairings of clubs with kit makers and sponsors are invented: they imply no agreement or endorsement.
+Not affiliated with any club, league, company, Konami or the makers of SP Football Life.
+All names, crests and logos are the property of their respective owners; no rights to them are claimed or given.
+To be used and shared for free only, with this notice: never for sale, no commercial use, no merchandise.
+Terms: {TERMS_URL}
+"""  # what the mark says; the mark counts by being there, and the ones of older versions are empty
 _SLOT = re.compile(r"[pg]\d")
 _ANEW = re.compile(r"- fantasy: ([a-z0-9, ]+)")  # the note of a line: which of the folder's kits are
 _LINE = re.compile(r"\s*(\d+)\s*,")
@@ -160,6 +169,7 @@ def install(file: Path, teams: list[tuple], dry=False, running=process.game_runn
     target = file.parent / TOP
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda t: shutil.copytree(t[1], target / t[2], dirs_exist_ok=True), teams))
+    (target / MARK).write_text(NOTICE, encoding="utf-8")
     return _write(file, new) if new != lines else None
 
 

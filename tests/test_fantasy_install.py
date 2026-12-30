@@ -43,6 +43,7 @@ def test_installed_and_back_as_it_was(file, tmp_path):
     assert folder_of(file, 3) == "FantasyKits\\Land\\League\\T3"  # wins over the app's own line
     assert folder_of(file, 2) == "Real\\Two"
     assert (file.parent / "FantasyKits" / "Land" / "League" / "T1" / "p1" / "config.txt").is_file()
+    assert (file.parent / "FantasyKits" / install.MARK).read_text(encoding="utf-8") == install.NOTICE
     assert install.base_map(file).entries[3].folder == "FLKitsManager\\Three"
     assert install.undo(file, {3}, running=closed) and folder_of(file, 3) == "FLKitsManager\\Three"
     assert install.undo(file, running=closed) and file.read_bytes() == before
@@ -77,6 +78,13 @@ def test_a_dry_run_and_a_running_game_write_nothing(file, tmp_path):
         with pytest.raises(FantasyError, match="close it"):
             install.install(file, [built(tmp_path, 1)], running=lambda: state)
     assert file.read_bytes() == before and [p.name for p in file.parent.iterdir()] == ["map.txt"]
+
+
+def test_the_notice_says_the_kits_are_invented_whose_the_logos_are_and_that_they_stay_free():
+    for said in ("NOT REAL", "invented", "respective owners", "never for sale", install.TERMS_URL):
+        assert said in install.NOTICE
+    terms = Path(__file__).resolve().parents[1] / install.TERMS_URL.rsplit("/", 1)[-1]
+    assert terms.is_file()
 
 
 def test_a_map_without_the_apps_block(tmp_path):

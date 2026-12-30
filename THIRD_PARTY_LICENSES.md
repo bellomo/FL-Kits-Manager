@@ -1,6 +1,6 @@
 # Third-party licenses
 
-FL Kits Manager is licensed under the PolyForm Noncommercial License 1.0.0 (see `LICENSE`). The exe also holds the
+FL Kits Manager is licensed under the PolyForm Noncommercial License 1.0.0 (see `LICENSE.md`). The exe also holds the
 software and the model below, each under its own license. The exe's `licenses` folder has the full texts: the
 license files each package ships (one folder per package) and, in `licenses\common`, the GPL-3.0, LGPL-3.0 and
 Apache-2.0 texts.

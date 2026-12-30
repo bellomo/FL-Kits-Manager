@@ -312,7 +312,8 @@ to be extracted first, then imported as a folder.
 ### 🎨 Fantasy kits in the window
 
 Invented but believable kits, in the club's own colours, for the teams that wear fake ones. **They carry real makers and
-sponsors: for your own game only, never in a published pack.**
+sponsors, in pairings that are invented: they may be shared for free only, with their notice, never for sale nor as real
+ones** ([terms of the kits](KITS_TERMS.md)).
 
 1. **Choose the teams** in the list on the left: right click on a team, a league or a country → `Make fantasy kits…`; or
    `Fantasy kits…` on the team's page. For more leagues at once: Fantasy → **Choose teams**, tick them (the ticks stay while you search)
@@ -405,7 +406,7 @@ Changes → **Deploy to the game** (Ctrl+D) installs everything that is waiting,
 - `map.txt` and `sider.ini` get a `<file>.bak-<date>` copy before their first change of the day; the game's CPK files
   are never touched;
 - all the kits of a team made anew (fantasy kits): its folder in `content\kits\FLKitsManager` gets those kits only, each with a
-  `fantasy.txt` that says it is an invented one;
+  `fantasy.txt` that says it is an invented one, whose the logos are and that it may not be sold;
 - every file a deploy writes is recorded (with a copy of what was there, and the kits and logos it installed) in
   `%APPDATA%\FLKitsManager\deploys`, and Changes → **Undo last deploy** puts it back; before putting back a file, the
   app checks that no other tool (a Mod Studio Build, say) changed it since, and asks when one did;
@@ -614,8 +615,8 @@ real shirts were kept and only the generic ones made anew counts where the real 
 
 The `fantasy` command makes invented but believable kits for the teams that wear generic ones (Mod Studio's drawn kits,
 a missing goalkeeper's kit...). A team with some real shirts keeps them; only its generic ones are made, with the same
-sponsors, maker and number font. **They carry real makers and sponsors: for your own game only, never in a published
-pack.** The same work is in the app's window, [here](#fantasy-window). The whole method is in
+sponsors, maker and number font. **They carry real makers and sponsors: to be shared for free only, with their notice, never
+as real ones** ([terms of the kits](KITS_TERMS.md)). The same work is in the app's window, [here](#fantasy-window). The whole method is in
 [`docs/fantasy-kits.md`](docs/fantasy-kits.md).
 
 All the steps in one command, for a league; nothing goes into the game until `install`:
@@ -897,7 +898,7 @@ git config core.hooksPath scripts/hooks
 The exe holds the U2-Net model of kits from photos (`u2net.onnx`, 168 MB, not in the repository): the build uses the
 copy in `flkm\photokit\models` when its SHA256 is the expected one, else fetches rembg's published copy once and
 checks it (`python -m flkm.buildfiles model`); a file that does not match stops the build. The build then checks
-that the exe opens the model (`FLKitsManager.exe --check-model`), and adds `THIRD_PARTY_LICENSES.md` and a
+that the exe opens the model (`FLKitsManager.exe --check-model`), and adds `THIRD_PARTY_LICENSES.md`, `KITS_TERMS.md` and a
 `licenses` folder (the license files of the packages the exe holds, and the GPL-3.0, LGPL-3.0 and Apache-2.0 texts).
 Run from the source without the model, kits from photos cut the garments out with GrabCut.
 
@@ -905,10 +906,14 @@ Run from the source without the model, kits from photos cut the garments out wit
 
 ## 📄 License
 
-[PolyForm Noncommercial 1.0.0](LICENSE): the source is public and you may use, change and share it for any
+[PolyForm Noncommercial 1.0.0](LICENSE.md): the source is public and you may use, change and share it for any
 noncommercial purpose (personal use, hobby, study, non-profit organisations), keeping the `Required Notice` line.
 Commercial use, such as selling the app or using it for profit, is not allowed. This makes the project source
 available rather than open source in the OSI sense.
+
+**The kits made with the app** have terms of their own, [KITS_TERMS.md](KITS_TERMS.md): they may be used, changed and
+shared for free only, never sold. Names, crests and logos are the property of their respective owners, and no rights to
+them are given.
 
 The exe also holds third-party software and the U2-Net model, each under its own license: see
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

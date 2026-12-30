@@ -48,6 +48,7 @@ from flkm import claude_run, render
 from flkm.claude_dialog import MODELS, limits_text
 from flkm.fantasy import check, edit
 from flkm.fantasy.check import Checked
+from flkm.fantasy.install import TERMS_URL
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy_edit_dialog import EditDialog
 from flkm.game import kits
@@ -56,8 +57,11 @@ from flkm.team_page import to_pixmap
 
 DONE_COLOUR, NOTE_COLOUR, FAILED_COLOUR, OUT_COLOUR = "#2e7d32", "#e08000", "#c62828", "#808080"
 ABOUT = (
-    "Invented kits, with real makers and sponsors: for your own game, not to be shared as real ones. Each club keeps "
-    "its colours and crest. Sponsors and logos are looked for on the web: the first time in a country it takes a while."
+    "Invented kits, with real makers and sponsors. Each club keeps its colours and crest. Sponsors and logos are "
+    "looked for on the web: the first time in a country it takes a while.<br><br>The pairings of clubs and sponsors "
+    "are invented and imply no agreement; names, crests and logos are the property of their respective owners. "
+    "The kits may be shared for free only, never for sale nor as real ones: "
+    f'<a href="{TERMS_URL}">terms of the kits</a>.'
 )
 DISCARD_HELP = "Accept leaves these kits out: the team keeps the ones it has"
 KIT_HEIGHT = 180  # of a kit in the comparison
@@ -187,7 +191,7 @@ class FantasyWindow(QDialog):
         bold = self.title.font()
         bold.setBold(True)
         self.title.setFont(bold)
-        self.about = QLabel(ABOUT, wordWrap=True)
+        self.about = QLabel(ABOUT, wordWrap=True, openExternalLinks=True)
         self.about.setStyleSheet("color: gray")
         self.fake_button = QRadioButton("Only the fake kits: the real ones stay as they are")
         self.fake_button.setToolTip(

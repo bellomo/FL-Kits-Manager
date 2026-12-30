@@ -8,6 +8,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   game restarted. The same for Undo and Re-apply.
 - **A deploy that fails halfway puts back what it had written** (a file that the game keeps open, say): before, the game was left
   with half of it and the deploy history could not be read. Undo checks first that every file can be written.
+- **Terms of the kits** made with the app (`KITS_TERMS.md`): they may be used, changed and shared for free only, never sold. Names,
+  crests and logos stay of their owners. The `fantasy.txt` of each fantasy kit, empty before, says it; the page of the fantasy
+  kits and Help → About too.
 
 ## 0.9.0
 

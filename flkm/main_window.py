@@ -62,6 +62,7 @@ from flkm.history_dialog import DeployHistoryDialog, describe
 from flkm.export_dialog import ExportDialog
 from flkm.fantasy import accept, check
 from flkm.fantasy import job as fantasy_job
+from flkm.fantasy.install import TERMS_URL
 from flkm.fantasy_edit_dialog import CorrectionsDialog
 from flkm.fantasy_window import Claude, FantasyWindow
 from flkm.import_dialog import ImportDialog, size_text
@@ -440,6 +441,9 @@ class MainWindow(QMainWindow):
             f"<p>Kits and logos of {GAME_NAME}: see them, replace them, make them from photos.</p>"
             f'<p><a href="{RELEASES_URL}">Releases</a> (the latest version to download)<br>'
             f'<a href="{README_URL}">README</a> (how to use the app)</p>'
+            "<p>The app and the kits made with it are free: for noncommercial use only, never for sale "
+            f'(<a href="{TERMS_URL}">terms of the kits</a>). Names, crests and logos are the property of their '
+            "respective owners; the app is not affiliated with any of them.</p>"
         )
 
     def show_about(self) -> None:

@@ -41,6 +41,8 @@ def test_from_the_kits_made_to_the_game(game, home, tmp_path, monkeypatch):
     assert now[101].fantasy == tuple(KITS) and now[101].real == ()
     assert now[102].fantasy == some and now[102].real == ("p1",)  # its own shirt is as it was
     assert (now[102].folder / "p1" / install.MARK).exists() is False
+    for folder in (now[101].folder / "p1", now[102].folder / "g1"):  # it goes with the kit, whoever gets it
+        assert (folder / install.MARK).read_text(encoding="utf-8") == install.NOTICE
     assert status.of_team(cat, cat.get(101)) == ("fantasy", ())
     assert status.of_team(cat, cat.get(102)) == ("app", ("g1", "g2", "p3"))
     posters = sources.Game(cat)

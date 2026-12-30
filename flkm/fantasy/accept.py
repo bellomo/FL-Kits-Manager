@@ -15,7 +15,7 @@ def stage(staging: Staging, made: Made) -> int:
     team = made.look
     source = f"{SOURCE}: {team.name}"
     for slot in made.slots:
-        (made.built / slot / install.MARK).write_text("", encoding="utf-8")
+        (made.built / slot / install.MARK).write_text(install.NOTICE, encoding="utf-8")
     if made.whole:
         staging.add_team(team.id, team.name, made.built, source)
         return len(made.slots)

@@ -2,8 +2,9 @@
 
 The `fantasy` command (`flkm/fantasy_cli.py`, `flkm/fantasy/`) makes invented but believable kits for the teams that
 wear generic ones: the shirts Mod Studio draws, the ones a fan pack's generator made, a missing goalkeeper's kit. The
-app's window does the same work with the same code (`job.py`); this is the method, and the command. The kits carry **real makers and sponsors**: they are for the
-user's own game, in a folder of their own (`FantasyKits`), and never belong in a published pack.
+app's window does the same work with the same code (`job.py`); this is the method, and the command. The kits carry **real makers and sponsors**: they go in a
+folder of their own (`FantasyKits`), and may be shared for free only, with their notice, never as real ones
+([terms of the kits](../KITS_TERMS.md)).
 
 Two kinds of teams:
 

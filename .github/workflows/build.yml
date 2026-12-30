@@ -64,7 +64,7 @@ jobs:
       - name: Zip
         shell: pwsh
         run: |
-          Copy-Item README.md, CHANGELOG.md, LICENSE dist/FLKitsManager/
+          Copy-Item README.md, CHANGELOG.md, LICENSE.md dist/FLKitsManager/
           Compress-Archive -Path dist/FLKitsManager -DestinationPath FLKitsManager_v${{ steps.version.outputs.value }}.zip
       - name: Release
         env:

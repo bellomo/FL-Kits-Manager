@@ -40,8 +40,8 @@ if (-not (Test-Path dist\FLKitsManager\_internal\flkm\photokit\models\u2net.onnx
     throw "the U2-Net model is not in the exe"
 }
 
-# the license notes: THIRD_PARTY_LICENSES.md, the license files of the packages the exe holds, the common texts
-Copy-Item THIRD_PARTY_LICENSES.md dist\FLKitsManager\
+# the license notes: THIRD_PARTY_LICENSES.md, the terms of the kits, the license files of the packages the exe holds, the common texts
+Copy-Item THIRD_PARTY_LICENSES.md, KITS_TERMS.md dist\FLKitsManager\
 & $Python -m flkm.buildfiles licenses dist\FLKitsManager\licenses
 if ($LASTEXITCODE -ne 0) { throw "the license files could not be collected" }
 New-Item -ItemType Directory -Force dist\FLKitsManager\licenses\common | Out-Null
