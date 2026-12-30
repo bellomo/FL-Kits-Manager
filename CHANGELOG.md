@@ -29,7 +29,7 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - **Posters in the window**: a menu of their own, beside Fantasy. The teams are chosen in the same way (right click, or check boxes);
   a page asks whether national teams are wanted too, or only them, what is shown (shirt, shorts, socks), from the front, from behind or both, straight or turned a little, and follows
   the work. The posters are shown in the page as soon as they are done, and all those of the folder can be gone through: back,
-  forward, play (3 seconds each) and pause, as large as the window, which can be minimised and maximised as the app's; their folder is chosen in the menu. The files can be PNG, WebP (about six times smaller) or JPEG (`--format`), and
+  forward, play (3 seconds each) and pause, as large as the window, which can be minimised and maximised as the app's; their folder is chosen in the menu. Each one is shown for the same time, also when the PC is busy. The files can be PNG, WebP (about six times smaller) or JPEG (`--format`), and
   the poster of a league takes less than half the time. The command has the same options: `--wear`, `--side`, `--turned`.
 - **Command line, one way for all**: the posters are a command too, `poster`, also from the exe (`flkm\make_poster.py` still works).
   `--help` lists the commands and a wrong one is said. `--game` may be left out everywhere, and `--country`, `--league`, `--team`

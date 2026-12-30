@@ -1,7 +1,10 @@
 """The posters of a folder in the app: which ones, back and forward, play and pause."""
 
+import time
+
 import pytest
 from PIL import Image
+from PySide6.QtGui import QImage
 
 from conftest import buttons_without_tooltip
 from flkm import poster_view
@@ -84,13 +87,50 @@ def test_play_shows_one_after_the_other_until_pause(view, qtbot):
     assert not view.playing
 
 
-def test_a_new_poster_and_the_ones_that_go(view, folder):
+@pytest.mark.parametrize("slow", [0.15, 0.4])  # less than each is shown, and more
+def test_a_poster_slow_to_read_takes_no_time_from_the_next(view, qtbot, monkeypatch, slow):
+    def read(file):
+        time.sleep(slow if file.endswith("b.png") else 0)
+        return QImage(file)
+
+    monkeypatch.setattr(poster_view, "QImage", read)
+    view.timer.setInterval(200)
+    shown = []
+    fit = view._fit
+    monkeypatch.setattr(view, "_fit", lambda: (fit(), shown.append((view.file.stem, time.perf_counter()))))
+    view.play()
+    qtbot.waitUntil(lambda: len(shown) > 5)
+    view.timer.stop()
+    assert [name for name, _ in shown[:6]] == ["A", "b", "c", "A", "b", "c"]
+    times = [at for _, at in shown]
+    assert min(b - a for a, b in zip(times, times[1:])) >= 0.19  # each at least its time, none is cut short
+
+
+def test_a_poster_made_while_the_next_is_awaited(view, qtbot, folder, monkeypatch):
+    def read(file):
+        time.sleep(0.3 if file.endswith("b.png") else 0)
+        return QImage(file)
+
+    monkeypatch.setattr(poster_view, "QImage", read)
+    view.timer.setInterval(30)
+    view.play()
+    qtbot.waitUntil(lambda: view.late)
+    new = poster(folder, "aa")
+    view.show_folder(folder)
+    qtbot.waitUntil(lambda: view.file == new)  # it goes on, with the one that is next now
+    view.pause()
+    view._read(folder / "b.png", QImage())  # read too late: it is not shown
+    assert view.file == new and view.ahead is None
+
+
+def test_a_new_poster_and_the_ones_that_go(view, qtbot, folder):
     new = poster(folder, "aa")
     view.show_folder(folder, new)
     assert view.name.text() == "2 of 4: aa.png"
     view.show_folder(folder)  # the same as before
     assert view.file == new
     view.play()
+    qtbot.waitUntil(lambda: view.ahead is not None)  # its file is closed
     for name in ("aa", "b", "c"):
         (folder / f"{name}.png").unlink()
     view.show_folder(folder)
