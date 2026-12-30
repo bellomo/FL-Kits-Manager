@@ -14,7 +14,9 @@ A change of all the team's kits (fantasy kits) makes the team's folder in the ap
 each invented kit has a fantasy.txt that says so (fantasy/install.py); a texture put over that kit takes it away.
 Crests and competition logos always go to livecpk/FLKitsManager/<game path>.
 
-Nothing is written while the game runs. map.txt and sider.ini get a <file>.bak-<date> copy before their first change
+Nothing is written while the game runs, unless the user wants it (anyway): the kitserver reads map.txt again when asked,
+sider.ini only when the game starts. A deploy that fails halfway (a file the game keeps open) puts back what it had
+written. map.txt and sider.ini get a <file>.bak-<date> copy before their first change
 of the day. Each deploy is recorded in <app data>/deploys/<id>: manifest.json lists every file it wrote, whether it
 existed and what it holds after the deploy (a hash), before/ keeps a copy of the ones that existed, staged/ the
 changes it installed. Undo puts the files back, newest deploy first, after checking that no other tool changed them
@@ -30,7 +32,8 @@ import hashlib
 import json
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
@@ -150,11 +153,14 @@ class _Journal:
         path.unlink()
 
 
-def _check(game_running: Callable[[], bool | None], unknown_ok: bool) -> None:
+def _check(game_running: Callable[[], bool | None], anyway: bool) -> None:
+    """anyway: the user was asked and wants to go on"""
+    if anyway:
+        return
     state = game_running()
     if state:
-        raise GameRunning("SP Football Life 2027 is running: close the game first.")
-    if state is None and not unknown_ok:
+        raise GameRunning("SP Football Life 2027 is running.")
+    if state is None:
         raise GameStateUnknown("Cannot tell whether SP Football Life 2027 is running.")
 
 
@@ -372,30 +378,62 @@ def _write_manifest(folder: Path, manifest: dict) -> None:
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _roll_back(home: Path, journal: _Journal) -> None:
+    """puts back what a failed deploy wrote and forgets it; what cannot be put back now stays recorded, for Undo"""
+    stuck = []
+    for entry in reversed(journal.files):
+        kept = journal.folder / "before" / entry["path"]
+        try:
+            if _hash(journal.paths.sider / entry["path"]) != _hash(kept):  # no copy kept: there was no file
+                _restore(journal.paths, journal.folder, entry)
+        except OSError:
+            stuck.append(entry)
+    if not stuck:
+        shutil.rmtree(journal.folder)
+        return
+    journal.files = stuck[::-1]
+    _finish(home, journal, journal.folder.name, [])
+    raise DeployError(
+        "It failed halfway, and these files could not be put back: "
+        + ", ".join(e["path"] for e in journal.files)
+        + ".\n\nClose the game, then Changes > Undo last deploy puts them back."
+    )
+
+
+@contextmanager
+def _recorded(paths: _Paths, home: Path) -> Iterator[_Journal]:
+    """the journal of a new deploy: all of it is written, or nothing"""
+    journal = _Journal(paths, Path(home) / "deploys" / _new_id())
+    journal.folder.mkdir(parents=True)
+    try:
+        yield journal
+    except Exception:
+        _roll_back(home, journal)
+        raise
+
+
 def deploy(
     game_dir: Path,
     staging: Staging,
     home: Path,
     game_running: Callable[[], bool | None] = process.game_running,
-    unknown_ok: bool = False,
+    anyway: bool = False,
     today: datetime.date | None = None,
 ) -> Deployment:
     if not staging.changes:
         raise DeployError("Nothing to deploy.")
-    _check(game_running, unknown_ok)
+    _check(game_running, anyway)
     paths = _Paths(game_dir)
     _check_slots(paths, staging)
-    deploy_id = _new_id()
-    journal = _Journal(paths, Path(home) / "deploys" / deploy_id)
-    journal.folder.mkdir(parents=True)
-    _install(paths, journal, staging)
-    _link(paths, journal, today or datetime.date.today())
     changes = [
         {"team_id": c.team_id, "team_name": c.team_name, "slot": c.slot, "kind": c.kind, "source": c.source}
         for c in staging.changes
     ]
-    result = _finish(home, journal, deploy_id, changes)
-    staging.keep_copy(journal.folder / "staged")  # for Re-apply after an Undo
+    with _recorded(paths, home) as journal:
+        _install(paths, journal, staging)
+        _link(paths, journal, today or datetime.date.today())
+        result = _finish(home, journal, journal.folder.name, changes)
+        staging.keep_copy(journal.folder / "staged")  # for Re-apply after an Undo
     staging.clear()
     return result
 
@@ -404,23 +442,21 @@ def relink(
     game_dir: Path,
     home: Path,
     game_running: Callable[[], bool | None] = process.game_running,
-    unknown_ok: bool = False,
+    anyway: bool = False,
     today: datetime.date | None = None,
     bring_back: bool = False,
 ) -> Deployment:
     """writes again the app's block in map.txt and its root in sider.ini (after a Mod Studio Build); bring_back: also
     for the folders set aside by use_map"""
-    _check(game_running, unknown_ok)
+    _check(game_running, anyway)
     paths = _Paths(game_dir)
-    deploy_id = _new_id()
-    journal = _Journal(paths, Path(home) / "deploys" / deploy_id)
-    journal.folder.mkdir(parents=True)
     back = [t for t, name in kitmap.all_app_folders(paths.kits) if name in paths.aside] if bring_back else []
-    if bring_back:
-        paths.aside.clear()
-        _write_aside(paths, journal)
-    _link(paths, journal, today or datetime.date.today())
-    return _finish(home, journal, deploy_id, [], brought_back=back)
+    with _recorded(paths, home) as journal:
+        if bring_back:
+            paths.aside.clear()
+            _write_aside(paths, journal)
+        _link(paths, journal, today or datetime.date.today())
+        return _finish(home, journal, journal.folder.name, [], brought_back=back)
 
 
 def _other_kits(paths: _Paths) -> list[tuple[int, str]]:
@@ -433,13 +469,11 @@ def use_map(game_dir: Path, home: Path) -> Deployment:
     """map.txt stays as it is and is what counts: the app's folders it does not name are set aside. Only the app's own
     list of them is written, which the game does not read: it may be running"""
     paths = _Paths(game_dir)
-    deploy_id = _new_id()
-    journal = _Journal(paths, Path(home) / "deploys" / deploy_id)
-    journal.folder.mkdir(parents=True)
     others = _other_kits(paths)
     paths.aside |= {name for _, name in others}
-    _write_aside(paths, journal)
-    return _finish(home, journal, deploy_id, [], set_aside=[t for t, _ in others])
+    with _recorded(paths, home) as journal:
+        _write_aside(paths, journal)
+        return _finish(home, journal, journal.folder.name, [], set_aside=[t for t, _ in others])
 
 
 def set_aside(game_dir: Path) -> int:
@@ -544,16 +578,27 @@ def _changed(paths: _Paths, manifests: list[dict]) -> list[str]:
     return sorted(rel for rel, after in expected.items() if _hash(paths.sider / rel) != after)
 
 
+def _restore(paths: _Paths, folder: Path, entry: dict) -> None:
+    """one file as it was before the deploy recorded in folder"""
+    target = paths.sider / entry["path"]
+    if entry["existed"]:
+        target.parent.mkdir(parents=True, exist_ok=True)  # an emptied kit folder may have been removed
+        shutil.copy2(folder / "before" / entry["path"], target)
+    else:
+        target.unlink(missing_ok=True)
+        _prune(target, {paths.kits, paths.sider / "livecpk", paths.sider})
+
+
+def _check_writable(paths: _Paths, manifests: list[dict]) -> None:
+    """raises OSError, before anything is put back, when a file cannot be written (the game may keep it open)"""
+    for path in {paths.sider / entry["path"] for m in manifests for entry in m["files"]}:
+        if path.is_file():
+            path.open("r+b").close()
+
+
 def _put_back(paths: _Paths, folder: Path, manifest: dict) -> None:
-    stop = {paths.kits, paths.sider / "livecpk", paths.sider}
     for entry in reversed(manifest["files"]):
-        target = paths.sider / entry["path"]
-        if entry["existed"]:
-            target.parent.mkdir(parents=True, exist_ok=True)  # an emptied kit folder may have been removed
-            shutil.copy2(folder / "before" / entry["path"], target)
-        else:
-            target.unlink(missing_ok=True)
-            _prune(target, stop)
+        _restore(paths, folder, entry)
     shutil.rmtree(folder / "before", ignore_errors=True)  # no longer needed: what stays is for Re-apply
     _write_manifest(folder, {**manifest, "undone": True})
 
@@ -562,7 +607,7 @@ def undo(
     game_dir: Path,
     home: Path,
     game_running: Callable[[], bool | None] = process.game_running,
-    unknown_ok: bool = False,
+    anyway: bool = False,
     to: str | None = None,
     force: bool = False,
 ) -> list[Deployment]:
@@ -576,12 +621,13 @@ def undo(
     if to not in ids:
         raise NothingToUndo("That deploy is already undone." if to else "Nothing to undo.")
     chosen = installed[: ids.index(to) + 1]
-    _check(game_running, unknown_ok)
+    _check(game_running, anyway)
     paths = _Paths(game_dir)
     manifests = [_manifest(_folder(home, d.id)) for d in chosen]
     changed = _changed(paths, manifests)
     if changed and not force:
         raise FilesChanged(changed)
+    _check_writable(paths, manifests)
     for d, m in zip(chosen, manifests):
         _put_back(paths, _folder(home, d.id), m)
     return chosen

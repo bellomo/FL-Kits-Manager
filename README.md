@@ -415,7 +415,11 @@ Changes → **Deploy to the game** (Ctrl+D) installs everything that is waiting,
   - **Clear history…** deletes the records of the deploys you tick (they can no longer be undone or re-applied; the
     game files are not touched). Ticking a deploy still installed ticks the older installed ones too: going back to
     them needs it;
-- the game must be closed (the app checks; when it cannot tell, it asks). Restart the game to see the changes.
+- better with the game closed: when it is running (or the app cannot tell) the app asks before going on, for Undo and
+  Re-apply too. With the game open, a kit is seen when the game loads it again (leave the match or Edit Mode and go
+  back in); a team that gets its first folder in `content\kits\FLKitsManager` also needs `map.txt` read again (key 0 in
+  the kitserver's overlay), and the first file in `livecpk\FLKitsManager` a restart, as `sider.ini` is read at the start;
+- a deploy that fails halfway, on a file the game keeps open for instance, puts back what it had written.
 
 A Mod Studio Build rewrites `map.txt` and can drop the app's block (another tool can do the same to `sider.ini`): the
 app then shows a bar with two choices:

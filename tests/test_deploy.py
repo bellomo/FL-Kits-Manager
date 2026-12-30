@@ -4,7 +4,8 @@
   change the copy) with the new texture, and the app's block at the end of map.txt points the team there.
 - A team whose kits come from the game files: the texture goes to livecpk/FLKitsManager/... and that root is put first
   in sider.ini.
-- Nothing is written while the game runs; map.txt and sider.ini get a .bak-<date> copy before their first change;
+- Nothing is written while the game runs, unless the user wants it anyway; a deploy that fails halfway puts back what
+  it had written; map.txt and sider.ini get a .bak-<date> copy before their first change;
   every file the deploy writes is recorded (with a copy of what was there) so that Undo can put it back.
 - A Mod Studio Build that rewrites map.txt drops the app's block: the status says so and relink writes it again.
 """
@@ -12,6 +13,7 @@
 import datetime
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -123,12 +125,80 @@ def test_a_later_deploy_changes_the_app_copy(game, home, tmp_path):
     assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEW  # the first change is kept
 
 
-def test_nothing_is_written_while_the_game_runs(game, home, tmp_path):
+def test_nothing_is_written_while_the_game_runs_without_the_users_word(game, home, tmp_path):
     make_game(game)
     s = stage(home, tmp_path, (186, "Bologna FC", "p1", NEW))
     with pytest.raises(deploy.GameRunning):
         run(game, home, s, running=True)
     assert not (sider(game) / "livecpk" / "FLKitsManager").exists() and len(s.changes) == 1
+    run(game, home, s, running=True, anyway=True)
+    assert app_texture(game, "u0186p1.ftex").read_bytes() == NEW
+    deploy.undo(game, home, game_running=lambda: True, anyway=True)
+    assert not app_texture(game, "u0186p1.ftex").exists()
+
+
+def in_use(monkeypatch, name, method="write_bytes"):
+    """the game keeps the files of that name open: they cannot be written (or deleted, with method="unlink")"""
+    real = getattr(Path, method)
+
+    def refuse(self, *a, **kw):
+        if self.name == name:
+            raise PermissionError(13, "Permission denied")
+        return real(self, *a, **kw)
+
+    monkeypatch.setattr(Path, method, refuse)
+
+
+def files(game):
+    """every file of the game, without the day's copies"""
+    return {p: p.read_bytes() for p in game.rglob("*") if p.is_file() and ".bak-" not in p.name}
+
+
+@pytest.mark.parametrize("locked", ["u73947p2.ftex", "map.txt", "sider.ini"])
+def test_a_deploy_that_fails_halfway_puts_everything_back(game, home, tmp_path, monkeypatch, locked):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p1", NEW)))
+    (sider(game) / "content" / "kits" / "map.txt").write_bytes(MAP.encode())  # the deploy has to write it again
+    before = files(game)
+    s = stage(home, tmp_path, (186, "Bologna FC", "p1", NEW), (73947, "Aalborg Boldspilklub", "p2", NEWER))
+    s.add(73947, "Aalborg Boldspilklub", "p1", tmp_path / "in_73947p2.ftex")
+    with monkeypatch.context() as m:
+        in_use(m, locked)
+        with pytest.raises(PermissionError):
+            run(game, home, s, running=True, anyway=True)
+    assert files(game) == before and len(s.changes) == 3  # still waiting for Deploy
+    assert not (sider(game) / "livecpk" / "FLKitsManager").exists()
+    assert len(deploy.history(home)) == 1
+    run(game, home, s)  # the game closed
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEWER
+
+
+def test_what_a_failed_deploy_cannot_put_back_is_left_to_undo(game, home, tmp_path, monkeypatch):
+    make_game(game)
+    before = files(game)
+    s = stage(home, tmp_path, (186, "Bologna FC", "p1", NEW))
+    with monkeypatch.context() as m:
+        in_use(m, "sider.ini")
+        in_use(m, "u0186p1.ftex", "unlink")
+        with pytest.raises(deploy.DeployError, match="Undo last deploy"):
+            run(game, home, s)
+    assert app_texture(game, "u0186p1.ftex").is_file() and len(s.changes) == 1
+    deploy.undo(game, home, game_running=lambda: False)
+    assert files(game) == before
+
+
+def test_undo_with_a_file_in_use_changes_nothing(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (186, "Bologna FC", "p1", NEW)))
+    before = files(game)
+    ini = sider(game) / "sider.ini"
+    ini.chmod(0o444)
+    with pytest.raises(PermissionError):
+        deploy.undo(game, home, game_running=lambda: True, anyway=True)
+    ini.chmod(0o644)
+    assert files(game) == before and not deploy.history(home)[0].undone
+    deploy.undo(game, home, game_running=lambda: False)
+    assert ini.read_bytes() == INI.encode()
 
 
 def test_unknown_game_state_needs_the_users_word(game, home, tmp_path):
@@ -136,7 +206,7 @@ def test_unknown_game_state_needs_the_users_word(game, home, tmp_path):
     s = stage(home, tmp_path, (186, "Bologna FC", "p1", NEW))
     with pytest.raises(deploy.GameStateUnknown):
         run(game, home, s, running=None)
-    run(game, home, s, running=None, unknown_ok=True)
+    run(game, home, s, running=None, anyway=True)
     assert app_texture(game, "u0186p1.ftex").read_bytes() == NEW
 
 

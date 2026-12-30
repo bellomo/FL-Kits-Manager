@@ -179,6 +179,15 @@ def _listing(lines: list[str]) -> str:
     return "\n".join(lines[:LISTED] + more)
 
 
+# asked before a change to the game files while the game runs: what it shows at once, and what it does not
+_RUNNING = (
+    "The kits already loaded change only when the game loads them again: leave the match or Edit Mode and go back in. "
+    "For a team that gets its first kit folder of the app, also press 0 in the kitserver's overlay (reload map). The "
+    "first kit, crest or logo that goes to livecpk needs a restart of the game.\n\nDo not do it during a match or "
+    "while the game is loading."
+)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, game_dir: Path | None = None):
         super().__init__()
@@ -1002,18 +1011,19 @@ class MainWindow(QMainWindow):
         what = _waiting(changes)
         question = (
             f"Install {what} in the game?\n\n{listing}\n\n"
-            "The game must be closed. Changes > Undo last deploy puts back the files as they were."
+            "Better with the game closed: if it is running, you are asked first. "
+            "Changes > Undo last deploy puts back the files as they were."
         )
         if not self._ask(question):
             return
         done = self._game_op(
             "Deploy",
-            lambda unknown_ok: deploy.deploy(
+            lambda anyway: deploy.deploy(
                 self.game_dir,
                 self.staging,
                 settings.home(),
                 game_running=process.game_running,
-                unknown_ok=unknown_ok,
+                anyway=anyway,
             ),
         )
         if done:
@@ -1035,8 +1045,8 @@ class MainWindow(QMainWindow):
     def _undo(self, to: str | None) -> list | None:
         """undoes the deploys down to `to`; asks before putting back files another tool changed since"""
 
-        def op(unknown_ok: bool):
-            run = functools.partial(deploy.undo, self.game_dir, settings.home(), process.game_running, unknown_ok, to)
+        def op(anyway: bool):
+            run = functools.partial(deploy.undo, self.game_dir, settings.home(), process.game_running, anyway, to)
             try:
                 return run()
             except deploy.FilesChanged as e:
@@ -1111,7 +1121,7 @@ class MainWindow(QMainWindow):
 
     def use_map(self) -> None:
         """the user's map.txt is what counts, not the kits the app installed"""
-        done = self._game_op("Reload map.txt", lambda unknown_ok: deploy.use_map(self.game_dir, settings.home()))
+        done = self._game_op("Reload map.txt", lambda anyway: deploy.use_map(self.game_dir, settings.home()))
         if done:
             self._after_game_change(
                 "map.txt read again: the kits it gives are the ones used. Undo last deploy goes back."
@@ -1120,11 +1130,11 @@ class MainWindow(QMainWindow):
     def relink(self, bring_back: bool = False) -> None:
         done = self._game_op(
             "Re-apply",
-            lambda unknown_ok: deploy.relink(
+            lambda anyway: deploy.relink(
                 self.game_dir,
                 settings.home(),
                 game_running=process.game_running,
-                unknown_ok=unknown_ok,
+                anyway=anyway,
                 bring_back=bring_back,
             ),
         )
@@ -1132,7 +1142,8 @@ class MainWindow(QMainWindow):
             self._after_game_change("Links to the app's kits written again. Restart the game to see them.")
 
     def _game_op(self, name: str, op: Callable[[bool], deploy.Deployment]) -> deploy.Deployment | None:
-        """runs a change to the game files; asks the user when it cannot tell whether the game is running"""
+        """runs a change to the game files; asks the user when the game is running, or may be"""
+        running = False
         try:
             try:
                 return op(False)
@@ -1140,10 +1151,16 @@ class MainWindow(QMainWindow):
                 if not self._ask(f"{e}\n\nIs the game closed? Go on only if it is."):
                     return None
                 return op(True)
+            except deploy.GameRunning as e:
+                running = True
+                if not self._ask(f"{e}\n\n{_RUNNING}\n\nGo on anyway?"):
+                    return None
+                return op(True)
         except deploy.DeployError as e:
             QMessageBox.warning(self, APP_NAME, str(e))
         except OSError as e:
-            QMessageBox.warning(self, APP_NAME, f"{name} failed: {e.strerror or e}")
+            hint = "\n\nThe game may be using the file: close it and try again." if running else ""
+            QMessageBox.warning(self, APP_NAME, f"{name} failed: {e.strerror or e}{hint}")
         return None
 
     def _after_game_change(self, message: str) -> None:

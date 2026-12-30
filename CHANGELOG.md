@@ -2,6 +2,13 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.10.0
+
+- **Deploy while the game is running**: the app no longer refuses, it asks, and says what is seen at once and what needs the
+  game restarted. The same for Undo and Re-apply.
+- **A deploy that fails halfway puts back what it had written** (a file that the game keeps open, say): before, the game was left
+  with half of it and the deploy history could not be read. Undo checks first that every file can be written.
+
 ## 0.9.0
 
 - **Kits from** finds a team's other kits in the folders of `content\kits`, by the team's name, and no longer in the comments of

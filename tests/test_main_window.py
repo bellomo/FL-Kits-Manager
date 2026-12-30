@@ -400,14 +400,35 @@ def test_deploy_cancelled(qtbot, game, tmp_path, dialogs, closed_game):
     assert not app_texture(game).exists() and len(w.staging.changes) == 1
 
 
-def test_deploy_while_the_game_runs(qtbot, game, tmp_path, dialogs, closed_game):
+def test_deploy_while_the_game_runs_asks_the_user(qtbot, game, tmp_path, dialogs, closed_game):
     w = bologna(qtbot, game)
     dialogs.file = str(new_texture(tmp_path))
     w.page.cards[0].replace_button.click()
     closed_game["running"] = True
+    dialogs.answers = [True, False]  # install: yes; with the game running: no
     w.deploy_action.trigger()
-    assert dialogs.warnings == ["SP Football Life 2027 is running: close the game first."]
-    assert not app_texture(game).exists() and len(w.staging.changes) == 1
+    assert dialogs.asked[1].startswith("SP Football Life 2027 is running.") and "Go on anyway?" in dialogs.asked[1]
+    assert not app_texture(game).exists() and len(w.staging.changes) == 1 and dialogs.warnings == []
+    w.deploy_action.trigger()  # yes and yes
+    assert app_texture(game).read_bytes() == NEW and w.staging.changes == []
+
+
+def test_a_file_the_running_game_keeps_open_says_to_close_it(qtbot, game, tmp_path, dialogs, closed_game, monkeypatch):
+    w = bologna(qtbot, game)
+    dialogs.file = str(new_texture(tmp_path))
+    w.page.cards[0].replace_button.click()
+    closed_game["running"] = True
+
+    def in_use(*a, **k):
+        if not k["anyway"]:
+            raise deploy.GameRunning("SP Football Life 2027 is running.")
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(deploy, "deploy", in_use)
+    w.deploy_action.trigger()
+    assert dialogs.warnings == [
+        "Deploy failed: Permission denied\n\nThe game may be using the file: close it and try again."
+    ]
 
 
 def test_deploy_when_the_game_state_is_unknown_asks_the_user(qtbot, game, tmp_path, dialogs, closed_game):
@@ -493,7 +514,9 @@ def test_go_back_while_the_game_runs(qtbot, game, tmp_path, dialogs, closed_game
     w = bologna(qtbot, game)
     (first,) = deploy_textures(w, tmp_path, NEW)
     closed_game["running"] = True
+    dialogs.answers = [True, False]  # undo: yes; with the game running: no
     assert not w.go_back(first.id) and app_texture(game).read_bytes() == NEW
+    assert w.go_back(first.id) and not app_texture(game).exists()
 
 
 def test_go_back_without_a_game(qtbot, game, tmp_path, dialogs, closed_game):
@@ -592,29 +615,39 @@ def test_only_sider_ini_lost_leaves_no_map_to_read_again(qtbot, game, tmp_path, 
     assert w.relink_button.isVisibleTo(w) and not w.use_map_button.isVisibleTo(w)
 
 
-def test_undo_and_reapply_while_the_game_runs_change_nothing(qtbot, game, tmp_path, dialogs, closed_game):
+def test_undo_and_reapply_while_the_game_runs_ask_the_user(qtbot, game, tmp_path, dialogs, closed_game):
     w = bologna(qtbot, game)
     dialogs.file = str(new_texture(tmp_path))
     w.page.cards[0].replace_button.click()
     w.deploy_action.trigger()
     closed_game["running"] = True
+    dialogs.answers = [True, False, False]  # undo: yes, with the game running: no; the links with it running: no
     w.undo_action.trigger()
     w.relink_action.trigger()
     assert app_texture(game).read_bytes() == NEW and len(deploy.history(settings.home())) == 1
-    assert dialogs.warnings == ["SP Football Life 2027 is running: close the game first."] * 2
+    assert sum("Go on anyway?" in q for q in dialogs.asked) == 2
+    w.undo_action.trigger()  # yes and yes
+    assert not app_texture(game).exists() and dialogs.warnings == []
 
 
-def test_an_error_while_deploying_is_shown(qtbot, game, tmp_path, dialogs, closed_game, monkeypatch):
+@pytest.mark.parametrize(
+    "error, said",
+    [
+        (PermissionError("access denied"), "Deploy failed: access denied"),
+        (deploy.DeployError("Bologna FC: the kit folder is gone."), "Bologna FC: the kit folder is gone."),
+    ],
+)
+def test_an_error_while_deploying_is_shown(qtbot, game, tmp_path, dialogs, closed_game, monkeypatch, error, said):
     w = bologna(qtbot, game)
     dialogs.file = str(new_texture(tmp_path))
     w.page.cards[0].replace_button.click()
 
     def broken(*a, **k):
-        raise PermissionError("access denied")
+        raise error
 
     monkeypatch.setattr(deploy, "deploy", broken)
     w.deploy_action.trigger()
-    assert dialogs.warnings == ["Deploy failed: access denied"]
+    assert dialogs.warnings == [said]
 
 
 # --- importing kit packs ---------------------------------------------------------------------------------------------

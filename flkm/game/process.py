@@ -1,4 +1,4 @@
-"""Whether the game is running: the app writes into the game folder only while the game is closed."""
+"""Whether the game is running: the app asks before it writes into the game folder while it runs."""
 
 import subprocess
 
