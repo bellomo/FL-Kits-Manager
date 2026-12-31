@@ -1879,6 +1879,71 @@ def test_export_error(qtbot, game, exporting, monkeypatch):
     assert exporting["warnings"] == ["The kits could not be exported: disk full"]
 
 
+# --- exporting kits for Football Manager -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def for_fm(monkeypatch, tmp_path, exporting):
+    """the dialog accepted with Bologna and Inter checked; the export is a fake, `during` is called while it works"""
+    state = exporting | {"folder": str(tmp_path / "fm"), "during": lambda: None, "made": None, "asked": []}
+
+    def fake(cat, teams, out, kinds, ids, tell, stop, jobs):
+        state["asked"].append(([t.name for t in teams], out, kinds, stop))
+        tell(1, 2)
+        state["during"]()
+        if state["made"] is None:
+            raise OSError("disk full")
+        return state["made"]
+
+    monkeypatch.setattr(main_window.fm_export, "export", fake)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: state["folder"])
+    return state
+
+
+def test_export_for_football_manager(qtbot, game, for_fm):
+    w, seen = make_window(qtbot, game_dir=export_game(game)), []
+    for_fm["made"] = main_window.fm_export.Exported(1, 4, ["Inter"], ["186 Bologna FC, away: not whole"])
+    for_fm["during"] = lambda: seen.append((w.statusBar().currentMessage(), w.export_fm_action.isEnabled()))
+    w.export_fm_action.trigger()
+    assert seen == [("Kits for Football Manager: 1 of 2 teams", False)]  # one at a time
+    assert for_fm["infos"] == [
+        f"4 pictures of 1 team are in {for_fm['folder']}.\n\nLeft out (no kits in the game): Inter."
+        "\n\nNot made:\n186 Bologna FC, away: not whole"
+    ]
+    assert for_fm["asked"][0][:3] == (["Bologna FC", "Inter"], for_fm["folder"], ("2d", "3d"))
+    assert w.export_fm_action.isEnabled()
+
+
+def test_export_for_football_manager_without_trouble_says_only_where_it_is(qtbot, game, for_fm):
+    w = make_window(qtbot, game_dir=export_game(game))
+    for_fm["made"] = main_window.fm_export.Exported(2, 8)
+    w.export_for_fm()
+    assert for_fm["infos"] == [f"8 pictures of 2 teams are in {for_fm['folder']}."]
+
+
+def test_export_for_football_manager_failed(qtbot, game, for_fm):
+    w = make_window(qtbot, game_dir=export_game(game))
+    w.export_for_fm()
+    assert for_fm["warnings"] == ["The kits could not be exported: disk full"] and w.export_fm_action.isEnabled()
+
+
+def test_export_for_football_manager_cancelled(qtbot, game, for_fm, monkeypatch):
+    w = make_window(qtbot, game_dir=export_game(game))
+    for_fm["folder"] = ""
+    w.export_for_fm()
+    monkeypatch.setattr(ExportDialog, "exec", lambda dialog: QDialog.Rejected)
+    w.export_for_fm()
+    assert for_fm["asked"] == []
+
+
+def test_closing_the_app_while_exporting_for_football_manager_asks(qtbot, game, for_fm, dialogs):
+    w, seen = make_window(qtbot, game_dir=export_game(game)), []
+    dialogs.answers = [False, True]
+    for_fm["during"] = lambda: seen.extend((w.close(), for_fm["asked"][0][3].is_set()) for _ in range(2))
+    w.export_for_fm()
+    assert seen == [(False, False), (True, True)] and "being exported" in dialogs.asked[0]
+
+
 # --- saving kits without Deploy, editing a version again -------------------------------------------------------------
 
 

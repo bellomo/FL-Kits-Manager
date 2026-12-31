@@ -161,3 +161,18 @@ def test_cli_runs_the_fm_command_without_a_window(monkeypatch):
     seen = []
     monkeypatch.setattr(fm_cli, "main", lambda argv: seen.append(argv) or 0)
     assert cli.main(["fm", "scan"]) == 0 and seen == [["scan"]]
+
+
+def test_export_makes_the_kits_for_football_manager(italy, clubs, ids, tmp_path):
+    """the sure pairs of the table are named by FM id; a team without kits is said"""
+    out = tmp_path / "fm"
+    code, said = run("export", "--game", italy, "--ids", ids, "--out", out, "--format", "3d", "--jobs", 1)
+    assert code == 0 and said == ["4 of 4 teams", "no kits in the game: Lost", f"3 images of 3 teams: {out}"]
+    names = sorted(p.name for p in out.rglob("*.png"))
+    assert names == ["10_home_3d.png", "20_home_3d.png", "Sampdoria Genova_home_3d.png"]
+
+
+def test_export_of_a_kit_that_cannot_be_read(italy, tmp_path):
+    (italy / "SiderAddons/content/kits/fan/1/p1/u1p1.ftex").write_bytes(b"no")
+    code, said = run("export", "--game", italy, "--team", 1, "--out", tmp_path / "fm", "--format", "3d")
+    assert code == 1 and said[1].startswith("not made: 1 Bologna FC, home: ")

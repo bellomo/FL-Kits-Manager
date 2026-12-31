@@ -64,3 +64,12 @@ def test_collars_are_measured_once_and_the_shirt_shows_them(files, home):
     assert red.sum() > 5 * yellow.sum() > 0
     rows, columns = np.nonzero(yellow)  # at the neck
     assert rows.max() < picture.height / 4 and abs(np.median(columns) - picture.width / 2) < picture.width / 20
+
+
+def test_a_shirt_as_a_football_manager_kit_image(files):
+    """a 420 square with the shirt where the FC'12 template has it (but the neck, made up here)"""
+    shirt.measured(files, [1])
+    picture = shirt.fm_image(Image.new("RGB", (2048, 2048), RED), 1)
+    assert picture.size == (420, 420) and picture.mode == "RGBA" and picture.getpixel((0, 0))[3] == 0
+    solid, template = (a[70:] for a in (np.asarray(picture)[..., 3] > 127, fm.silhouette(420)))
+    assert (solid & template).sum() > 0.97 * (solid | template).sum()

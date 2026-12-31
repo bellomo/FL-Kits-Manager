@@ -2,6 +2,12 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.11.0
+
+- **Export kits for Football Manager** (File menu, and `fm export`): the kits the teams wear in the game become pictures for FM. **2D**:
+  a PNG of 420 x 420 for each shirt, on a transparent background, on the FC'12 template. **3D**: whole kits for FM27 (2048 x 2048).
+  With a table of FM ids the command names them by id and writes the `config.xml` FM reads.
+
 ## 0.10.0
 
 - **Deploy while the game is running**: the app no longer refuses, it asks, and says what is seen at once and what needs the

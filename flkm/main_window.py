@@ -12,6 +12,7 @@ import functools
 import io
 import os
 import shutil
+import threading
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -45,6 +46,7 @@ from flkm import (
     claude_run,
     deploy,
     export,
+    fm_export,
     kit_sources,
     kit_versions,
     logo_pack,
@@ -190,6 +192,8 @@ _RUNNING = (
 
 
 class MainWindow(QMainWindow):
+    fm_said = Signal(int, int)  # from a thread: teams exported for Football Manager, of how many
+
     def __init__(self, game_dir: Path | None = None):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} {flkm.__version__}")
@@ -272,6 +276,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.kits_progress_button)
         self.fantasy_window: FantasyWindow | None = None
         self.poster_window: PosterWindow | None = None
+        self.fm_stop: threading.Event | None = None  # while kits are exported for Football Manager: ends it
         self.fantasy_button = QPushButton()  # how far the fantasy kits are: opens their page
         self.fantasy_button.setFlat(True)
         self.fantasy_button.setToolTip("The fantasy kits: click to see each team, and to accept the kits made")
@@ -290,6 +295,11 @@ class MainWindow(QMainWindow):
         menu.addAction(self.game_action)
         menu.addAction(self.reload_action)
         menu.addAction(self.export_action)
+        self.export_fm_action = QAction("Export kits for &Football Manager…", self, enabled=False)
+        self.export_fm_action.setStatusTip(
+            "The kits of the teams, leagues or nations chosen as pictures for Football Manager, 2D and 3D, in a folder"
+        )
+        menu.addAction(self.export_fm_action)
         menu.addSeparator()
         menu.addAction(self.quit_action)
         fantasy_menu = self.menuBar().addMenu("Fa&ntasy")
@@ -380,6 +390,8 @@ class MainWindow(QMainWindow):
         self.import_folder_action.triggered.connect(self.import_folder)
         self.import_zip_action.triggered.connect(self.import_zip)
         self.export_action.triggered.connect(self.export_kits)
+        self.export_fm_action.triggered.connect(self.export_for_fm)
+        self.fm_said.connect(self._fm_progress)
         self.deploy_action.triggered.connect(self.deploy_changes)
         self.discard_action.triggered.connect(self.discard_changes)
         self.undo_action.triggered.connect(self.undo_deploy)
@@ -705,6 +717,45 @@ class MainWindow(QMainWindow):
             names = ", ".join(t.name for t in done.skipped)
             text += f"\n\nLeft out (their kits are in the game's own files): {names}."
         QMessageBox.information(self, APP_NAME, text)
+
+    def export_for_fm(self) -> None:
+        """the kits of the teams checked as pictures for Football Manager, in a folder chosen (fm_export.py)"""
+        dialog = ExportDialog(self.catalog, self, fm=True)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Folder for the Football Manager kits", "")
+        if not folder:
+            return
+        cat, kinds, stop = self.catalog, dialog.formats(), threading.Event()
+        teams = export.chosen_teams(cat.teams, team_ids=dialog.team_ids())
+        self.fm_stop = stop
+        self.export_fm_action.setEnabled(False)
+        self._fm_progress(0, len(teams))
+
+        def over(message: str) -> None:
+            self.fm_stop = None
+            self.export_fm_action.setEnabled(self.catalog is not None)
+            self.statusBar().showMessage(message)
+
+        def done(made: fm_export.Exported) -> None:
+            text = f"{made.images} pictures of {_teams(made.teams)} are in {folder}."
+            over(text)
+            if made.skipped:
+                text += f"\n\nLeft out (no kits in the game): {', '.join(made.skipped)}."
+            if made.notes:
+                text += "\n\nNot made:\n" + "\n".join(made.notes)
+            QMessageBox.information(self, APP_NAME, text)
+
+        def failed(message: str) -> None:
+            over("The kits were not exported.")
+            QMessageBox.warning(self, APP_NAME, f"The kits could not be exported: {message}")
+
+        run_in_thread(
+            lambda: fm_export.export(cat, teams, folder, kinds, None, self.fm_said.emit, stop, _workers()), done, failed
+        )
+
+    def _fm_progress(self, done: int, total: int) -> None:
+        self.statusBar().showMessage(f"Kits for Football Manager: {done} of {_teams(total)}")
 
     def import_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Folder of a kit or logo pack", "")
@@ -1190,6 +1241,7 @@ class MainWindow(QMainWindow):
         self.import_folder_action.setEnabled(open_game)
         self.import_zip_action.setEnabled(open_game)
         self.export_action.setEnabled(open_game)
+        self.export_fm_action.setEnabled(open_game and self.fm_stop is None)
         self.pending_label.setText(f"{_waiting(self.staging.changes)} waiting for Deploy")
         self.pending_label.setVisible(waiting > 0)
         state = deploy.status(self.game_dir) if open_game else deploy.Status(False, False)
@@ -1610,6 +1662,11 @@ class MainWindow(QMainWindow):
             return
         if question:
             w.stop.set()
+        if self.fm_stop:
+            if not self._ask("Kits are being exported for Football Manager. Close the app and stop them?"):
+                event.ignore()
+                return
+            self.fm_stop.set()
         posters = self.poster_window
         if posters and posters.stage == "running":
             if not self._ask("Posters are being made. Close the app and stop them?"):

@@ -196,6 +196,18 @@ def _relief(z, here):
 def shirt(texture: Image.Image, collar: int, step: int = 1) -> Image.Image:
     """the shirt from the front, RGBA, cropped; the collar is one `measured` has measured. step: one pixel in so many,
     for a small picture (faster; with a texture smaller by as much)"""
+    im = _drawn(texture, collar, step)
+    return im.crop(im.getchannel("A").getbbox())
+
+
+def fm_image(texture: Image.Image, collar: int) -> Image.Image:
+    """the same shirt as a Football Manager kit image: a 420 square, the shirt where the FC'12 template has it, on a
+    transparent background"""
+    return _drawn(texture, collar, 1).resize((fm.SIZE, fm.SIZE), Image.LANCZOS)
+
+
+def _drawn(texture: Image.Image, collar: int, step: int) -> Image.Image:
+    """the shirt on the whole square of the template"""
     uv, mask, shade = (m[::step, ::step] for m in _maps())
     k = texture.width / fm.TEXELS
     plain = np.asarray(texture.convert("RGB"), float)
@@ -215,5 +227,4 @@ def shirt(texture: Image.Image, collar: int, step: int = 1) -> Image.Image:
     out = 0.94 * lin * np.exp(1.7 * s)[..., None] + 0.050 * np.clip(0.35 + 3.2 * s, 0, 1.6)[..., None]
     img = np.clip(out, 0, 1) ** (1 / 1.6) * 255
     img[box] = np.where(inside[..., None], img[box] * 0.5, img[box])
-    im = Image.fromarray(np.dstack([img, alpha * 255]).clip(0, 255).astype(np.uint8), "RGBA")
-    return im.crop(im.getchannel("A").getbbox())
+    return Image.fromarray(np.dstack([img, alpha * 255]).clip(0, 255).astype(np.uint8), "RGBA")

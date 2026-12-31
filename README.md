@@ -392,6 +392,17 @@ Only the kits in the game now are exported (deployed ones, not the ones waiting 
 are in the game's own files (no kit folder, shown grey) are left out: the other game has them already. The
 game is only read.
 
+**File > Export kits for Football Manager…** makes pictures of the kits instead, in a folder you choose. Check the teams, whole
+leagues or nations (also the teams with the game's own kits) and what to make:
+
+- **2D kits**: `2D\<country>\<league>\<team>\<team>_home.png`, a PNG of 420 x 420 for each kit, the shirt from the front on a
+  transparent background, on the FC'12 template most FM kit packs use;
+- **3D kits of FM27**: `3D\...\<team>_home_3d.png`, 2048 x 2048, with the shirt, the shorts and the socks. Not for FM26 or older: their
+  layout is another. The collar is exact for the 25 collars most kits wear; the others have the strip of the plainest one.
+
+The kits are `home`, `away`, `third`, `gk_home`, `gk_away`, `gk_third`; a fourth kit is `kit4`. FM needs to know which club each picture is
+for: write a `config.xml`, or use the [`fm export`](#fm-packs) command with a table of FM ids, which writes it.
+
 <a id="what-the-app-writes"></a>
 
 ### ✍️ Deploy and what the app writes
@@ -592,6 +603,7 @@ The `fm` command works on whole packs, where `kits` makes one team. The game is 
 | `ids` | pairs the game's teams with FM clubs by name, league by league, and says the pairs to look at. `--clubs`: one or more tables of FM clubs (tab-separated: `country`, `comp`, `league`, `fm_id`, `name`), which you provide; `--review`: your decisions (`fl_id`, `fm_id`, `decision`: `ok` or `no`); `--manual`: pairs made by hand, a table like the one written |
 | `scan` | finds a pack's 3D kits (its `config.xml` files, or images named `<FM id>_home_3d.png`) and the teams they are for; writes a list (`fl_id`, `slot`, `image`) to look at and correct, or to write by hand for a pack without ids. Only the sure pairs, unless `--check` |
 | `build` | converts every team of the list: a copy of the kit folder the game uses now with the new kits put in, as `kits --team-folder` does. `--layout fm27-3d` (default) or `fm24-3d`, `--country`, `--league`, `--team` only some, `--jobs N` processes. Writes `<out>\<country>\<league>\<team>`, `<out>\map.txt` (the lines to add at the end of the game's `map.txt` once `<out>` is in `content\kits`) and `<out>\notes.txt`; teams built there before stay. A team with the game's own kits is left as it is; one with no kits at all is made with `--model <team id>`: the folder of that team is the model, with this team's kits only |
+| `export` | the other way round: the kits the game's teams wear as pictures for FM, as [Export kits for Football Manager](#export) makes them. `--format 2d`, `3d` or `both` (default); `--country`, `--league`, `--team` only some; `--ids`: the table of the step `ids`, to name the pictures by FM id and write a `config.xml` in each team's folder (only the sure pairs): the folder then goes as it is into FM's `graphics` folder |
 | `measure` | measures a template of 2D kit images the app does not know, from a folder of many of them (`--pack`): outline, folds and landmarks (`.npz` and the folds as `.png`), to add it to `fm_templates.py` |
 
 The exit code is also 1 when a team of the list was not made.
@@ -804,7 +816,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/competition_page.py` | Competition page: the three variants of its logo on light and dark, Replace logo… |
 | `flkm/photo_kit_dialog.py` | Kits from photos dialog: photos added, dropped or pasted in boxes, kits made in the background, current and new |
 | `flkm/export.py` | Export kits: the teams chosen by team, league or nation, their kit folders and `map.txt` lines in one zip |
-| `flkm/export_dialog.py` | Export kits dialog: teams by federation, nation and league with check boxes |
+| `flkm/export_dialog.py` | Export kits dialog: teams by federation, nation and league with check boxes; for Football Manager, the kinds of image too |
+| `flkm/fm_export.py` | Export kits for Football Manager: 2D kit images and FM27 3D kits, a folder for each team, `config.xml` |
 | `flkm/import_dialog.py` | Import dialog: the pack's team folders by country and league, the game team of each one, Choose team… |
 | `flkm/logo_import_dialog.py` | Logo import dialog: the pack's logos, a picture of each, where it goes, Choose… |
 | `flkm/pack.py` | Kit packs (folder or zip): team folders, their kits, map lines; matching with the game's teams |
@@ -845,7 +858,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/photokit/fm.py` | FM mapping: the shirt's front from a Football Manager kit image by a fixed map; which images are of the template (their folds in `fm_folds.png`) |
 | `flkm/photokit/fm_templates.py` | FM mapping: images of other FM templates (the wide one, folds in `fm_wide_folds.png`) known by their shape and laid on FC'12 by a warp through matching landmarks |
 | `flkm/photokit/fm_measure.py` | `fm measure`: the outline, folds and landmarks of a new FM image template, from many of its images |
-| `flkm/photokit/fm3d.py` | `kits --method fm27-3d/fm24-3d`: Football Manager 3D kits converted to the game's texture by a fixed pixel map per FM version (`fm3d_fm27.npz`, `fm3d_fm24.npz`) |
+| `flkm/photokit/fm3d.py` | `kits --method fm27-3d/fm24-3d`: Football Manager 3D kits converted to the game's texture by a fixed pixel map per FM version (`fm3d_fm27.npz`, `fm3d_fm24.npz`); the game's texture to an FM27 3D kit (`fm3d_to_fm27.npz`) |
 | `flkm/photokit/kitfolder.py` | A new texture as a whole kitserver kit (every method): fonts that read, the kit's colours in `config.txt`, a kit the team has not got made from the nearest one; `kits --team-folder` |
 | `flkm/photokit/uvraster.py` | Pixel mapping: the game's kit models in texture space and in a front or back view |
 | `flkm/photokit/outline.py` | Pixel mapping: a shirt's outline and landmarks (neck, shoulders, sleeve tips, armpits, hem) |

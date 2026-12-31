@@ -54,3 +54,29 @@ def test_only_square_3d_textures(size):
 
 def test_a_3d_texture_passes_the_check():
     fm3d.check(Image.new("RGBA", (1024, 1024)))
+
+
+# --- the other way round: the game's texture -> an FM27 3D kit
+
+
+def test_a_plain_texture_gives_a_plain_fm_kit():
+    out = fm3d.to_fm(Image.new("RGB", (1024, 1024), RED))
+    assert out.size == (2048, 2048) and out.mode == "RGB"
+    assert (np.asarray(out) == RED).all()
+
+
+def test_an_fm_kit_made_here_and_converted_back_is_the_texture_again():
+    """the two maps were measured apart: on the shirt's front each place comes back near itself (32 pixels of 2048)"""
+    y, x = np.mgrid[0:2048, 0:2048]
+    texture = Image.fromarray(np.dstack([x // 8, y // 8, np.zeros_like(x)]).astype(np.uint8), "RGB")
+    back = np.asarray(fm3d.convert(fm3d.to_fm(texture), "fm27-3d")).astype(int)
+    front = np.abs(back - np.asarray(texture).astype(int))[1200:1800, 750:1300]
+    assert np.percentile(front, 95) <= 4
+
+
+def test_each_collar_has_its_own_strip():
+    """a collar that was not measured has the strip of collar 1"""
+    one, two, other = (fm3d.fm_map(n)[0] for n in (1, 2, 99))
+    changed = np.argwhere(one != two)
+    assert len(changed) > 1000 and (changed.min(0) >= (1060, 900)).all() and (changed.max(0) <= (1460, 1700)).all()
+    assert (one == other).all()

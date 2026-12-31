@@ -1,10 +1,12 @@
 """The Export kits dialog: the teams by federation, country and league, each with a check box; checking a federation,
 a country or a league checks all its teams. Teams whose kits are in the game's own files (no kitserver folder) are
-grey: they are left out of the zip."""
+grey: they are left out of the zip. For Football Manager (fm_export.py) every team will do, and the kinds of image are
+chosen too."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -25,11 +27,26 @@ HELP = (
     "folder) and map.txt with their lines (to add to SiderAddons\\content\\kits\\map.txt)."
 )
 
+FM_HELP = (
+    "Check the teams to export, or a whole nation or league: each kit they wear in the game becomes a picture for "
+    "Football Manager, in a folder for each team."
+)
+FM_FORMATS = {  # fm_export.FORMATS -> what the box says, and its tooltip
+    "2d": ("2D kits (420 px, transparent)", "The shirt from the front on a transparent background: the FC'12 template"),
+    "3d": (
+        "3D kits of FM27 (2048 px)",
+        "The whole kit as FM27 wears it: shirt, shorts and socks in one square texture",
+    ),
+}
+
 
 class ExportDialog(QDialog):
-    def __init__(self, catalog, parent: QWidget | None = None):
+    """fm: for Football Manager, not the zip"""
+
+    def __init__(self, catalog, parent: QWidget | None = None, fm: bool = False):
         super().__init__(parent)
-        self.setWindowTitle("Export kits")
+        self.fm = fm
+        self.setWindowTitle("Export kits for Football Manager" if fm else "Export kits")
         self.resize(520, 640)
         self.catalog = catalog
         self.tree = QTreeWidget()
@@ -44,11 +61,11 @@ class ExportDialog(QDialog):
                     for team in teams:
                         self.teams.append(self._team(group, team))
         self.tree.itemChanged.connect(self.update_count)
-        help_text = QLabel(HELP)
+        help_text = QLabel(FM_HELP if fm else HELP)
         help_text.setWordWrap(True)
         self.count = QLabel()
         self.export_button = QPushButton("Export…")
-        self.export_button.setToolTip("Choose where to save the zip")
+        self.export_button.setToolTip("Choose the folder for the pictures" if fm else "Choose where to save the zip")
         self.export_button.setDefault(True)
         self.export_button.clicked.connect(self.accept)
         cancel = QPushButton("Cancel")
@@ -61,6 +78,13 @@ class ExportDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(help_text)
         layout.addWidget(self.tree)
+        self.format_boxes = {}
+        for kind, (text, tip) in FM_FORMATS.items() if fm else ():
+            self.format_boxes[kind] = box = QCheckBox(text)
+            box.setToolTip(tip)
+            box.setChecked(True)
+            box.toggled.connect(self.update_count)
+            layout.addWidget(box)
         layout.addLayout(bottom)
         self.update_count()
 
@@ -75,7 +99,7 @@ class ExportDialog(QDialog):
         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
         item.setCheckState(0, Qt.Unchecked)
         item.setData(0, _TEAM_ID, team.id)
-        if export.kit_folder(self.catalog, team.id) is None:
+        if not self.fm and export.kit_folder(self.catalog, team.id) is None:
             item.setForeground(0, QBrush(QColor("gray")))
             item.setToolTip(0, NO_FOLDER)
         return item
@@ -84,8 +108,16 @@ class ExportDialog(QDialog):
         """the teams checked"""
         return [i.data(0, _TEAM_ID) for i in self.teams if i.checkState(0) == Qt.Checked]
 
+    def formats(self) -> tuple[str, ...]:
+        """the kinds of image checked, for Football Manager"""
+        return tuple(kind for kind, box in self.format_boxes.items() if box.isChecked())
+
     def update_count(self) -> None:
         ids = self.team_ids()
+        if self.fm:
+            self.count.setText(f"{len(ids)} teams checked")
+            self.export_button.setEnabled(bool(ids and self.formats()))
+            return
         with_kits = sum(1 for i in ids if export.kit_folder(self.catalog, i) is not None)
         self.count.setText(f"{len(ids)} teams checked, {with_kits} with kits to export")
         self.export_button.setEnabled(with_kits > 0)
