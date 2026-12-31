@@ -18,30 +18,28 @@ from flkm.game import kitmap
 SHIRTS = ("p1", "p2", "p3")
 
 
-def small(painted_teams=None, trouble=()):
+def small(monkeypatch, painted_teams=None, trouble=()):
     """in place of the painting: small pictures, and a word for the listener as the real one has"""
 
-    def paint_group(work):
-        _, out, seed, group, *memory = work
-        done = []
-        for t, slots in group:
-            made = out / str(t["id"])
-            made.mkdir(parents=True, exist_ok=True)
-            file = made / "kit.json"
-            known = json.loads(file.read_text()) if file.is_file() else {}
-            for s in slots:
-                if painting._listener["stopped"]():
-                    return done
-                painting._listener["said"]((t["id"], s))
-                Image.new("RGB", (256, 256), "navy").save(made / f"{s}.png")
-                known[s] = {"collar": 20, "lost": {"sponsor": ["mono", 0.5]} if s == "p2" else {}}
-            file.write_text(json.dumps(known))
-            if painted_teams is not None:
-                painted_teams.append((t["id"], slots, seed, memory[0]))
-            done.append((t["id"], "Traceback\n  in x\nValueError: no" if t["id"] in trouble else None))
-        return done
+    def decide_group(work):
+        data, out, seed, group, *memory = work
+        if painted_teams is not None:
+            painted_teams.extend((t["id"], slots, seed, memory[0]) for t, slots in group)
+        return [(data, out, t, s, {"seed": seed}) for t, slots in group for s in slots], []
 
-    return paint_group
+    def paint_kit(work):
+        _, out, t, s, _ = work
+        if painting._listener["stopped"]():
+            return t["id"], s, None, None
+        painting._listener["said"]((t["id"], s))
+        (out / str(t["id"])).mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (256, 256), "navy").save(out / str(t["id"]) / f"{s}.png")
+        if t["id"] in trouble:
+            return t["id"], s, None, "Traceback\n  in x\nValueError: no"
+        return t["id"], s, {"collar": 20, "lost": {"sponsor": ["mono", 0.5]} if s == "p2" else {}}, None
+
+    monkeypatch.setattr(painting, "decide_group", decide_group)
+    monkeypatch.setattr(painting, "paint_kit", paint_kit)
 
 
 @pytest.fixture
@@ -117,7 +115,7 @@ def test_which_kits_are_made():
 
 
 def test_from_the_teams_chosen_to_their_folders(world, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small())
+    small(monkeypatch)
     before = world.map.read_bytes()
     made, said = world()
     assert last(said) == {
@@ -153,7 +151,7 @@ def test_from_the_teams_chosen_to_their_folders(world, monkeypatch):
 
 def test_only_the_teams_chosen_are_touched(world, monkeypatch):
     painted = []
-    monkeypatch.setattr(painting, "paint_group", small(painted))
+    small(monkeypatch, painted)
     world()
     folder = world.data / "fantasy" / "Serbia"
     rows = json.loads((folder / "teams.json").read_text(encoding="utf-8"))
@@ -173,7 +171,7 @@ def test_only_the_teams_chosen_are_touched(world, monkeypatch):
 
 
 def test_every_kit_of_a_team_with_real_ones(world, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small())
+    small(monkeypatch)
     look = world.looks()[102]
     assert world([look])[0][102].whole is False
     made, _ = world([look], Options(real=True))
@@ -183,7 +181,7 @@ def test_every_kit_of_a_team_with_real_ones(world, monkeypatch):
 
 
 def test_the_colours_come_from_the_kits_under_the_fantasy_ones(world, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small())
+    small(monkeypatch)
     made, _ = world([world.looks()[101]])
     first = json.loads((world.data / "fantasy" / "Serbia" / "teams.json").read_text(encoding="utf-8"))
     app = world.map.parent / kitmap.APP_FOLDER / "101 Rudar"
@@ -223,16 +221,31 @@ def test_colours_of_a_team_whose_kits_before_are_gone(world):
 
 
 def test_a_team_that_fails_does_not_stop_the_others(world, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small(trouble=(102,)))
+    small(monkeypatch, trouble=(102,))
     made, said = world()
     assert last(said)[102] == ("failed", "ValueError: no") and list(made) == [101]
-    monkeypatch.setattr(job.kitfiles, "all_new", lambda *a: 1 / 0)
-    assert "ZeroDivisionError" in last(world([world.looks()[101]])[1])[101][1]
+    for step in ("fill", "lay"):  # one of its kits, then its folder
+        monkeypatch.setattr(job.kitfiles, step, lambda *a: 1 / 0)
+        assert "ZeroDivisionError" in last(world([world.looks()[101]])[1])[101][1]
 
 
 def test_a_kit_that_was_not_painted(world, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", lambda work: [(t["id"], None) for t, _ in work[3]])
+    small(monkeypatch)
+    monkeypatch.setattr(painting, "paint_kit", lambda work: (work[2]["id"], work[3], None, None))
     assert last(world([world.looks()[101]])[1])[101] == ("failed", f"not painted: {', '.join(KITS)}")
+
+
+def test_a_team_whose_designs_cannot_be_decided(world, monkeypatch):
+    small(monkeypatch)
+    fine = painting.decide_group
+
+    def decide_group(work):
+        kits, _ = fine(work)
+        return [k for k in kits if k[2]["id"] != 102], [(102, "ValueError: no colours")]
+
+    monkeypatch.setattr(painting, "decide_group", decide_group)
+    made, said = world()
+    assert last(said)[102] == ("failed", "ValueError: no colours") and list(made) == [101]
 
 
 def test_a_country_that_cannot_be_prepared(world, monkeypatch):
@@ -245,7 +258,7 @@ def test_a_country_that_cannot_be_prepared(world, monkeypatch):
 
 def test_a_team_left_out_while_it_is_prepared(world, monkeypatch):
     monkeypatch.setattr(workshop.coherent, "team_of", lambda *a: None)
-    monkeypatch.setattr(painting, "paint_group", small())
+    small(monkeypatch)
     made, said = world()
     assert last(said)[102] == ("skipped", "its real shirts cannot be read") and list(made) == [101]
 
@@ -265,8 +278,9 @@ def test_stopped_while_painting(world, monkeypatch):
     def paint(*a):
         kits.append(a[2])
         stop.set()
+        return {"collar": 20, "lost": {}}
 
-    monkeypatch.setattr(painting.paint, "paint", paint)
+    monkeypatch.setattr(painting.paint, "paint_picture", paint)
     made, said = world([world.looks()[101]], stop=stop)
     assert kits == ["p1"] and made == {} and last(said) == {101: ("cancelled", "")}
 
@@ -331,7 +345,7 @@ def test_the_processes_are_told_to_stop(world, monkeypatch):
 
     def end_one():
         work.stop.set()
-        pool.futures[0].set_result([])
+        pool.futures[0].set_result(([], []))
 
     timer = threading.Timer(0.4, end_one)
     timer.start()
@@ -368,7 +382,7 @@ def _speak(n):
 
 
 def test_nothing_is_built_when_every_team_failed(world, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small(trouble=(101, 102)))
+    small(monkeypatch, trouble=(101, 102))
     made, said = world()
     assert made == {} and {last(said)[i][0] for i in (101, 102)} == {"failed"}
     assert not any("Building" in e.text for e in said if isinstance(e, Step))

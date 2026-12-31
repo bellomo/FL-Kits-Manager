@@ -53,6 +53,18 @@ def reshaped(arrays: dict):
         here.update(own)
 
 
+def sketch() -> dict:
+    """the module's arrays with one texel in 64, for `reshaped`: a design drawn on them throws the same dice, for none
+    depends on how many texels there are"""
+
+    def thin(v):
+        if isinstance(v, dict):
+            return {k: thin(q) for k, q in v.items()}
+        return v[::4, ::16] if isinstance(v, np.ndarray) else v
+
+    return {n: thin(globals()[n]) for n in NAMES}
+
+
 def cache_file() -> Path:
     return settings.home() / "fantasy" / "cloth.npz"
 

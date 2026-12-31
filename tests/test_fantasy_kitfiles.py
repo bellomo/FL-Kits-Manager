@@ -6,7 +6,8 @@ import pytest
 from fake_real import NAVY, RED, WHITE, kit, plain, striped, team
 from PIL import Image
 
-from flkm.fantasy import FantasyError, fontstore, kitfiles
+from flkm.fantasy import fontstore, kitfiles
+from flkm.fantasy.plan import KITS
 from flkm.game import ftex, kits
 
 SMALL = (256, 256)
@@ -117,11 +118,17 @@ def values(folder, slot):
     return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
 
 
+def build(made, source, target, todo, *fonts):
+    """the whole folder, as job.build_team"""
+    for s in kitfiles.lay(made, source, target, 5, todo):
+        kitfiles.fill(made, source, target, 5, todo, s, *(fonts or (None, None, None)))
+
+
 def test_new_kits_in_place_of_all_the_generic_ones(made, store, tmp_path):
     source = team(tmp_path / "source", 5, p1=small(plain(NAVY)), g1=small(plain(NAVY)))
     (source / "kitmaker.txt").write_text("x")
     target = tmp_path / "target"
-    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    build(made, source, target, KITS, ("a", "t"), *store)
     assert sorted(p.name for p in target.iterdir()) == ["g1", "gk_order.ini", "order.ini", "p1", "p3"]
     p1, p3, g1 = (values(target, s) for s in ("p1", "p3", "g1"))
     assert (p1["Collar"], p1["NameSize"], p3["NameSize"]) == ("20", "8", "11")
@@ -138,7 +145,7 @@ def test_the_numbers_a_generic_kit_has_not_got(made, store, tmp_path):
     (source / "p1" / "u5p1_leg.ftex").unlink()
     (source / "g1" / "u5g1_name.ftex").unlink()
     target = tmp_path / "target"
-    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    build(made, source, target, KITS, ("a", "t"), *store)
     assert values(target, "p1")["LegNumbersFile"] == "u5p1_leg"
     assert colours(target / "p1" / "u5p1_leg.ftex").min() > 200
     assert ftex.load(target / "g1" / "u5g1_name.ftex").width == 2048
@@ -152,7 +159,7 @@ def test_a_name_font_of_its_own_where_the_old_kit_named_its_numbers(made, store,
     text = config.read_text(encoding="utf-8")
     config.write_text(text.replace("NameFontFile=u5p1_name", "NameFontFile=U5P1_back"), encoding="utf-8")
     target = tmp_path / "target"
-    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    build(made, source, target, KITS, ("a", "t"), *store)
     p1 = values(target, "p1")
     sizes = [ftex.load(target / "p1" / f"{p1[k]}.ftex").height for k in ("BackNumbersFile", "NameFontFile")]
     assert sizes == [256, 512]
@@ -165,7 +172,7 @@ def test_nothing_of_the_old_kits_is_left(made, store, tmp_path):
     for name in ("modstudio-copy.txt", "back.png", "p1/home_real.png", "p1/old_srm.ftex", "p1/config.txt.bak"):
         (source / name).write_bytes(b"x")
     target = tmp_path / "target"
-    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    build(made, source, target, KITS, ("a", "t"), *store)
     assert sorted(p.name for p in target.iterdir()) == ["g1", "gk_order.ini", "order.ini", "p1", "p3"]
     names = ["config.txt", "u5p1.ftex", "u5p1_back.ftex", "u5p1_leg.ftex", "u5p1_name.ftex"]
     assert sorted(p.name for p in (target / "p1").iterdir()) == names
@@ -181,7 +188,7 @@ def test_no_kit_of_the_old_ones_is_left(made, store, tmp_path):
     odd = "ShortsNumberSide=1\nName=1\nChestNumbersFile=u5p1_leg\n"
     (source / "p1" / "config.txt").write_text(text + odd)
     target = tmp_path / "target"
-    kitfiles.all_new(made, source, target, 5, ("a", "t"), *store)
+    build(made, source, target, KITS, ("a", "t"), *store)
     assert sorted(p.name for p in target.iterdir() if p.is_dir()) == ["g1", "p1", "p3"]
     assert (target / "order.ini").read_text().split() == ["p1", "p3"]
     assert (target / "gk_order.ini").read_text().split() == ["g1"]
@@ -194,7 +201,7 @@ def test_new_kits_beside_the_real_one(made, tmp_path):
     (source / "gk_order.ini").unlink(missing_ok=True)
     target = tmp_path / "target"
     (target / "old").mkdir(parents=True)
-    kitfiles.beside_real(made, source, target, 5, ["p3", "g1"])
+    build(made, source, target, ["p3", "g1"])
     for f in (source / "p1").iterdir():
         assert (target / "p1" / f.name).read_bytes() == f.read_bytes()  # the real shirt is not touched
     assert not (target / "old").exists()
@@ -202,12 +209,6 @@ def test_new_kits_beside_the_real_one(made, tmp_path):
     assert [k.slot for k in kits.folder_kits(5, target, "")] == ["p1", "p3", "g1"]
     assert values(target, "g1")["ShortsNumberSize"] == "14" and "NameSize" in values(target, "g1")
     assert kitfiles.wrong(made, target, ["p3", "g1"]) == []
-
-
-def test_without_a_real_shirt_there_is_nothing_to_make_it_from(made, tmp_path):
-    source = team(tmp_path / "source", 5, p3=small(plain()))
-    with pytest.raises(FantasyError, match="no real shirt"):
-        kitfiles.beside_real(made, source, tmp_path / "target", 5, ["p3", "g1"])
 
 
 def test_a_kit_without_some_fonts(tmp_path):
@@ -224,24 +225,24 @@ def test_what_is_wrong_in_the_game(made, tmp_path):
     source = team(tmp_path / "source", 5, p1=small(plain(NAVY)))
     target = tmp_path / "target"
 
-    def build():
-        kitfiles.beside_real(made, source, target, 5, ["p3", "g1"])
+    def again():
+        build(made, source, target, ["p3", "g1"])
 
-    build()
+    again()
     small(plain(NAVY)).save(made / "g1.png")  # painted again since
     assert kitfiles.wrong(made, target, ["p3", "g1"]) == ["g1"]
-    build()
+    again()
     config = target / "p3" / "config.txt"
     text = config.read_text(encoding="utf-8")
     config.write_text(text + "LegNumbersFile=u5p3_back\n", encoding="utf-8")  # the back's numbers on the shorts too
     assert kitfiles.wrong(made, target, ["p3"]) == []
     config.write_text(text.replace("NameFontFile=u5p3_name", "NameFontFile=u5p3_back"), encoding="utf-8")
     assert kitfiles.wrong(made, target, ["p3"]) == ["p3"]  # one font over the other
-    build()
+    again()
     (target / "order.ini").write_text("p1\n")
     (target / "g1" / "u5g1_back.ftex").unlink()
     assert kitfiles.wrong(made, target, ["p3", "g1"]) == ["p3", "g1"]
-    build()
+    again()
     (target / "p3" / "config.txt").unlink()
     (target / "gk_order.ini").unlink()
     assert kitfiles.wrong(made, target, ["p3", "g1"]) == ["p3", "g1"]

@@ -94,6 +94,32 @@ def test_a_run_again_and_a_team_by_itself(world, tmp_path):
     assert list(memory) == ["p1", "p2"]
 
 
+def test_kits_decided_together_and_painted_in_any_order_are_the_same(world, tmp_path):
+    data, (a, b) = world
+    turn, apart = tmp_path / "turn", tmp_path / "apart"
+    group = [(a, ["p1", "p2"]), (b, ["p1", "p3"])]
+    painting.paint_group((data, turn, 0, group))
+    kits, wrong = painting.decide_group((data, apart, 0, group))
+    assert [(t["id"], s) for *_, t, s, _ in kits] == [(7, "p1"), (7, "p2"), (8, "p1"), (8, "p3")] and wrong == []
+    for kit in kits[::-1]:
+        team_id, slot, info, why = painting.paint_kit(kit)
+        assert why is None and png(turn, team_id, slot) == png(apart, team_id, slot)
+        paint.note(apart, team_id, slot, info, kit[-1])
+    for t in ("7", "8"):
+        for name in ("kit.json", "memory.json"):
+            assert (turn / t / name).read_bytes() == (apart / t / name).read_bytes()
+
+
+def test_a_kit_that_cannot_be_decided_painted_or_waited_for(world, tmp_path, monkeypatch):
+    data, (a, b) = world
+    kits, wrong = painting.decide_group((data, tmp_path, 0, [({"id": 7}, ["p1"]), (b, ["p1"])]))
+    assert [i for i, _ in wrong] == [7] and "KeyError" in wrong[0][1] and len(kits) == 1
+    assert "FileNotFoundError" in painting.paint_kit((*kits[0][:2], b | {"crest": "none.png"}, *kits[0][3:]))[3]
+    monkeypatch.setitem(painting._listener, "stopped", lambda: True)
+    assert painting.paint_kit(kits[0]) == (8, "p1", None, None)
+    assert painting.paint_group((data, tmp_path, 0, [(a, ["p1"])])) == []
+
+
 def test_a_team_without_memory_has_a_run_of_its_own(world, tmp_path):
     data, (a, _) = world
     assert painting.paint_again((data, tmp_path / "none", tmp_path / "out", a, ["p1"])) == [(7, None)]

@@ -526,6 +526,35 @@ def test_wikipedia_is_asked_once_for_many_companies(tmp_path):
     assert len([a for a in site.asked if "wbgetentities" in a]) == 1 and set(w.ahead) == {"Alfa", "Beta"}
 
 
+def test_companies_without_a_logo_are_not_asked_for_again(tmp_path):
+    """nor another day, with their other names; one that is another company now is"""
+    w, _ = ask(tmp_path, **NOWHERE)
+    w._on_wikipedia = lambda names: ({}, {"Alfa": ["alfa", "aa"]})
+    w.look_ahead({"Alfa": "Q1", "Beta": "Q2"})
+    again, site = ask(tmp_path, wbgetentities={"entities": {}}, **NOWHERE)
+    again.look_ahead({"Alfa": "Q1", "Beta": "Q2"})
+    assert not site.asked and again.ahead == {"Alfa": (None, ["alfa", "aa"]), "Beta": (None, [])}
+    other, site = ask(tmp_path, wbgetentities={"entities": {}}, **NOWHERE)
+    other.look_ahead({"Alfa": "Q9"})
+    assert site.asked
+
+
+@pytest.mark.parametrize("silent", ["_on_wikipedia", "_by_title"])
+def test_a_site_too_busy_to_say_is_asked_again(tmp_path, silent):
+    """also when the other one had answered: nothing is kept as missing"""
+    w, _ = ask(tmp_path, wbgetentities={"entities": {}}, **NOWHERE)
+
+    def busy(*a):
+        raise Unanswered("busy")
+
+    setattr(w, silent, busy)
+    w.look_ahead({"Alfa": "Q1"})
+    assert not list(tmp_path.rglob("none_*")) and not w.ahead
+    again, site = ask(tmp_path, wbgetentities={"entities": {}}, **NOWHERE)
+    again.look_ahead({"Alfa": "Q1"})
+    assert site.asked and list(tmp_path.rglob("none_alfa.json"))
+
+
 def test_a_logo_on_wikipedia_is_known_after_the_look_ahead(tmp_path):
     w, _ = ask(tmp_path, **{"commons.wikimedia.org": {}})
     w._on_wikipedia = lambda names: ({"Alfa": "File:Alfa logo.svg"}, {})

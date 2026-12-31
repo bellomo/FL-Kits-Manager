@@ -76,7 +76,7 @@ def test_every_step_from_the_scan_to_the_game_and_back(run, monkeypatch):
 
 
 def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small(trouble=(102,)))
+    small(monkeypatch, trouble=(102,))
     before = run.map.read_bytes()
     logos(run.data)
     monkeypatch.setattr(mannequin, "use", lambda files: True)
@@ -94,7 +94,7 @@ def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
 
 
 def test_one_team_and_what_there_is_not_to_make(run, monkeypatch):
-    monkeypatch.setattr(painting, "paint_group", small())
+    small(monkeypatch)
     monkeypatch.setattr(mannequin, "use", lambda files: True)
     logos(run.data)
     code, said = run("make", "--offline", "--team", "102", "--country", "serbia")

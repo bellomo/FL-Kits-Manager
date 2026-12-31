@@ -501,6 +501,14 @@ class Web:
             return
 
     def _ask_wikipedia(self, companies: dict[str, str]) -> None:
+        """what the sites have for them, into `ahead`. That they have no logo is kept too (none_<name>.json), so that it
+        is not asked again: only once every question was answered, for a site too busy to say (WebError) ends this"""
+        for n, q in companies.items():
+            file = self._none(n)
+            if n not in self.ahead and file.is_file():
+                known = json.loads(file.read_text(encoding="utf-8"))
+                if known["q"] == q:
+                    self.ahead[n] = (None, known["forms"])
         if new := {n: q for n, q in companies.items() if n not in self.ahead}:
             found, forms = self._on_wikipedia(new)
             found = found | self._by_title([n for n in new if n not in found and not anybodys(n)])
@@ -508,6 +516,11 @@ class Web:
             self.found |= {new[n]: logo for n, logo in found.items()}
             for n, logo in found.items():
                 write_whole(self.cache / f"logo_{slug(n)}.json", json.dumps(logo))
+            for n in new.keys() - found.keys():
+                write_whole(self._none(n), json.dumps({"q": new[n], "forms": list(forms.get(n, ()))}))
+
+    def _none(self, name: str) -> Path:
+        return self.cache / f"none_{slug(name)}.json"
 
     def _items(self, names: list[str]) -> dict[str, str]:
         """name -> its Q number, of those whose page on the English Wikipedia is about a company of that name"""

@@ -171,10 +171,11 @@ def _fonts(files: dict[str, bytes], slot: str, tex, notes: list) -> None:
             notes.append(f"{slot}: {name} keeps its colour ({e})")
 
 
-def kit_files(png, slot: str, team_id: int, team_kits: dict, model=None) -> KitFiles | None:
+def kit_files(png, slot: str, team_id: int, team_kits: dict, model=None, bare=False) -> KitFiles | None:
     """the whole kit of slot with the texture png (a PNG, or the FTEX of a version); team_kits: slot -> the team's
     Kit; model: the kit folder of another team, for a slot with nothing of the team's own to be made from. None when
-    there is no kitserver kit to make it from (the game's own kits): the texture goes alone."""
+    there is no kitserver kit to make it from (the game's own kits): the texture goes alone. bare: the files as they
+    are, for who puts texture, colours and fonts in them afterwards."""
     folder = _kit_folder(team_kits.get(slot))
     if folder is not None:
         files = {p.name: p.read_bytes() for p in sorted(folder.iterdir()) if p.is_file()}
@@ -187,6 +188,8 @@ def kit_files(png, slot: str, team_id: int, team_kits: dict, model=None) -> KitF
         if folder is None:
             return None
         made = KitFiles(*_new_slot(folder, slot, team_id), new=True, source=source)
+    if bare:
+        return made
     tex = numbers.texture_rgb(png)
     made.files[made.texture] = ftex_write.kit_texture(Path(png), made.files[made.texture][:0x40])
     _fonts(made.files, slot, tex, made.notes)
@@ -195,11 +198,11 @@ def kit_files(png, slot: str, team_id: int, team_kits: dict, model=None) -> KitF
     return made
 
 
-def team_folder(target, team_id: int, team_kits: dict, textures: dict, model=None) -> list[str]:
+def team_folder(target, team_id: int, team_kits: dict, textures: dict, model=None, bare=False) -> list[str]:
     """target = a copy of the team's kitserver folder (the folder of its kits; target is emptied first) with the kits
     of textures (slot -> PNG) put in (kit_files), the new slots in its kit lists. model: for a team with no folder, the
     kit folder of another team, whose config.txt and fonts its kits are made from; the folder then has only the kits of
-    textures. Returns the notes; raises PhotoKitError for a team with no folder and no model."""
+    textures. bare: see kit_files. Returns the notes; raises PhotoKitError for a team with no folder and no model."""
     folders = [f for f in (_kit_folder(k) for k in team_kits.values()) if f is not None]
     if not folders and model is None:
         raise PhotoKitError("the team's kits are the game's own: no kitserver folder to copy")
@@ -215,7 +218,7 @@ def team_folder(target, team_id: int, team_kits: dict, textures: dict, model=Non
     notes = []
     for slot, png in textures.items():
         have = {k.slot: k for k in kits.folder_kits(team_id, target, "")}
-        made = kit_files(png, slot, team_id, have, model)
+        made = kit_files(png, slot, team_id, have, model, bare)
         slot_dir = target / slot
         for old in slot_dir.glob("*") if slot_dir.is_dir() else []:
             old.unlink()

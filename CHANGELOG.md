@@ -11,6 +11,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   and of the numbers on the back, chest and shorts, seen on the kit as they change. They wait for Deploy like any other change.
 - **Fantasy kits: the line under the progress bar says which step is being done**: getting ready, makers and sponsors, painting,
   building the files, with the team and the kit it is at. Before, it stayed the same for a minute while logos were looked for.
+- **Fantasy kits are made about three times as fast** (57 seconds instead of 144 for eight teams, 18 instead of 56 for one,
+  in a country already looked up), and are the same as before: the colours and designs of a league are decided together first, so
+  that they do not repeat, then its kits are painted and built many at once. Companies found to have no logo are remembered;
+  when a site was too busy to say, they are asked for again.
 - **Black numbers can be coloured again**: when a kit had fonts of pure black, the ones made to read on a dark kit stayed black.
 
 ## 0.10.0

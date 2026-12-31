@@ -1,5 +1,8 @@
 """Which kits are painted together, and in what order: a league stays in one run, so that its shirts do not repeat.
 
+The colours and designs of a run are decided first, one kit after the other (decide_group); then its pictures are
+painted, many at once (paint_kit). paint_group does both in turn, and gives the same kits.
+
 Always the same groups, whatever the number of processes, so the same teams and seed give the same pictures:
 - invented kits: the leagues of a country, the largest first, shared among three runs; the goalkeepers after all the
   shirts, by league, in groups of 30;
@@ -11,7 +14,7 @@ import json
 import traceback
 from pathlib import Path
 
-from flkm.fantasy import FantasyError, paint
+from flkm.fantasy import FantasyError, cloth, paint
 from flkm.fantasy.plan import SHIRTS
 from flkm.fantasy.run import Run
 from flkm.fantasy.workshop import in_league, logos_of, teams_of
@@ -83,13 +86,52 @@ def _known(run: Run, team: dict, slots, out: Path) -> None:
         paint.drawn(run, team, out)
 
 
+def _begun(job) -> tuple[Run, list]:
+    """(the run, its teams) of a job"""
+    _, _, seed, group, *memory = job
+    if memory and memory[0]:
+        return Run.recall(memory[0] | {"seed": seed, "plans": {}}, 0), group
+    return Run(seed), group
+
+
+def decide_group(job) -> tuple[list[tuple], list[tuple[int, str]]]:
+    """one run without its pictures: the colours and designs of all its kits, one after the other so that they do not
+    repeat. ([a job of paint_kit for each kit], [(team id, what went wrong)]): the kits can then be painted in any
+    order, many at once, and are the same as paint_group's"""
+    data, out, *_ = job
+    (run, group), kits, wrong = _begun(job), [], []
+    small = cloth.sketch()
+    for team, slots in group:
+        try:
+            _known(run, team, slots, out)
+            for s in slots:
+                with cloth.reshaped(small):
+                    memory = paint.decide(run, team, s)
+                kits.append((data, out, team, s, memory))
+        except Exception:  # noqa: BLE001 one team's trouble must not stop the others
+            wrong.append((team["id"], traceback.format_exc()[-400:]))
+    return kits, wrong
+
+
+def paint_kit(job) -> tuple[int, str, dict | None, str | None]:
+    """(team id, slot, what paint.note must write, what went wrong or None): the picture of a kit decided before. The
+    note is for the one process that gives out the work: more may be at the same team. Stopped: neither"""
+    data, out, team, slot, memory = job
+    if _listener["stopped"]():
+        return team["id"], slot, None, None
+    _listener["said"]((team["id"], slot))
+    try:
+        info = paint.paint_picture(Run.recall(memory, team["id"]), team, slot, out, logos_of(data))
+        return team["id"], slot, info, None
+    except Exception:  # noqa: BLE001 as above
+        return team["id"], slot, None, traceback.format_exc()[-400:]
+
+
 def paint_group(job) -> list[tuple[int, str | None]]:
     """one run: [(team id, what went wrong or None)]; a stopped one leaves out the teams it did not finish. A fifth
     part of the job: what it remembers from the start (remembered)"""
-    data, out, seed, group, *memory = job
-    run, logos, done = Run(seed), logos_of(data), []
-    if memory and memory[0]:
-        run = Run.recall(memory[0] | {"seed": seed, "plans": {}}, 0)
+    data, out, *_ = job
+    (run, group), logos, done = _begun(job), logos_of(data), []
     for team, slots in group:
         try:
             _known(run, team, slots, out)

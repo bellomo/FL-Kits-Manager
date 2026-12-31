@@ -18,7 +18,7 @@ from flkm.fantasy import details, fabric, marks, shops, signs, variants
 from flkm.fantasy.brands import clean_name
 from flkm.fantasy.colour import BLACK, WHITE, as_cloth, cdist, hexrgb, hexs, lum, lums, shade
 from flkm.fantasy.marks import Logos
-from flkm.fantasy.plan import SHIRTS, number, plan
+from flkm.fantasy.plan import KITS, SHIRTS, number, plan
 from flkm.fantasy.readable import standout
 from flkm.fantasy.recipes import Shirt, draw
 from flkm.fantasy.run import Run, pick
@@ -46,18 +46,39 @@ def _differs(a, b, d=90) -> bool:
 
 def paint(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
     """paints and saves the kit; what kit.json says of it"""
-    folder = Path(out) / str(team["id"])
     memory = run.memory(team["id"])
-    picture, info = compose(run, team, slot, logos)
-    folder.mkdir(parents=True, exist_ok=True)
-    picture.save(folder / f"{slot}.png")
-    _add(folder / "kit.json", slot, info, indent=1)
-    _add(folder / "memory.json", slot, memory)
+    info = paint_picture(run, team, slot, out, logos)
+    note(out, team["id"], slot, info, memory)
     return info
 
 
-def compose(run: Run, team: dict, slot: str, logos: Logos) -> tuple[Image.Image, dict]:
-    """(the picture, what kit.json says of it)"""
+def paint_picture(run: Run, team: dict, slot: str, out, logos: Logos) -> dict:
+    """paints and saves the picture alone; what note must write of it"""
+    folder = Path(out) / str(team["id"])
+    picture, info = compose(run, team, slot, logos)
+    folder.mkdir(parents=True, exist_ok=True)
+    picture.save(folder / f"{slot}.png")
+    return info
+
+
+def note(out, team_id: int, slot: str, info: dict, memory: dict) -> None:
+    """the kit in the team's kit.json and memory.json: by one process at a time"""
+    folder = Path(out) / str(team_id)
+    _add(folder / "kit.json", slot, info, indent=1)
+    _add(folder / "memory.json", slot, memory)
+
+
+def decide(run: Run, team: dict, slot: str) -> dict:
+    """all that the run must know of a kit before the next one (colours, recipe, print, their looks), without painting
+    it: within cloth.reshaped(cloth.sketch()) it takes a moment. Returns what the run remembered before it, from which
+    the kit can be painted by itself, at any time, the same as in its turn"""
+    memory = run.memory(team["id"])
+    _designed(run, team, slot)
+    return memory
+
+
+def _designed(run: Run, team: dict, slot: str) -> tuple:
+    """(its plan, its number in the dice, the dice, the shirt with its design on, the design's look)"""
     p = plan(run, team, slot)
     n = number(p["twin"] or slot)  # the dice of the kit it is like
     r = run.rng(team, n, 4)
@@ -70,6 +91,12 @@ def compose(run: Run, team: dict, slot: str, logos: Logos) -> tuple[Image.Image,
     if k.print_name and not p["twin"]:
         for kind in ("pr", "bo"):
             run.count(kind, k.print_name)
+    return p, n, r, k, ten
+
+
+def compose(run: Run, team: dict, slot: str, logos: Logos) -> tuple[Image.Image, dict]:
+    """(the picture, what kit.json says of it)"""
+    p, n, r, k, ten = _designed(run, team, slot)
     model, shape, line = _collar_and_cuffs(k, slot, p, r)
     maker = team.get("maker") or {}
     wears = signs.worn(run.rng(team, n, 6), maker, slot, logos)
@@ -126,7 +153,8 @@ def hard_to_read(info: dict) -> list[str]:
 
 def _add(file: Path, slot: str, value: dict, indent=None) -> None:
     known = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-    file.write_text(json.dumps(known | {slot: value}, indent=indent), encoding="utf-8")
+    every = sorted((known | {slot: value}).items(), key=lambda kit: KITS.index(kit[0]))  # painted in any order
+    file.write_text(json.dumps(dict(every), indent=indent), encoding="utf-8")
 
 
 def replay(team: dict, slot: str, made, out, logos: Logos) -> dict:

@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-from flkm.fantasy import FantasyError
 from flkm.fantasy.plan import KITS, SHIRTS
 from flkm.game import ftex, ftex_write, kits
 from flkm.photokit import kitcolours, kitfolder, numbers
@@ -209,25 +208,45 @@ def _pixels(png: Path):
         return np.asarray(im.convert("RGB"), float)
 
 
-def all_new(made: Path, source: Path, target: Path, team_id: int, font: tuple, store: Path, info: dict) -> None:
-    """target = the team's folder with fantasy kits in place of the generic ones: fonts of the store, each number and
-    name in the same place; no other kit of the source stays (a fourth, a competition's own)"""
-    have = {k.slot: k for k in kits.folder_kits(team_id, source, "")}
-    kitfolder.team_folder(target, team_id, have, {s: made / f"{s}.png" for s in slots_of(made)})
-    _only(target, slots_of(made))
-    now = {k.slot: k for k in kits.folder_kits(team_id, target, "")}
-    for s in slots_of(made):
-        key, png, config = font[s == "p3"], made / f"{s}.png", target / s / "config.txt"
-        keys = _collar(made, s) | {k: str(v) for k, v in LAYOUT.items()} | {"NameSize": str(info[key]["name_size"])}
-        text = kitfolder.with_colours(config.read_bytes().decode("utf-8-sig"), keys)
-        config.write_bytes(text.encode("utf-8"))
-        now[s].file.write_bytes(texture(png, now[s].file.read_bytes()[:0x40]))
-        shapes = {}
-        for n in ("num", "name"):
-            with Image.open(store / f"{key}_{n}.png") as im:
-                shapes[n] = im.convert("L")
-        fonts(target / s, _pixels(png), shapes)
-        _named(target / s)
+def lay(made: Path, source: Path, target: Path, team_id: int, todo) -> list[str]:
+    """target = the team's folder ready for `fill`: the files of each kit, still with the old textures and fonts. In
+    place of generic kits no other kit of the source stays (a fourth, a competition's own); a team with a real shirt
+    keeps it byte for byte, and the kits of todo are made from it. The kits to fill"""
+    if first_real(source, todo) is None:
+        slots = slots_of(made)
+        have = {k.slot: k for k in kits.folder_kits(team_id, source, "")}
+        kitfolder.team_folder(target, team_id, have, {s: made / f"{s}.png" for s in slots}, bare=True)
+        _only(target, slots)
+        return slots
+    _lay_beside(source, target, team_id, todo)
+    return list(todo)
+
+
+def fill(made: Path, source: Path, target: Path, team_id: int, todo, slot: str, font, store: Path, info: dict) -> None:
+    """a kit of the folder made by `lay` with its texture, colours and fonts: touches no other kit. font, store, info:
+    the fonts of the store (fontstore.py), for a team without a real shirt; each number and name in the same place"""
+    png, folder = made / f"{slot}.png", target / slot
+    tex, config = _pixels(png), folder / "config.txt"
+    colours, collar = kitfolder.colours(tex), _collar(made, slot)
+    new = first_real(source, todo) is None
+    if new:
+        key = font[slot == "p3"]
+        keys = colours | collar | {k: str(v) for k, v in LAYOUT.items()} | {"NameSize": str(info[key]["name_size"])}
+    else:
+        keys = collar | {k: str(v) for k, v in SHORTS.items()} | colours
+    text = kitfolder.with_colours(config.read_bytes().decode("utf-8-sig"), keys)
+    config.write_bytes(text.encode("utf-8"))
+    name = kits.KIT_FILE.search(text)
+    file = folder / f"{name.group(1) if name else f'u{team_id}{slot}'}.ftex"
+    file.write_bytes(texture(png, file.read_bytes()[:0x40]))
+    if not new:
+        return fonts(folder, tex)
+    shapes = {}
+    for n in ("num", "name"):
+        with Image.open(store / f"{key}_{n}.png") as im:
+            shapes[n] = im.convert("L")
+    fonts(folder, tex, shapes)
+    return _named(folder)
 
 
 def _named(folder: Path) -> None:
@@ -248,30 +267,19 @@ def _only(target: Path, slots) -> None:
         _list_of(target, kind).write_text(mine, encoding="utf-8", newline="\n")
 
 
-def beside_real(made: Path, source: Path, target: Path, team_id: int, todo) -> None:
-    """target = the team's folder with the shirts of todo made new from its first real shirt (its fonts and their
-    places, recoloured to read); the real shirts stay byte for byte"""
+def _lay_beside(source: Path, target: Path, team_id: int, todo) -> None:
+    """the kits of todo from the team's first real shirt"""
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("kitmaker.txt"))
-    first = first_real(source, todo)
-    if first is None:
-        raise FantasyError(f"{team_id}: no real shirt to make the others from")
     for s in todo:
-        png = made / f"{s}.png"
-        files, name = kitfolder._new_slot(first, s, team_id)
-        files[name] = texture(png, files[name][:0x40])
-        keys = _collar(made, s) | {k: str(v) for k, v in SHORTS.items()}
-        keys |= kitfolder.colours(numbers.texture_rgb(png))
-        text = kitfolder.with_colours(files["config.txt"].decode("utf-8-sig"), keys)
-        files["config.txt"] = text.encode("utf-8")
+        files, _ = kitfolder._new_slot(first_real(source, todo), s, team_id)
         folder = target / s
         if folder.exists():
             shutil.rmtree(folder)
         folder.mkdir()
         for n, data in files.items():
             (folder / n).write_bytes(data)
-        fonts(folder, _pixels(png))
         _listed(target, s)
 
 

@@ -182,19 +182,36 @@ def measured(game: Path) -> None:
 
 
 def build_team(job) -> tuple[int, str | None]:
-    folder, team, rel, source, font, store, info = job
+    """the whole folder of a team: (its id, what went wrong or None)"""
+    team_id, slots, error = build_folder(job)
+    return team_id, error or next((e for s in slots if (e := build_kit((job, s)))), None)
+
+
+def build_folder(job) -> tuple[int, list[str], str | None]:
+    """the team's folder with the files of its kits: (its id, the kits for build_kit, what went wrong or None)"""
+    folder, team, rel, source, *_ = job
+    made = folder / "out" / str(team["id"])
+    if lost := [s for s in team["todo"] if not (made / f"{s}.png").is_file()]:
+        return team["id"], [], f"not painted: {', '.join(lost)}"
+    try:
+        return team["id"], kitfiles.lay(made, source, folder / "install" / rel, team["id"], team["todo"]), None
+    except Exception as e:  # noqa: BLE001 one team's trouble must not stop the others
+        return team["id"], [], _said(e)
+
+
+def build_kit(job) -> str | None:
+    """one kit of a team's folder; what went wrong. More processes may be at the same team"""
+    (folder, team, rel, source, font, store, info), slot = job
     made, target = folder / "out" / str(team["id"]), folder / "install" / rel
     try:
-        lost = [s for s in team["todo"] if not (made / f"{s}.png").is_file()]
-        if lost:
-            raise FantasyError(f"not painted: {', '.join(lost)}")
-        if kitfiles.first_real(source, team["todo"]):
-            kitfiles.beside_real(made, source, target, team["id"], team["todo"])
-        else:
-            kitfiles.all_new(made, source, target, team["id"], font, store, info)
-    except Exception as e:  # noqa: BLE001 one team's trouble must not stop the others
-        return team["id"], str(e) if isinstance(e, FantasyError) else repr(e)
-    return team["id"], None
+        kitfiles.fill(made, source, target, team["id"], team["todo"], slot, font, store, info)
+    except Exception as e:  # noqa: BLE001 as above
+        return _said(e)
+    return None
+
+
+def _said(e: Exception) -> str:
+    return str(e) if isinstance(e, FantasyError) else repr(e)
 
 
 def _start(data: Path, said, stop) -> None:
@@ -349,14 +366,32 @@ class Job:
         self._step(3, f"{country}: painting {', '.join(leagues)}")
         running: dict = {}
 
+        def give(name: str, work, job, take) -> None:
+            """work for a process; take: what is done with what it gives back"""
+            future = pool.submit(work, job)
+            running[future] = name, job, take
+            leagues[name].running.add(future)
+
+        def decided(name: str, job, got: tuple) -> None:
+            kits_, wrong = got
+            for team_id, why in wrong:
+                leagues[name].failed.setdefault(team_id, why)
+            for kit in kits_:
+                give(name, painting.paint_kit, kit, painted)
+
+        def painted(name: str, job, got: tuple) -> None:
+            team_id, slot, info, why = got
+            if why:
+                leagues[name].failed.setdefault(team_id, why)
+            elif info:
+                paint.note(job[1], team_id, slot, info, job[4])
+
         def go_on(name: str) -> None:
             """the league's next runs, when those before are over; then its teams are built"""
             league = leagues[name]
             while league.rounds and not league.running:
-                for job in league.rounds.pop(0):
-                    future = pool.submit(painting.paint_group, job)
-                    running[future] = name
-                    league.running.add(future)
+                for job in league.rounds.pop(0):  # what each kit will be, all together; then the pictures
+                    give(name, painting.decide_group, job, decided)
             if not league.running:
                 self._build(pool, league)
 
@@ -369,9 +404,9 @@ class Job:
                 if self.stop.is_set():
                     self.halt.set()
                 for future in done:
-                    name = running.pop(future)
+                    name, job, take = running.pop(future)
                     leagues[name].running.discard(future)
-                    leagues[name].failed |= {i: why for i, why in future.result() if why}
+                    take(name, job, future.result())
                     self._check()
                     go_on(name)
         except BaseException:
@@ -413,8 +448,10 @@ class Job:
             more = f" and {len(jobs) - 1} more" if len(jobs) > 1 else ""
             self._step(4, f"Building the files of the kits: {jobs[0][1]['name']}{more}")
         looks = {look.id: look for look in self.chosen}
-        for (folder, team, rel, *_), (team_id, error) in zip(jobs, pool.map(build_team, jobs)):
-            if error:
+        begun = list(pool.map(build_folder, jobs))
+        parts = [[pool.submit(build_kit, (j, s)) for s in slots] for j, (_, slots, _) in zip(jobs, begun)]
+        for (folder, team, rel, *_), (team_id, _, error), kits_ in zip(jobs, begun, parts):
+            if error := error or next(filter(None, [k.result() for k in kits_]), None):
                 self._team(team_id, "failed", error)
                 continue
             made = Made(
