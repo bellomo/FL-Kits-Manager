@@ -335,7 +335,8 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    and `Make kits…`. The search finds leagues and countries too; Sources → `Only teams with fake kits` shows who needs them.
 2. **The page** says, team by team, what it wears now and what would be made: only the fake kits (the real ones stay), all of
    them, or also those that are fantasy already. Nothing starts before `Start`.
-3. **The same page then shows the work**: a row for each team, the sites that do not answer (asked 6 times, then the
+3. **The same page then shows the work**: under the bar, the step it is at (getting ready, makers and sponsors, painting, building
+   the files) with the team and the kit; a row for each team, the sites that do not answer (asked 6 times, then the
    sponsor is written in letters), what to look at. A team that fails does not stop the others (`Retry failed`). Closing the page does
    not stop the work: the button in the status bar opens it again. `Cancel` keeps the teams finished.
 4. **Look at them**: click a team that is done to see its new kits beside the ones it has. `Another one` makes that team's

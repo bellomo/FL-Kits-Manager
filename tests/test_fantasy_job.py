@@ -129,7 +129,23 @@ def test_from_the_teams_chosen_to_their_folders(world, monkeypatch):
     assert (made[101].built / "p3" / "config.txt").is_file() and (made[102].built / "p1").is_dir()
     assert made[101].pictures.name == "101" and made[102].slots == ("p3", "g1", "g2")
     assert world.map.read_bytes() == before and not (world.map.parent / install.TOP).exists()
-    assert "Serbia: painting First League" in [e.text for e in said if isinstance(e, Step)]
+    steps = [e.text for e in said if isinstance(e, Step)]
+    assert "Step 3 of 4 · Serbia: painting First League" in steps
+    assert [int(s[5]) for s in steps] == sorted(int(s[5]) for s in steps) and {s[5] for s in steps} == set("1234")
+    names = {i: look.name for i, look in world.looks().items()}
+    choosing = "Step 2 of 4 · Serbia: colours, makers and sponsors"
+    for what in (
+        "looking online for companies and their logos",
+        f"{names[101]}: its maker and its main sponsor",
+        "the other sponsors",
+        f"{names[101]}: its colours and its town",
+        f"{names[102]}: its real shirts",
+    ):
+        assert f"{choosing} · {what}" in steps
+    kits_made = [s for s in steps if s.startswith("Step 3 of 4 · Painting")]
+    assert [s[s.index("(") :] for s in kits_made] == [f"(kit {n} of 8)" for n in range(1, 9)]
+    assert any(s.startswith(f"Step 3 of 4 · Painting {names[101]}, Home (") for s in kits_made)
+    assert steps[-1] == f"Step 4 of 4 · Building the files of the kits: {names[101]} and 1 more"
     assert Team(101, "working", "painting p1") in said
     problems = [e for e in said if isinstance(e, Problem)]
     assert Problem(101, "unreadable", "p2: hard to read, sponsor") in problems
@@ -309,7 +325,7 @@ def test_the_processes_are_told_to_stop(world, monkeypatch):
     work = job.Job(world.game, world.data, [])
     work.said, work.halt = job.queue.SimpleQueue(), threading.Event()
     pool, group = Halted(), [({"id": 1}, ["p1"])]
-    leagues = {n: job._League({}, [[(n, group)], []]) for n in ("A", "B")}
+    leagues = {n: job._League({}, [[(world.data, None, 0, group, None)], []]) for n in ("A", "B")}
     monkeypatch.setattr(work, "_leagues", lambda places: leagues)
     monkeypatch.setattr(work, "_fonts", lambda folders: ({}, None, {}))
 
@@ -349,3 +365,10 @@ def test_a_process_is_ready_to_paint_before_it_works(world, monkeypatch):
 def _speak(n):
     painting._listener["said"]((n, "p1"))
     return painting._listener["stopped"]()
+
+
+def test_nothing_is_built_when_every_team_failed(world, monkeypatch):
+    monkeypatch.setattr(painting, "paint_group", small(trouble=(101, 102)))
+    made, said = world()
+    assert made == {} and {last(said)[i][0] for i in (101, 102)} == {"failed"}
+    assert not any("Building" in e.text for e in said if isinstance(e, Step))

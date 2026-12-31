@@ -9,6 +9,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   With a table of FM ids the command names them by id and writes the `config.xml` FM reads.
 - **Name and numbers…** under each kit: a window to change the font, the colour, the place and the size of the player's name
   and of the numbers on the back, chest and shorts, seen on the kit as they change. They wait for Deploy like any other change.
+- **Fantasy kits: the line under the progress bar says which step is being done**: getting ready, makers and sponsors, painting,
+  building the files, with the team and the kit it is at. Before, it stayed the same for a minute while logos were looked for.
 - **Black numbers can be coloured again**: when a kit had fonts of pure black, the ones made to read on a dark kit stayed black.
 
 ## 0.10.0

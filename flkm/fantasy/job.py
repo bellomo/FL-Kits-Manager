@@ -24,10 +24,11 @@ from urllib.parse import urlsplit
 from flkm.fantasy import FantasyError, cloth, corrections, fontstore, install, kitfiles, paint, painting, scan, workshop
 from flkm.fantasy.plan import KITS, SHIRTS
 from flkm.fantasy.web import PAUSE, Web, fetch
-from flkm.game import kitmap
+from flkm.game import kitmap, kits
 from flkm.game.files import GameFiles
 
 JOBS = 8
+STEPS = 4  # getting ready; then, for each country, makers and sponsors, painting, building the files
 NO_FOLDER = "the game's own kits: no kit folder to start from"
 PLACES = {  # where a mark is, for the user
     "sponsor": "chest",
@@ -215,6 +216,9 @@ class Job:
 
     # ------------------------------------------------ what it says
 
+    def _step(self, n: int, text: str) -> None:
+        self.tell(Step(f"Step {n} of {STEPS} · {text}"))
+
     def _team(self, team_id: int, state: str, text: str = "") -> None:
         if state != "working":
             self.ended.add(team_id)
@@ -265,7 +269,7 @@ class Job:
         return self.made
 
     def _countries(self, rows: dict) -> None:
-        self.tell(Step("Getting ready"))
+        self._step(1, "Getting ready: the shirt's measures and the game's teams")
         measured(self.game)
         workshop.use_own(self.data)
         get = self._fetch if self.get else None
@@ -297,7 +301,9 @@ class Job:
 
     def _prepare(self, work, country: str, kinds: dict) -> list[tuple]:
         """(folder, team, rel) of the country's teams, with their makers, sponsors and colours"""
-        self.tell(Step(f"{country}: colours, makers and sponsors"))
+        choosing = f"{country}: colours, makers and sponsors"
+        self._step(2, choosing)
+        work.doing = work.chooser.doing = lambda what: self._step(2, f"{choosing} · {what}")
         out = []
         for kind, teams in kinds.items():
             for t in teams:
@@ -337,7 +343,10 @@ class Job:
     def _paint(self, pool, country: str, places: list[tuple]) -> None:
         leagues = self._leagues(places)
         self.fonts = self._fonts({p[0] for p in places})
-        self.tell(Step(f"{country}: painting {', '.join(leagues)}"))
+        self.names = {i: p[1]["name"] for league in leagues.values() for i, p in league.teams.items()}
+        self.kits = sum(len(slots) for x in leagues.values() for r in x.rounds for run in r for _, slots in run[3])
+        self.begun = 0
+        self._step(3, f"{country}: painting {', '.join(leagues)}")
         running: dict = {}
 
         def go_on(name: str) -> None:
@@ -377,7 +386,10 @@ class Job:
                 team_id, slot = self.said.get_nowait()
             except queue.Empty:
                 return
+            self.begun += 1
             self._team(team_id, "working", f"painting {slot}")
+            kit = f"kit {self.begun} of {self.kits}"
+            self._step(3, f"Painting {self.names[team_id]}, {kits.slot_name(slot)} ({kit})")
 
     def _fonts(self, folders) -> tuple:
         store = fontstore.store(self.data)
@@ -397,6 +409,9 @@ class Job:
                 continue
             self._team(team_id, "working", "building")
             jobs.append((folder, team, rel, self.sources[team_id], given[team_id], store, info))
+        if jobs:
+            more = f" and {len(jobs) - 1} more" if len(jobs) > 1 else ""
+            self._step(4, f"Building the files of the kits: {jobs[0][1]['name']}{more}")
         looks = {look.id: look for look in self.chosen}
         for (folder, team, rel, *_), (team_id, error) in zip(jobs, pool.map(build_team, jobs)):
             if error:

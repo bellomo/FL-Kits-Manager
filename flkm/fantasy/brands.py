@@ -150,6 +150,7 @@ class Chooser:
 
     def __init__(self, web: Web, logos: Path, say=print, banks=False):
         self.web, self.logos, self.say, self.banks = web, Path(logos), say, banks
+        self.doing = lambda what: None  # hears what is being done, for the user
         self.by_league: dict = {}
         self.by_country: dict = {}
         self.refused: set[str] = set()
@@ -563,7 +564,9 @@ class Chooser:
         for t in sorted(teams, key=lambda t: level(t["country"], t["league"])):
             tier, iso = level(t["country"], t["league"]), self.web.iso_of(t["country"])
             if places := need.pop((t["country"], tier), 0):  # once, for all its leagues of that level
+                self.doing("looking online for companies and their logos")
                 self._gather(iso, tier, math.ceil(SPARE * places))
+            self.doing(f"{t['name']}: its maker and its main sponsor")
             r = np.random.default_rng([t["id"], 77])
             used = self.by_league.setdefault((t["country"], t["league"]), {})
             self.by_country.setdefault(t["country"], {})
@@ -572,6 +575,7 @@ class Chooser:
             out[t["id"]] = {"maker": self.maker(r, iso, tier, used), "brand_info": info}
             line.append((t, r, town, iso, tier))
             give(*line[-1], "sponsor")
+        self.doing("the other sponsors")
         for sleeves in (True, False):  # few logos suit a sleeve: before the other places take them
             for where in line:
                 for slot in others[where[0]["id"]]:

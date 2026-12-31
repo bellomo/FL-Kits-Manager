@@ -83,7 +83,9 @@ def test_all_the_steps_in_one_but_the_game_stays_as_it_is(run, monkeypatch):
     argv = ("make", "--offline", "--league", "first league")  # capitals do not count
     code, said = run(*argv)
     assert code == 1 and "nothing is in the game" in said[-1] and "1 with something wrong" in said[-1]
-    assert "== Serbia: painting First League" in said and "  102 Real Test: failed: ValueError: no" in said
+    assert (
+        "== Step 3 of 4 · Serbia: painting First League" in said and "  102 Real Test: failed: ValueError: no" in said
+    )
     assert any(s.startswith("  103 Ghost: skipped: ") for s in said)
     assert "  101 Rudar Test: unreadable: p2: hard to read, sponsor" in said
     assert (run.data / "fantasy/Serbia/sheets/kits_1.png").is_file()

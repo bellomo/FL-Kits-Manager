@@ -169,6 +169,7 @@ class Prepare:
     def __init__(self, data: Path, game: Path, web: Web, say=print, banks=False, sources=None):
         """sources: team id -> the folder its real shirts are read in, when it is not the one of the map"""
         self.data, self.web, self.say = data, web, say
+        self.doing = lambda what: None  # hears what is being done, for the user
         self.catalog = catalog.load(game)
         self.map = install.base_map(install.map_file(game))
         self.sources = sources or {}
@@ -266,6 +267,7 @@ class Prepare:
         out = []
         for t, crest in teams:
             found = {k.slot: k for k in kits.folder_kits(t["id"], self._under(t["id"]), "")}
+            self.doing(f"{t['name']}: its colours and its town")
             colours = kit_colours(found)
             if not colours:
                 self.skipped.append((t["id"], t["name"], "no kit to read its colours from"))
@@ -338,6 +340,7 @@ class Prepare:
         self.makers()
         out = []
         for t in teams:
+            self.doing(f"{t['name']}: its real shirts")
             hand = corrections.coherent(t["id"])
             folder, marks = self.sources.get(t["id"]) or self.map.path_of(t["id"]), self.data / "logos"
             made = coherent.team_of(t, folder, t["todo"], hand, logos_of(self.data), marks)
