@@ -134,3 +134,9 @@ def test_a_version_too_tall_for_its_place_is_a_wrong_cut(logos):
     low = d | {"variants": ["away", "low"], "box": [350, 300, 1374]}  # one of three sponsors: as wide as its place
     add(logos, "low", letters((255, 255, 255, 255)).resize((400, 40)))
     assert marks.variant(low, logos, on_blue)["logo"] == "low"
+
+
+def test_a_users_long_logo_stays_a_logo(logos):
+    Image.new("RGBA", (900, 60), "white").save(logos.folders[1] / "mono" / "long.png")
+    d = {"logo": "long", "name": "Banco de Prueba", "own": True}
+    assert marks.mark(d, logos, stack=True).size == (900, 60)

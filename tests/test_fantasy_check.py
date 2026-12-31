@@ -257,3 +257,11 @@ def test_the_estimate_before_a_run():
     task = check.about(1)
     assert task.what == "Look at the new kits of 1 team, and correct them" and task.tokens > 0
     assert "7 teams, in 2 runs" in check.about(7).what
+
+
+def test_a_sponsor_of_the_users_folder_is_not_taken_away(made):
+    m = made(1)
+    m.team["brand_info"]["sponsor"] = {"name": "Elixir", "q": None, "from": "folder", "kind": "folder"}
+    for fix in ("no_logo", "no_sponsor"):
+        assert "Elixir is of the user's own" in check.correction(m, {"fix": fix, "mark": "sponsor"})
+    assert check.correction(m, {"fix": "in_colour", "mark": "sponsor"})[0] == "in_colour"

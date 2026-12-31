@@ -5,17 +5,13 @@ It is the team's entry in the "teams" of the user's own corrections.json, as one
 it every time the team is made again, until it is taken away. Only for kits that are all invented: the others follow the
 team's real shirts."""
 
-import hashlib
 import json
 from pathlib import Path
 
-from PIL import Image
-
-from flkm.fantasy import FantasyError, corrections, logofiles, motifs, workshop
+from flkm.fantasy import corrections, logofiles, motifs, workshop
 from flkm.fantasy.job import Made
 from flkm.fantasy.recipes import RECIPES
 from flkm.fantasy.tables import table, use_own
-from flkm.fantasy.web import slug
 
 COLOURS = ("primary", "secondary", "accent")
 MARKS = ("sponsor", "back_sponsor", "sleeve_sponsor")  # the large ones
@@ -63,12 +59,8 @@ def motif(made: Made, kind: str) -> dict:
 def add_logo(made: Made, picture: Path) -> dict:
     """a sponsor's logo from a picture of the user's"""
     logos = data_of(made) / "logos"
-    try:
-        name = f"my_{slug(picture.stem)}_{hashlib.sha256(picture.read_bytes()).hexdigest()[:8]}"
-        logofiles.prepare(picture, logos, name)
-        return {"logo": name, "mode": logofiles.mode(logos, name)}
-    except (OSError, ValueError, Image.DecompressionBombError) as e:
-        raise FantasyError(f"{picture.name} cannot be used as a logo: {e}") from e
+    name = logofiles.own(logos, picture)
+    return {"logo": name, "mode": logofiles.mode(logos, name)}
 
 
 # ---------------------------------------------------------------- all the user's own

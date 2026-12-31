@@ -100,6 +100,8 @@ class Options:
     real: bool = False  # every kit, the real ones too
     banks: bool = False
     seed: int = 0
+    sponsors: Path | None = None  # a folder of the user's own (sponsorfolder.py): they come first
+    only_mine: bool = False  # and no others: where they are not enough, no sponsor
 
     def todo(self, look: Look) -> tuple[str, ...]:
         """the team's kits to make; all of them when no shirt of its own stays"""
@@ -291,7 +293,15 @@ class Job:
         workshop.use_own(self.data)
         get = self._fetch if self.get else None
         web = Web(self.data / "brands_cache", get, lambda text: None, lambda s: self._wait("Wikimedia", s))
-        work = workshop.Prepare(self.data, self.game, web, lambda text: None, self.options.banks, self.sources)
+        o = self.options
+        try:
+            work = workshop.Prepare(
+                self.data, self.game, web, lambda text: None, o.banks, self.sources, o.sponsors, o.only_mine
+            )
+        except FantasyError as e:  # the folder of the sponsors is not there
+            for t in [t for kinds in rows.values() for some in kinds.values() for t in some]:
+                self._team(t["id"], "failed", str(e))
+            return
         ids = {look.id for look in self.chosen}
         for folder in (self.data, *self.beside):
             work.beside(Path(folder), ids)
@@ -334,7 +344,21 @@ class Job:
         work.skipped.clear()
         for _, t, _ in out:
             self._letters(t, work.web.unknown)
+            if work.sponsors:
+                self._sponsors(t, work)
         return out
+
+    def _sponsors(self, team: dict, work) -> None:
+        """what the user's folder of sponsors could not give the team"""
+        its, wrong = work.sponsors.teams.get(team["id"], []), work.chooser.unusable
+        said = [wrong[x.file] for x in its if x.file in wrong]
+        if "motif" not in team:
+            if its:
+                said.append("the sponsors of its real shirts stay: those of your folder are not used")
+        elif self.options.only_mine and "sponsor" not in team:
+            said.append("no sponsor on the chest: your folder has none left for it")
+        for why in said:
+            self.tell(Problem(team["id"], "sponsors", why))
 
     def _letters(self, team: dict, unknown: dict) -> None:
         for mark in corrections.MARKS:

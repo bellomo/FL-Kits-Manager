@@ -10,6 +10,7 @@ from fake_fantasy import logos, make, painted
 from PIL import Image
 from test_fantasy_job import small
 from test_fantasy_logofiles import word
+from test_fantasy_sponsorfolder import logo
 
 from flkm import cli, fantasy_cli, mannequin, status
 from flkm.fantasy import FantasyError, cloth, install, paint, painting, workshop
@@ -232,7 +233,7 @@ def test_banks_may_be_asked_for(run, monkeypatch):
     asked, real = [], workshop.Prepare
     monkeypatch.setattr(workshop, "Prepare", lambda *a, **k: asked.append(k) or real(*a, **k))
     assert run("prepare", "--offline")[0] == run("prepare", "--offline", "--banks")[0] == 0
-    assert asked == [{"banks": False}, {"banks": True}]
+    assert [k["banks"] for k in asked] == [False, True] and asked[0]["sponsors"] is None
 
 
 def test_the_kits_of_another_data_folder_are_beside(run, tmp_path):
@@ -381,3 +382,41 @@ def test_an_error_is_one_line(run, monkeypatch):
 
     monkeypatch.setattr(fantasy_cli.Command, "scan", broken)
     assert run("scan") == (1, ["error: a reason"])
+
+
+# ---------------------------------------------------------------- the user's own sponsors
+
+
+def test_a_folder_of_sponsors_is_looked_at_and_used(run, tmp_path, monkeypatch):
+    small(monkeypatch)
+    monkeypatch.setattr(mannequin, "use", lambda files: True)
+    folder = tmp_path / "Sponsor"
+    logo(folder / "Serbia" / "Elixir.png", (60, 20))
+    code, said = run("sponsors", "--sponsors", str(folder))
+    assert code == 0 and said[0] == f"1 logo in {folder}" and "1 for Serbia" in said
+    assert "will look blurred" in said[2] and said[-1] == "0 not used, 1 to look at"
+    logo(folder / "Nowhere" / "A.png")
+    code, said = run("sponsors", "--sponsors", str(folder))
+    assert code == 1 and "  not used: Nowhere: no country of that name" in said
+    logos(run.data)
+    given = ("--sponsors", str(folder), "--only-sponsors")
+    assert run("make", "--offline", "--team", "101", *given)[0] == 0
+    file = run.data / "fantasy" / "Serbia" / "teams.json"
+    assert json.loads(file.read_text(encoding="utf-8"))[0]["brand_info"]["sponsor"]["name"] == "Elixir"
+    run("scan")
+    assert run("prepare", "--offline", *given)[0] == 0
+    assert json.loads(file.read_text(encoding="utf-8"))[0]["sponsor"]["own"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("make", "--only-sponsors"),
+        ("paint", "--sponsors", "x"),
+        ("sponsors",),
+        ("prepare", "--again", "--sponsors", "x"),
+    ],
+)
+def test_the_folder_of_sponsors_goes_with_some_steps(argv):
+    with pytest.raises(SystemExit):
+        fantasy_cli.parse_args(list(argv))

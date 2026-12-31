@@ -11,6 +11,7 @@ FONT_SIZES = tuple(range(8, 29))  # text sizes the user can choose, in points
 # kits from photos: photos or Football Manager images mapped onto the game's models, or kits drawn from the photos
 KIT_METHODS = ("mapping", "fm", "drawn")
 POSTER_FORMATS = ("png", "webp", "jpg")
+SPONSORS = ("app", "first", "only")  # of the fantasy kits: the app's, those of the user's folder first, only those
 CHECK_MODELS = ("haiku", "sonnet", "opus")
 
 
@@ -25,6 +26,8 @@ class Settings:
     fantasy_check_model: str = "sonnet"  # which one (CHECK_MODELS)
     poster_folder: str | None = None  # where the posters are saved, chosen last time
     poster_format: str = "png"  # their files (POSTER_FORMATS), chosen last time
+    sponsor_folder: str | None = None  # the user's own sponsors for the fantasy kits
+    sponsors: str = "app"  # how they are used (SPONSORS)
 
 
 def home() -> Path:
@@ -63,7 +66,10 @@ def load() -> Settings:
     folder = folder if isinstance(folder, str) else None  # only this setting is lost
     kind = data.get("poster_format")
     kind = kind if kind in POSTER_FORMATS else "png"
-    return Settings(game_dir, view, font_size, claude_path, kit_method, *check, folder, kind)
+    mine, use = data.get("sponsor_folder"), data.get("sponsors")
+    mine = mine if isinstance(mine, str) else None
+    use = use if mine and use in SPONSORS else "app"
+    return Settings(game_dir, view, font_size, claude_path, kit_method, *check, folder, kind, mine, use)
 
 
 def save(s: Settings) -> None:

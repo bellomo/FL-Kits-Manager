@@ -301,6 +301,8 @@ def _marks(k, team, p, logos, lost=None) -> list:
         put("sponsor", sponsor, 1024, y, w, h, size=240, panel=True)
         low = y + _height(marks.mark(sponsor, logos, stack=True), w, h) / 2  # the lowest point so far
         field = place.field
+    else:  # only the user may want one below the chest's place and none in it
+        low, field = SPONSOR_Y, None
     if back:  # upside down, under the number
         w, h = marks.room(marks.mark(back, logos, stack=True), 26000, 340, 120)
         put("back_sponsor", back, 1024, 215, w, h, rotate=180, panel=True)
@@ -321,8 +323,8 @@ def _marks(k, team, p, logos, lost=None) -> list:
         for name, x, y, size in (("sleeve_sponsor", 1440, 965, 1), ("sleeve_sponsor_long", 1500, 392, 0.85)):
             w, h = marks.room(logo, 9500 * size**2, 200 * size, 104 * size)
             put(name, team["sleeve_sponsor"], x, y, h, w, rotate=90, panel=True)
-    for n in ("second_sponsor", "third_sponsor") if sponsor else ():  # one below the other, smaller than the first
-        if team.get(n):
+    for n in ("second_sponsor", "third_sponsor"):  # one below the other, smaller than the first
+        if team.get(n) and (sponsor or team[n].get("own")):
             top = round(low + BELOW)
             below = version(n, np.s_[top : top + 90, 870:1180])
             logo = marks.mark(below, logos, stack=True)
@@ -353,7 +355,8 @@ def _marks(k, team, p, logos, lost=None) -> list:
             w, h = marks.room(logo, *box)
             if name == "shorts_sponsor":
                 x += round(_height(logo, w, h) / 2)
-            mark = {"image": logo, "mode": mark.get("mode", "mono") if "logo" in mark else "mono"}
+            mode, keep = mark.get("mode", "mono") if "logo" in mark else "mono", mark.get("keep", False)
+            mark = {"image": logo, "mode": mode, "keep": keep}
             put(f"{name}_left" if name in said else name, mark, x, y, h, w, rotate=turn)
     if lost is not None:
         lost |= dict(zip(said, place.lost))
@@ -439,8 +442,9 @@ def _one_colour(logo) -> bool:
 
 
 def _too_thin(sponsor, logos) -> bool:
-    """a white wordmark lines would eat: its name in bold letters instead; not an invented logo, drawn to be read"""
-    if sponsor.get("logo", "").startswith(shops.PREFIX):
+    """a white wordmark lines would eat: its name in bold letters instead; not an invented logo, drawn to be read,
+    nor one of the user's"""
+    if sponsor.get("own") or sponsor.get("logo", "").startswith(shops.PREFIX):
         return False
     plain = sponsor.get("logo") and sponsor.get("mode", "mono") == "mono" and not sponsor.get("box") and sponsor["name"]
     return bool(plain) and marks.thin(marks.mark(sponsor, logos, stack=True))
@@ -484,7 +488,9 @@ class _Placer:
         if d.get("mode", "mono") == "color":
             lost = _shut(logo, self.k.img[ys, xs], rotate)
             alone = not d.get("box") and _one_colour(logo)
-            if alone or lost > LOST["color"]:  # its shape in a colour that reads, unless it is a full box
+            if not d.get("keep") and (
+                alone or lost > LOST["color"]
+            ):  # its shape in a colour that reads, unless it is a full box
                 shape = Image.new("RGBA", logo.size, "white")
                 shape.putalpha(logo.getchannel("A"))
                 if np.asarray(shape.getchannel("A")).mean() < (0.6 if _written(logo) else 0.85) * 255:

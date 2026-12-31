@@ -1,12 +1,16 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
 from flkm.fantasy import brands
 from flkm.fantasy.brands import Chooser
+from flkm.fantasy.sponsorfolder import SponsorFolder
 from flkm.fantasy.tables import table
 from flkm.fantasy.web import WebError
 from test_fantasy_logofiles import word
+from test_fantasy_sponsorfolder import logo as sponsorfolder_logo
 
 
 def company(name, links=5, labels="business", logo=None, coord=None, emp=None):
@@ -769,3 +773,112 @@ def test_banks_change_nothing_where_there_are_none(tmp_path):
     web = Market({"RS": firms}, BELGRADE)
     with_banks = Chooser(web, tmp_path / "logos", lambda s: None, banks=True).choose(teams())
     assert with_banks == choose(tmp_path, web, teams())
+
+
+# ---------------------------------------------------------------- the user's own sponsors
+
+
+@pytest.fixture
+def mine(tmp_path):
+    """a folder of the user's sponsors: files, as "country/league/logo"; the chooser that uses it"""
+
+    def make(*files, only=False, web=None, teams_=None):
+        for f in files:
+            sponsorfolder_logo(tmp_path / "Sponsor" / f, (300, 300) if "sign" in f else (900, 300))
+        ts = teams_ or teams(8)
+        known = [SimpleNamespace(**t) for t in ts]
+        folder = SponsorFolder(tmp_path / "Sponsor", known)
+        web = web or Market({"RS": [c | {"logo": "good.svg"} for c in SERBIA]}, BELGRADE)
+        chooser = Chooser(web, tmp_path / "logos", lambda s: None, folder=folder, only=only)
+        return chooser, chooser.choose(ts)
+
+    return make
+
+
+def names_on(got, slot="sponsor"):
+    return {i: g["brand_info"][slot]["name"] for i, g in got.items() if slot in g["brand_info"]}
+
+
+def test_the_users_sponsors_come_first_then_those_of_the_web(mine):
+    chooser, got = mine("Serbia/Super League/Alpha One.png", "Serbia/Bravo Two.png", "_World/Charlie Three.png")
+    fronts = names_on(got)
+    assert len(set(fronts.values())) == 8 and {"Alpha One", "Bravo Two", "Charlie Three"} < set(fronts.values())
+    its = next(g for g in got.values() if g["brand_info"]["sponsor"]["name"] == "Alpha One")
+    assert its["sponsor"]["own"] and its["brand_info"]["sponsor"]["from"] == brands.FOLDER
+    assert its["brand_info"]["sponsor"]["q"] is None and its["maker"]["text"]
+    backs = [g["brand_info"]["back_sponsor"] for g in got.values()]
+    assert all(b["from"] != brands.FOLDER for b in backs)  # none left: a league has none of them twice
+    again = Chooser(chooser.web, chooser.logos, folder=chooser.folder)
+    for t in teams(8):
+        again.seen(t | got[t["id"]])
+    assert again.by_country == chooser.by_country
+
+
+def test_a_company_of_the_web_with_the_name_of_a_users_sponsor_is_not_names_on(mine):
+    _, got = mine("Serbia/Alfa bank.png", web=Market({"RS": [company("Alfa bank", logo="a.svg")] + SERBIA[8:]}))
+    everyone = [n for s in ("sponsor", "back_sponsor") for n in names_on(got, s).values()]
+    assert everyone.count("Alfa bank") == 1
+
+
+def test_only_the_users_sponsors_and_no_company_is_looked_for(mine):
+    class NoCompanies(Market):
+        def look_ahead(self, names):
+            raise AssertionError("companies looked for")
+
+    files = [f"Serbia/Super League/{n}.png" for n in ("Alpha One", "Bravo Two", "Charlie Three")]
+    chooser, got = mine(*files, only=True, web=NoCompanies({"RS": SERBIA}, BELGRADE))
+    assert sorted(names_on(got).values()) == ["Alpha One", "Bravo Two", "Charlie Three"]
+    assert not names_on(got, "back_sponsor") and all(g["maker"]["text"] for g in got.values())
+    assert sum("sponsor" in g for g in got.values()) == 3
+
+
+def test_a_teams_own_logos_where_the_user_says_also_the_same_twice(mine):
+    its = "Serbia/Super League/3 Beograd C"
+    _, got = mine(
+        f"{its}/chest - Elixir.png", f"{its}/third - Elixir.png", f"{its}/Second one.png", "Serbia/Elixir.png"
+    )
+    assert got[3]["brand_info"]["sponsor"]["name"] == got[3]["brand_info"]["third_sponsor"]["name"] == "Elixir"
+    assert got[3]["brand_info"]["back_sponsor"]["name"] == "Second one"
+    assert (
+        list(names_on(got).values()).count("Elixir") == 1
+    )  # the country's has the same name: the league has it already
+
+
+def test_leagues_share_the_countrys_logos_out(mine):
+    ts = teams(2) + teams(2, league="Second League", first=50)
+    files = [f"Serbia/{n}.png" for n in ("Alpha One", "Bravo Two", "Charlie Three", "Delta Four")]
+    _, got = mine(*files, only=True, teams_=ts)
+    assert len(set(names_on(got).values())) == 4  # rather than the same in both leagues
+
+
+def test_a_sleeve_wants_a_sign(mine, places):
+    places |= {"sleeve": 1, "back": {"": 1}}
+    files = ("Serbia/Super League/Wide.png", "Serbia/Super League/Wider.png")
+    ts = teams(1)
+    _, got = mine(*files, "_World/The sign.png", teams_=ts)
+    assert names_on(got, "sleeve_sponsor") == {1: "The sign"}  # from farther away, rather than a wordmark
+    (got_only,) = mine(only=True, teams_=ts)[1].values()
+    assert got_only["brand_info"]["sleeve_sponsor"]["name"] == "The sign"
+
+
+def test_a_wordmark_on_a_sleeve_when_there_is_no_other(mine, places):
+    places |= {"sleeve": 1, "back": {"": 1}}
+    files = ("Serbia/Wide.png", "Serbia/Wider.png")
+    _, got = mine(*files, only=True, teams_=teams(1))
+    assert set(names_on(got, "sleeve_sponsor").values()) | set(names_on(got).values()) == {"Wide", "Wider"}
+
+
+def test_a_users_logo_that_cannot_be_read_leaves_its_place_to_others(mine, tmp_path):
+    bad = tmp_path / "Sponsor" / "Serbia" / "Super League" / "1 Beograd A" / "Bad.png"
+    bad.parent.mkdir(parents=True)
+    bad.write_bytes(b"no")
+    (tmp_path / "Sponsor" / "_World").mkdir()
+    (tmp_path / "Sponsor" / "_World" / "Bad too.png").write_bytes(b"no")
+    chooser, got = mine()
+    assert got[1]["brand_info"]["sponsor"]["from"] != brands.FOLDER
+    assert {f.name for f in chooser.unusable} == {"Bad.png", "Bad too.png"}
+
+
+def test_a_name_in_another_alphabet_is_a_name(mine):
+    _, got = mine("Serbia/Млекара.png", "Serbia/Пекара.png", only=True, teams_=teams(2))
+    assert sorted(names_on(got).values()) == ["Млекара", "Пекара"]

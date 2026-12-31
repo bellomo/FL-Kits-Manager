@@ -27,10 +27,12 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QRadioButton,
@@ -46,12 +48,13 @@ from PySide6.QtWidgets import (
 
 from flkm import claude_run, render
 from flkm.claude_dialog import MODELS, limits_text
-from flkm.fantasy import check, edit
+from flkm.fantasy import FantasyError, check, edit, sponsorfolder
 from flkm.fantasy.check import Checked
 from flkm.fantasy.install import TERMS_URL
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy_edit_dialog import EditDialog
 from flkm.game import kits
+from flkm.photo_kit_dialog import run_in_thread
 from flkm.photokit import models
 from flkm.team_page import to_pixmap
 
@@ -114,6 +117,35 @@ class Claude:
     check: Callable
 
 
+@dataclass(frozen=True)
+class Sponsors:
+    """the user's own sponsors (flkm/fantasy/sponsorfolder.py): teams() all those of the game, logos: where they are
+    prepared; the folder and its use (settings.SPONSORS) chosen the last time"""
+
+    teams: Callable[[], list]
+    logos: Path
+    folder: str = ""
+    use: str = "app"
+
+
+class ReportDialog(QDialog):
+    """what is in the folder of the sponsors"""
+
+    def __init__(self, report: sponsorfolder.Report, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Sponsor folder")
+        self.resize(720, 420)
+        parts = [("Found", report.found), ("Not used", report.problems), ("Used, but look at them", report.warnings)]
+        said = [f"{title}:\n" + "\n".join(f"  {line}" for line in lines) for title, lines in parts if lines]
+        self.text = QPlainTextEdit("\n\n".join(said), readOnly=True)
+        close = QPushButton("Close")
+        close.setToolTip("Back to the page of the fantasy kits")
+        close.clicked.connect(self.accept)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.text)
+        layout.addWidget(close, alignment=Qt.AlignRight)
+
+
 class _Signals(QObject):
     said = Signal(object)
     ended = Signal(object, str)  # the teams made, why it stopped
@@ -157,6 +189,7 @@ class FantasyWindow(QDialog):
     begun = Signal()  # Start: the choice was carried out
     changed = Signal()  # the app's status bar follows
     poster_wanted = Signal(object)  # the kits made: team id -> Made (a dict signal would lose the ids)
+    sponsors_chosen = Signal(str, str)  # the folder of the user's own, and how it is used
     check_chosen = Signal(bool, str)  # Start: whether Claude checks the kits, and which one
 
     def __init__(
@@ -167,12 +200,15 @@ class FantasyWindow(QDialog):
         clock: Callable[[], float] | None = None,
         claude: Claude | None = None,
         checks: tuple[bool, str] = (False, check.MODEL),
+        sponsors: Sponsors | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Fantasy kits")
         self.setMinimumSize(760, 560)
         self.setModal(False)
         self.work, self.keep, self.claude = work, keep, claude
+        self.sponsors = sponsors
+        self.sponsor_folder = sponsors.folder if sponsors else ""
         self.model = ""  # the Claude chosen at Start to look at the kits; none
         self.checking = False  # does it look at the kits of the run going on?
         self.clock = clock or (lambda: datetime.datetime.now().timestamp())
@@ -215,6 +251,36 @@ class FantasyWindow(QDialog):
             more.addWidget(w)
         more.addStretch(1)
         self.more.hide()
+        self.sponsor_box = QComboBox()
+        for text, use in (
+            ("chosen by the app", "app"),
+            ("my folder first, then chosen by the app", "first"),
+            ("only my folder", "only"),
+        ):
+            self.sponsor_box.addItem(text, use)
+        self.sponsor_box.setCurrentIndex(self.sponsor_box.findData(sponsors.use if sponsors else "app"))
+        self.sponsor_box.setToolTip(
+            "Where the sponsors come from. Only my folder: where its logos are not enough, there is no sponsor"
+        )
+        self.folder_button = QPushButton("Sponsor folder…")
+        self.folder_button.setToolTip(
+            "The folder with your own logos: in _World for any team, in a folder for each country, league and team"
+        )
+        self.look_button = QPushButton("Check")
+        self.look_button.setToolTip("What is in the folder: whom each logo is for, and what cannot be used")
+        self.make_button = QPushButton("Make the folders")
+        self.make_button.setToolTip(
+            "Make in it the empty folders of the teams below, with the right names: put the logos there"
+        )
+        self.sponsor_label = QLabel(wordWrap=True)
+        self.sponsor_label.setStyleSheet("color: gray")
+        self.sponsor_row = QWidget()
+        row = QHBoxLayout(self.sponsor_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        for w in (QLabel("Sponsors:"), self.sponsor_box, self.folder_button, self.look_button, self.make_button):
+            row.addWidget(w)
+        row.addStretch(1)
+        self.sponsor_row.setVisible(sponsors is not None)
         self.claude_box = QCheckBox("Check the kits with Claude")
         self.claude_box.setToolTip(
             "Claude looks at the kits once they are made, and corrects what it can: it uses your Claude usage limits"
@@ -236,8 +302,9 @@ class FantasyWindow(QDialog):
         self.choice = QWidget()
         choice = QVBoxLayout(self.choice)
         choice.setContentsMargins(0, 0, 0, 0)
-        options = (self.fake_button, self.real_button, self.again_box, self.claude_row, self.claude_label)
-        for w in (self.about, *options, self.more_button, self.more):
+        kits_ = (self.fake_button, self.real_button, self.again_box)
+        options = (self.sponsor_row, self.sponsor_label, self.claude_row, self.claude_label)
+        for w in (self.about, *kits_, *options, self.more_button, self.more):
             choice.addWidget(w)
 
         self.overall = QProgressBar()
@@ -333,6 +400,10 @@ class FantasyWindow(QDialog):
         for box in (self.real_button, self.again_box, self.claude_box):
             box.toggled.connect(self._plan)
         self.model_box.currentIndexChanged.connect(self._plan)
+        self.sponsor_box.currentIndexChanged.connect(self._sponsors_changed)
+        self.folder_button.clicked.connect(self.choose_sponsors)
+        self.look_button.clicked.connect(self.look_at_sponsors)
+        self.make_button.clicked.connect(self.make_sponsor_folders)
         self.problems_box.toggled.connect(self._filter)
         self.start_button.clicked.connect(self.start)
         self.cancel_button.clicked.connect(self.cancel)
@@ -386,9 +457,67 @@ class FantasyWindow(QDialog):
             group.setExpanded(True)
 
     def _chosen_options(self) -> Options:
+        use = self.sponsor_box.currentData()
         return Options(
-            self.again_box.isChecked(), self.real_button.isChecked(), self.banks_box.isChecked(), self.seed_box.value()
+            self.again_box.isChecked(),
+            self.real_button.isChecked(),
+            self.banks_box.isChecked(),
+            self.seed_box.value(),
+            None if use == "app" else Path(self.sponsor_folder),
+            use == "only",
         )
+
+    # --- the user's own sponsors -------------------------------------------------------------------------------------
+
+    def _sponsors_state(self, said: str = "") -> bool:
+        """what there is to say of the folder; can the kits be made with it?"""
+        folder = Path(self.sponsor_folder) if self.sponsor_folder else None
+        there = folder is not None and folder.is_dir()
+        self.sponsor_box.setEnabled(folder is not None)
+        self.look_button.setEnabled(there)
+        self.make_button.setEnabled(there)
+        if folder:
+            said = said or f"Your sponsors: {folder}" + ("" if there else ": this folder is not there now")
+        self.sponsor_label.setText(said)
+        self.sponsor_label.setVisible(bool(said) and self.sponsors is not None)
+        return there or self.sponsor_box.currentData() == "app"
+
+    def _sponsors_changed(self) -> None:
+        self.sponsors_chosen.emit(self.sponsor_folder, self.sponsor_box.currentData())
+        self._plan()
+
+    def choose_sponsors(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Folder of your sponsors", self.sponsor_folder)
+        if not folder:
+            return
+        self.sponsor_folder = folder
+        if self.sponsor_box.currentData() == "app":  # chosen to be used
+            self.sponsor_box.setCurrentIndex(self.sponsor_box.findData("first"))
+        else:
+            self._sponsors_changed()
+
+    def look_at_sponsors(self) -> None:
+        """what is in the folder, in a window of its own: many logos take a while"""
+        folder = Path(self.sponsor_folder)
+        self._sponsors_state("Looking at the logos…")
+        self.look_button.setEnabled(False)
+
+        def done(report: sponsorfolder.Report) -> None:
+            self._sponsors_state()
+            ReportDialog(report, self).exec()
+
+        teams, logos = self.sponsors.teams(), self.sponsors.logos
+        run_in_thread(
+            lambda: sponsorfolder.SponsorFolder(folder, teams).check(logos), done, lambda why: self._sponsors_state(why)
+        )
+
+    def make_sponsor_folders(self) -> None:
+        try:
+            new = sponsorfolder.make_folders(Path(self.sponsor_folder), [r.look for r in self.rows.values()])
+        except FantasyError as e:
+            self._sponsors_state(str(e))
+            return
+        self._sponsors_state(f"{_count(new, 'new folder')} in {self.sponsor_folder}")
 
     def _plan(self) -> None:
         """which kits of every team are made, with the options as they are now"""
@@ -408,7 +537,7 @@ class FantasyWindow(QDialog):
         self.title.setText(f"{_count(leagues, 'league')}, {_count(len(self.rows), 'team')}: {making} to make")
         self._claude_plan(making)
         self._show_state()
-        self.start_button.setEnabled(making > 0)
+        self.start_button.setEnabled(self._sponsors_state() and making > 0)
 
     def _claude_there(self) -> bool:
         return self.claude is not None and self.claude.ready()

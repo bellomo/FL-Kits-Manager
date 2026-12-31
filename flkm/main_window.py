@@ -66,7 +66,7 @@ from flkm.fantasy import accept, check
 from flkm.fantasy import job as fantasy_job
 from flkm.fantasy.install import TERMS_URL
 from flkm.fantasy_edit_dialog import CorrectionsDialog
-from flkm.fantasy_window import Claude, FantasyWindow
+from flkm.fantasy_window import Claude, FantasyWindow, Sponsors
 from flkm.import_dialog import ImportDialog, size_text
 from flkm.lettering_dialog import LetteringDialog
 from flkm.logo_import_dialog import LogoImportDialog
@@ -1516,7 +1516,18 @@ class MainWindow(QMainWindow):
                 self._check_fantasy,
             )
             checks = self.settings.fantasy_check, self.settings.fantasy_check_model
-            self.fantasy_window = FantasyWindow(self._do_fantasy, self._keep_fantasy, self, claude=its, checks=checks)
+            sponsors = Sponsors(
+                lambda: self.catalog.teams,
+                settings.home() / "fantasy" / "logos",
+                self.settings.sponsor_folder or "",
+                self.settings.sponsors,
+            )
+            self.fantasy_window = FantasyWindow(
+                self._do_fantasy, self._keep_fantasy, self, claude=its, checks=checks, sponsors=sponsors
+            )
+            self.fantasy_window.sponsors_chosen.connect(
+                lambda folder, use: self._save(sponsor_folder=folder or None, sponsors=use)
+            )
             self.fantasy_window.check_chosen.connect(
                 lambda on, model: self._save(fantasy_check=on, fantasy_check_model=model)
             )

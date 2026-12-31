@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from flkm.fantasy import logofiles
+from flkm.fantasy import FantasyError, logofiles
 
 
 def word(ground=(255, 255, 255, 255), size=(600, 200)):
@@ -162,3 +162,60 @@ def test_a_drawing_in_a_badge_is_cut_out_of_its_shape(tmp_path):
         mono[y, x] > 250 and mono[y, x - 32] < 5 and mono[y, x - 65] > 250
     )  # the hole of the ring, the ring, the disc
     assert (mono[:, 350:] > 250).any() and logofiles.mode(tmp_path, "x") == "mono"
+
+
+# ---------------------------------------------------------------- the user's own
+
+
+def drawn(file, *marks, ground=(0, 0, 0, 0)):
+    im = Image.new("RGBA", (600, 300), ground)
+    for ink, box in marks:
+        ImageDraw.Draw(im).rectangle(box, fill=ink)
+    im.save(file)
+    return file
+
+
+def cover(folder, name, kind="mono"):
+    with Image.open(folder / kind / f"{name}.png") as im:
+        return np.asarray(im.getchannel("A")).mean() / 255, im.size
+
+
+WHITE, RED = (255, 255, 255, 255), (200, 0, 0, 255)
+
+
+def test_white_letters_made_for_dark_cloth_are_in_the_shape(tmp_path):
+    name = logofiles.own(tmp_path, drawn(tmp_path / "a.png", (WHITE, (50, 50, 249, 149))))
+    assert cover(tmp_path, name) == (1.0, (200, 100))  # white only: nothing was left of it
+    beside = drawn(tmp_path / "b.png", (RED, (0, 0, 99, 99)), (WHITE, (200, 0, 399, 99)))
+    assert cover(tmp_path, logofiles.own(tmp_path, beside))[1] == (400, 100)
+    badge = drawn(tmp_path / "c.png", (RED, (0, 0, 299, 199)), (WHITE, (100, 50, 199, 149)))
+    assert cover(tmp_path, logofiles.own(tmp_path, badge))[0] < 0.9  # held by the badge: cut out of it
+
+
+def test_a_logo_of_the_users_is_prepared_once(tmp_path, monkeypatch):
+    file = drawn(tmp_path / "My Logo.png", (RED, (0, 0, 20, 10)))
+    name = logofiles.own(tmp_path, file)
+    assert name.startswith("my_my_logo_") and cover(tmp_path, name)[1] == (21, 11)  # of any size
+    monkeypatch.setattr(logofiles, "prepare", None)
+    assert logofiles.own(tmp_path, file) == name
+
+
+def test_a_users_file_that_is_no_logo(tmp_path):
+    for file, why in ((tmp_path / "no.png", "not a picture"), (tmp_path / "gone.png", "No such file")):
+        if "not" in why:
+            file.write_bytes(b"x")
+        with pytest.raises(FantasyError, match=f"{file.name} cannot be used as a logo: .*{why}"):
+            logofiles.own(tmp_path, file)
+    for ground in ((0, 0, 0, 0), WHITE):
+        with pytest.raises(FantasyError, match="nothing in it"):
+            logofiles.own(tmp_path, drawn(tmp_path / "empty.png", ground=ground))
+
+
+@pytest.mark.parametrize("kind", ["CMYK", "I;16", "P", "LA", "1", "L"])
+def test_every_kind_of_picture_is_read(tmp_path, kind):
+    im = Image.new("RGB", (400, 200), "white")
+    ImageDraw.Draw(im).rectangle((50, 50, 300, 120), fill="black")
+    file = tmp_path / ("a.jpg" if kind == "CMYK" else "a.png")
+    (im.convert("L").convert("I").convert(kind) if kind == "I;16" else im.convert(kind)).save(file)
+    (w, h) = cover(tmp_path, logofiles.own(tmp_path, file))[1]
+    assert abs(w - 251) < 12 and abs(h - 71) < 12

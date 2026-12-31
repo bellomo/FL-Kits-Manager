@@ -2589,3 +2589,15 @@ def test_a_kit_whose_name_and_numbers_cannot_be_read(qtbot, game, lettered, dial
     (folder / "p1" / "u0186p1.ftex").write_bytes(b"broken")
     w.page.cards[0].lettering_button.click()
     assert "cannot be changed" in dialogs.warnings[0] and w.staging.changes == []
+
+
+def test_the_folder_of_the_sponsors_is_remembered(
+    qtbot, game, dialogs, closed_game, fantasy, home, tmp_path, monkeypatch
+):
+    w = bologna(qtbot, game)
+    w.page.fantasy_button.click()
+    until(qtbot, w, "choice")
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: str(tmp_path))
+    w.fantasy_window.folder_button.click()
+    assert (settings.load().sponsor_folder, settings.load().sponsors) == (str(tmp_path), "first")
+    assert w.fantasy_window.sponsors.teams() == w.catalog.teams

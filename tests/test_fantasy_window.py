@@ -7,14 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from PySide6.QtWidgets import QDialog, QLabel
+from PySide6.QtWidgets import QDialog, QFileDialog, QLabel
 
+import conftest
 from conftest import build_ftex, buttons_without_tooltip, dxt5_block
 from flkm import fantasy_window
+from flkm.fantasy import FantasyError, sponsorfolder
 from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy.check import Checked
 from flkm.claude_run import Done, Limits, Window
-from flkm.fantasy_window import Claude, FantasyWindow
+from flkm.fantasy_window import Claude, FantasyWindow, ReportDialog, Sponsors
+from test_fantasy_sponsorfolder import logo
 
 HERE = Path("kits")
 FAKE = Look(1, "Alfa", "First League", "Serbia", fake=("p1", "p2", "p3", "g1"), folder=HERE)
@@ -540,3 +543,95 @@ def test_the_posters_are_of_the_kits_kept(page, qtbot):
     w.accept_button.click()
     w.poster_button.click()
     assert wanted == [[1, 2], [2]]
+
+
+# ---------------------------------------------------------------- the user's own sponsors
+
+
+@pytest.fixture
+def sponsored(page, tmp_path, monkeypatch):
+    """the page with a folder of sponsors to choose: the next one chosen is .chosen; .reports: those shown"""
+    monkeypatch.setattr(fantasy_window, "run_in_thread", conftest._now)
+    reports, chosen = [], [str(tmp_path / "Sponsor")]
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a: chosen[0])
+    monkeypatch.setattr(ReportDialog, "exec", lambda self: reports.append(self.text.toPlainText()))
+
+    def make(folder="", use="app"):
+        w = page(sponsors=Sponsors(lambda: [FAKE, MIXED, REAL, DONE, BARE], tmp_path / "logos", folder, use))
+        w.chosen, w.reports, w.saved = chosen, reports, []
+        w.sponsors_chosen.connect(lambda *a: w.saved.append(a))
+        return w
+
+    (tmp_path / "Sponsor").mkdir()
+    return make
+
+
+def test_a_folder_of_sponsors_is_chosen_and_used(sponsored, qtbot, tmp_path):
+    w, folder = sponsored(), tmp_path / "Sponsor"
+    assert w.sponsor_row.isVisible() and not w.sponsor_box.isEnabled() and not w.sponsor_label.isVisible()
+    assert not w.look_button.isEnabled() and not w.make_button.isEnabled() and w.start_button.isEnabled()
+    w.chosen[0] = ""
+    w.folder_button.click()
+    assert w.saved == []
+    w.chosen[0] = str(folder)
+    w.folder_button.click()
+    assert w.saved == [(str(folder), "first")] and str(folder) in w.sponsor_label.text()
+    w.sponsor_box.setCurrentIndex(2)
+    assert w.saved[-1] == (str(folder), "only")
+    w.folder_button.click()  # another one: used as before
+    assert w.saved[-1] == (str(folder), "only") and len(w.saved) == 3
+    w.start_button.click()
+    finish(qtbot, w)
+    assert w.fake_work.asked[0][1] == Options(sponsors=folder, only_mine=True)
+
+
+def test_back_to_the_sponsors_of_the_app(sponsored, qtbot, tmp_path):
+    w = sponsored(str(tmp_path / "Sponsor"), "first")
+    w.sponsor_box.setCurrentIndex(0)
+    w.start_button.click()
+    finish(qtbot, w)
+    assert w.fake_work.asked[0][1] == Options()
+
+
+def test_the_folder_remembered_is_not_there(sponsored, tmp_path):
+    w = sponsored(str(tmp_path / "gone"), "first")
+    assert "not there now" in w.sponsor_label.text() and not w.start_button.isEnabled()
+    assert not w.look_button.isEnabled() and w.sponsor_box.isEnabled()
+    w.sponsor_box.setCurrentIndex(0)  # without it
+    assert w.start_button.isEnabled()
+
+
+def test_the_folders_are_made_and_looked_at(sponsored, tmp_path):
+    folder = tmp_path / "Sponsor"
+    w = sponsored(str(folder), "first")
+    w.make_button.click()
+    assert (folder / "Serbia" / "First League" / "1 Alfa").is_dir() and "6 new folders in" in w.sponsor_label.text()
+    logo(folder / "Serbia" / "Elixir.png")
+    logo(folder / "Lost.png")
+    w.look_button.click()
+    assert "1 for Serbia" in w.reports[0] and "Not used:\n  Lost.png" in w.reports[0]
+    assert "look at them" not in w.reports[0] and w.look_button.isEnabled()
+
+
+def test_a_folder_that_cannot_be_used_is_said(sponsored, tmp_path, monkeypatch):
+    w = sponsored(str(tmp_path / "Sponsor"), "first")
+
+    def denied(*_):
+        raise FantasyError("denied")
+
+    monkeypatch.setattr(fantasy_window.sponsorfolder, "make_folders", denied)
+    w.make_button.click()
+    assert w.sponsor_label.text() == "denied"
+    monkeypatch.setattr(fantasy_window.sponsorfolder, "SponsorFolder", denied)
+    w.look_button.click()
+    assert w.sponsor_label.text() == "denied" and w.reports == [] and w.look_button.isEnabled()
+
+
+def test_the_report_has_a_tooltip_on_its_button(qtbot):
+    d = ReportDialog(sponsorfolder.Report(["1 logo"], [], ["small"]))
+    qtbot.addWidget(d)
+    assert buttons_without_tooltip(d) == [] and "Used, but look at them:\n  small" in d.text.toPlainText()
+
+
+def test_without_the_app_no_sponsor_folder(page):
+    assert not page().sponsor_row.isVisible()

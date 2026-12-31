@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from flkm.fantasy import logofiles, shops
+from flkm.fantasy import FantasyError, logofiles, shops, sponsorfolder
 from flkm.fantasy.cities import town_of
 from flkm.fantasy.corrections import MARKS
 from flkm.fantasy.run import pick
@@ -74,6 +74,7 @@ SLOTS = MARKS
 SMALL_WORDS = "de du des with for & la le les et of the and d l y del da do i a s to".split()
 # how famous the sponsors of each level are: the place in the country's own ranking (0 the best known), how strictly
 FAME = ((0.0, 0.25), (0.30, 0.22), (0.60, 0.25), (0.85, 0.30))
+FOLDER = "folder"  # where a sponsor of the user's own comes from
 LONG = 22  # letters of a name that would end up as initials
 
 
@@ -148,7 +149,11 @@ def level(country: str, league: str) -> int:
 class Chooser:
     """gives every team of a list its maker and sponsors, remembering what the others got"""
 
-    def __init__(self, web: Web, logos: Path, say=print, banks=False):
+    def __init__(self, web: Web, logos: Path, say=print, banks=False, folder=None, only=False):
+        """folder: the user's own sponsors (sponsorfolder.SponsorFolder), before the companies of the web; only: and no
+        other, where they are not enough the place stays empty"""
+        self.folder, self.only = folder, only and folder is not None
+        self.unusable: dict[Path, str] = {}  # the user's logos that cannot be read, and why
         self.web, self.logos, self.say, self.banks = web, Path(logos), say, banks
         self.doing = lambda what: None  # hears what is being done, for the user
         self.by_league: dict = {}
@@ -170,7 +175,7 @@ class Chooser:
             if name := c.get("q") or c.get("name"):
                 every[name] = every.get(name, 0) + 1
                 for key in [name, *self._family(c.get("name") or name, c.get("from"))[0]] + (
-                    ["kind:" + c["kind"]] if c.get("kind") else []
+                    ["kind:" + c["kind"]] if c.get("kind") and c.get("from") != FOLDER else []
                 ):
                     used[key] = used.get(key, 0) + 1
 
@@ -187,8 +192,8 @@ class Chooser:
 
     def _mark(self, name: str, where: str | None) -> str:
         """the brand people read: "Orange Madagascar" and "Orange S.A." are one; a shop's town is part of its name"""
-        if where == "shop":
-            return norm(name)
+        if where in ("shop", FOLDER):
+            return norm(name) or name.casefold()
         if name not in self.marks:
             try:
                 self.marks[name] = norm(shirt_text(self.web, name))
@@ -207,6 +212,8 @@ class Chooser:
         starts = [s for s in starts if len(s) > 3 and s not in table("brands")["generic_words"].split()]
         if not starts or starts[-1] != " ".join(words):
             return ["brand:" + mark], ["brand:" + mark]
+        if where == FOLDER:  # the user's: another only when it has the same name, but the web's follow the rule
+            return ["brand:" + mark, "whole:" + starts[-1], *("start:" + s for s in starts)], ["brand:" + mark]
         leaves = ["brand:" + mark, "whole:" + starts[-1], *("start:" + s for s in starts)]
         return leaves, ["brand:" + mark, "start:" + starts[-1], *("whole:" + s for s in starts)]
 
@@ -515,6 +522,59 @@ class Chooser:
                 break
         self.gathered |= dict.fromkeys([c["q"] for c in likely(n) if c["logo"]][:need], True)
 
+    def _own_mark(self, logo) -> dict | None:
+        """a logo of the user's, prepared; None when it cannot be read"""
+        if logo.file in self.unusable:
+            return None
+        try:
+            return sponsorfolder.mark(self.logos, logo)
+        except FantasyError as e:
+            self.unusable[logo.file] = str(e)
+            self.say(f"  {e}")
+            return None
+
+    def _from_folder(self, teams: list[dict], others: dict) -> dict[tuple[int, str], tuple[dict, dict]]:
+        """(team, place) -> (mark, brand_info), from the user's folder: all the chests first, from the top league down,
+        as with the web's. A team's own logos go where the user says; of the others a league never has one twice"""
+        out: dict = {}
+        if self.folder is None:
+            return out
+        teams = sorted(teams, key=lambda t: level(t["country"], t["league"]))
+        own = {t["id"]: self.folder.of_team(t["id"], others[t["id"]]) for t in teams}
+        for t in teams:
+            others[t["id"]] += [s for s in own[t["id"]] if s != "sponsor" and s not in others[t["id"]]]
+        # the teams' own before all: no other team of the league has the same
+        turns = [(t, s, [own[t["id"]][s]]) for t in teams for s in SLOTS if s in own[t["id"]]]
+        for slots in (("sponsor",), ("sleeve_sponsor",), [s for s in SLOTS[1:] if s != "sleeve_sponsor"]):
+            turns += [(t, s, None) for t in teams for s in slots if s == "sponsor" or s in others[t["id"]]]
+        for t, slot, mine in turns:
+            if (t["id"], slot) not in out and (got := self._own_for(t, slot, mine)):
+                name, mark = got
+                out[t["id"], slot] = mark, {"name": name, "q": None, "from": FOLDER, "kind": FOLDER}
+        return out
+
+    def _own_for(self, t, slot: str, mine) -> tuple[str, dict] | None:
+        """(name, mark) of the user's logo for a place: one of mine, else one of the nearest folder that has some left,
+        rather one that no team of the country has. A long wordmark goes on a sleeve only when there is no choice"""
+        used = self.by_league.setdefault((t["country"], t["league"]), {})
+        every = self.by_country.setdefault(t["country"], {})
+        r = np.random.default_rng([t["id"], 80, SLOTS.index(slot)])
+        near = [mine] if mine else self.folder.for_league(t["country"], t["league"])
+        signs = slot == "sleeve_sponsor" and not mine
+        for some, sign in [(x, signs) for x in near] + [(x, False) for x in near if signs and self.only]:
+            free = [x for x in some if mine or not self._given(used, {"q": None, "name": x.name}, FOLDER)]
+            ready = [(x, m) for x in free if (m := self._own_mark(x))]
+            ready = [(x, m) for x, m in ready if not (sign and self._long(m["logo"]))]
+            if ready:
+                least = min(every.get(x.name, 0) for x, _ in ready)
+                ready = [(x, m) for x, m in ready if every.get(x.name, 0) == least]
+                logo, mark = ready[int(r.integers(len(ready)))]
+                for key in (logo.name, *self._family(logo.name, FOLDER)[0]):
+                    used[key] = used.get(key, 0) + 1
+                every[logo.name] = every.get(logo.name, 0) + 1
+                return logo.name, mark
+        return None
+
     def _pool_for(self, team, iso, town, tier: int, used, teams: int) -> list[tuple]:
         """the companies for one more place of a shirt: from farther away when none with a logo is left"""
         key, near = (team["country"], team["league"]), None
@@ -533,7 +593,8 @@ class Chooser:
         "sleeve_sponsor", "second_sponsor" and "third_sponsor" (below the chest's), "shoulder_sponsor" (on both sides
         of the neck), "shorts_sponsor" (by the crest), "shorts_back_sponsor" (behind, on both legs),
         "brand_info"}; from the top league down: the famous sponsors go where they belong. How many teams have the
-        others depends on the country (_other_places); every chest is served before them"""
+        others depends on the country (_other_places); every chest is served before them. The user's own sponsors
+        (_from_folder) take their places first"""
         size: dict = {}
         for t in teams:
             size[t["country"]] = size.get(t["country"], 0) + 1
@@ -542,6 +603,10 @@ class Chooser:
         def give(t, r, town, iso, tier, slot):
             used = self.by_league[t["country"], t["league"]]
             made, info = out[t["id"]], out[t["id"]]["brand_info"]
+            if (t["id"], slot) in own:
+                made[slot], info[slot] = own[t["id"], slot]
+            if (t["id"], slot) in own or self.only:
+                return
             mine = [(info[s], info[s]["from"], info[s]["kind"]) for s in SLOTS if s in info]
             every = self.by_country[t["country"]]
             if slot == "sleeve_sponsor":  # a sign from farther away rather than none
@@ -559,8 +624,10 @@ class Chooser:
         for t in teams:
             r = np.random.default_rng([t["id"], 79])
             others[t["id"]] = _other_places(r, self.web.iso_of(t["country"]))
+        own = self._from_folder(teams, others)
+        for t in [] if self.only else teams:
             key = t["country"], level(t["country"], t["league"])
-            need[key] = need.get(key, 0) + 1 + len(others[t["id"]])
+            need[key] = need.get(key, 0) + sum((t["id"], s) not in own for s in ("sponsor", *others[t["id"]]))
         for t in sorted(teams, key=lambda t: level(t["country"], t["league"])):
             tier, iso = level(t["country"], t["league"]), self.web.iso_of(t["country"])
             if places := need.pop((t["country"], tier), 0):  # once, for all its leagues of that level

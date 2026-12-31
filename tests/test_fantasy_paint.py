@@ -615,3 +615,39 @@ def test_the_maker_on_the_shorts_is_in_the_shirts_colour_before_the_accent(tmp_p
     k.img[:] = k.c1
     _, options = paint._Placer(k, team(tmp_path), p, Logos(tmp_path / "logos"))(MARK, 1950, 1645, 34, 60, rotate=90)
     assert options["color"] == "#08288c"
+
+
+# ---------------------------------------------------------------- the user's own sponsors
+
+
+def test_a_users_thin_logo_stays_a_logo(tmp_path, monkeypatch):
+    team(tmp_path)
+    im = Image.new("RGBA", (600, 160))
+    for y in range(0, 160, 16):
+        im.paste((255, 255, 255, 255), (0, y, 600, y + 3))
+    im.save(tmp_path / "logos" / "mono" / "thin.png")
+    _, got = placed(tmp_path, monkeypatch, bands(9), sponsor={"logo": "thin", "own": True}, cover=0.1)
+    assert got[0][0][0].size == (600, 147)
+
+
+def test_a_logo_asked_in_its_colours_keeps_them(tmp_path, monkeypatch):
+    team(tmp_path)
+    (tmp_path / "logos" / "color").mkdir(exist_ok=True)
+    im = Image.new("RGBA", (600, 160))
+    ImageDraw.Draw(im).polygon([(0, 159), (300, 0), (599, 159)], fill=(200, 20, 30, 255))
+    im.save(tmp_path / "logos" / "color" / "red.png")
+    mark = {"logo": "red", "mode": "color"}
+    for more, seen in (({}, "white"), ({"keep": True}, "red")):
+        for place in ("sponsor", "shorts_sponsor"):
+            got = placed(tmp_path, monkeypatch, plain, **{place: mark | more})[1]
+            logo = got[0 if place == "sponsor" else -1][0][0].convert("RGB")
+            assert (logo.getpixel((300, 100)) == (200, 20, 30)) == (seen == "red")
+
+
+def test_a_users_logo_below_the_chest_without_one_on_it(tmp_path, monkeypatch):
+    wear(monkeypatch, whole=True)
+    t = team(tmp_path, second_sponsor=MARK | {"own": True})
+    del t["sponsor"], t["maker"]
+    k, p = shirt(t)
+    (((_, x, y), _),) = paint._marks(k, t, p, Logos(tmp_path / "logos"))
+    assert x == 1024 and 1340 < y < 1450

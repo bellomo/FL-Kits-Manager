@@ -130,3 +130,13 @@ def test_the_game_a_command_works_on(game, tmp_path):
     (game / "SiderAddons" / "sider.ini").write_text("", encoding="utf-8")
     settings.save(settings.Settings(game_dir=str(game)))
     assert settings.game_folder(None) == game == settings.game_folder(str(game))
+
+
+def test_the_folder_of_the_sponsors_is_remembered(home):
+    settings.save(settings.Settings(sponsor_folder="D:\\Sponsor", sponsors="only"))
+    assert (settings.load().sponsor_folder, settings.load().sponsors) == ("D:\\Sponsor", "only")
+    for text in ('{"sponsor_folder": 5, "sponsors": "only"}', '{"sponsors": "first"}'):
+        (home / "settings.json").write_text(text, encoding="utf-8")
+        assert settings.load() == settings.Settings()  # none without a folder
+    (home / "settings.json").write_text('{"sponsor_folder": "D:", "sponsors": "x"}', encoding="utf-8")
+    assert settings.load() == settings.Settings(sponsor_folder="D:")

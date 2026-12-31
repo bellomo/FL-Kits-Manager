@@ -2,7 +2,8 @@
 
 A mark is a dict: {"logo": name, "mode": "mono" | "color"} (a picture <folder>/mono/<name>.png, a white shape that takes
 any colour, or <folder>/color/<name>.png, its own colours) or {"text", "font"} (a name in letters); "variants": the
-same mark in more versions, the one that reads best on the cloth is taken; "box": [width, height, y] on the shirt.
+same mark in more versions, the one that reads best on the cloth is taken; "box": [width, height, y] on the shirt;
+"own": the user's logo, never replaced by its name in letters; "keep": never printed in one colour.
 Logos are real companies' marks: they stay in the user's data folder, never in the repository."""
 
 from pathlib import Path
@@ -56,7 +57,7 @@ def mark(d: dict, logos: Logos, size=200, stack=False) -> Image.Image:
     if d.get("logo"):
         im = _cropped(picture(d, logos, size))
         long = d.get("mode", "mono") == "mono" and " " in d.get("name", "").strip() and im.width > LONG * im.height
-        if not long:
+        if not long or d.get("own"):
             return im
         d = {"text": d["name"]}  # a long thin wordmark is unreadable at shirt size: its name on two lines instead
     d = dict(d, font=BOLD_FONT)

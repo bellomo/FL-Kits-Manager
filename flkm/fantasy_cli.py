@@ -21,6 +21,9 @@ The steps, in order (each can be run again; what a step makes is in the data fol
             those refused by eye since then go; says which teams to paint again
   logo      adds a logo found by hand: --name <name> --file <picture> or --commons "File:....svg"; --on-white takes the
             white between its letters away too, --box x0,y0,x1,y1 (hundredths) keeps only a part
+  sponsors  looks at a folder of your own sponsors' logos (--sponsors <folder>): whom each is for, what goes nowhere and
+            which would not look well. make and prepare take the same --sponsors: those come first, and with
+            --only-sponsors there are no others. README, "Your own sponsors", says how the folder is made
   paint     the textures                                                                   -> out\<id>\<slot>.png
             --only shirts|keepers; --seed N (default 0: other numbers give other kits); --alone: each team by itself, so
             that it does not depend on the others; --team: only those teams, from what their run remembered
@@ -59,11 +62,12 @@ from flkm.fantasy import (
     sheets,
     workshop,
 )
+from flkm.fantasy.sponsorfolder import SponsorFolder
 from flkm.fantasy.web import Web, fetch
 from flkm.game import kitmap
 from flkm.game.files import GameFiles
 
-STEPS = ("make", "scan", "fonts", "prepare", "logo", "paint", "sheet", "build", "install", "check", "undo")
+STEPS = ("make", "scan", "fonts", "prepare", "logo", "sponsors", "paint", "sheet", "build", "install", "check", "undo")
 JOBS = job.JOBS
 
 
@@ -76,6 +80,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--jobs", type=int, default=JOBS, help=f"processes at the same time (default: {JOBS})")
     p.add_argument("--offline", action="store_true", help="prepare, logo: nothing is asked on the web")
     p.add_argument("--banks", action="store_true", help="prepare: banks may be sponsors too (default: none)")
+    p.add_argument("--sponsors", help="make, prepare: a folder of your own sponsors' logos: they come first")
+    p.add_argument("--only-sponsors", action="store_true", help="make, prepare: no sponsors but those of --sponsors")
     p.add_argument("--redo", action="store_true", help="make: also the kits that are fantasy already")
     p.add_argument("--real", action="store_true", help="make: every kit of the teams, the real ones too")
     p.add_argument("--again", action="store_true", help="prepare: only the logos, of the teams prepared already")
@@ -105,6 +111,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         p.error("make goes with none of --out, --replay, --again, --only")
     if args.league and args.again:
         p.error("--again works on whole countries, not with --league")
+    if args.only_sponsors and not args.sponsors:
+        p.error("--only-sponsors needs --sponsors")
+    if args.sponsors and (args.again or args.step not in ("make", "prepare", "sponsors")):
+        p.error("--sponsors goes with make, prepare (not with --again) and sponsors")
+    if args.step == "sponsors" and not args.sponsors:
+        p.error("sponsors needs --sponsors: the folder to look at")
     if args.seed < 0 or args.jobs < 1:
         p.error("--seed is 0 or more, --jobs 1 or more")
     return args
@@ -174,7 +186,7 @@ class Command:
         with self.pool() as pool:
             chosen = job.looks(self.game, teams, pool).values()
         names_ = {look.id: look.name for look in chosen}
-        options = job.Options(a.redo, a.real, a.banks, a.seed)
+        options = job.Options(a.redo, a.real, a.banks, a.seed, self._sponsors(), a.only_sponsors)
         get = None if a.offline else fetch
         made = job.Job(
             self.game, self.data, chosen, options, lambda e: self._heard(e, names_), None, a.jobs, get, a.beside
@@ -194,6 +206,21 @@ class Command:
             what = event.kind if isinstance(event, job.Problem) else event.state
             self.say(f"  {event.id} {names_[event.id]}: {what}: {event.text}")
             self.wrong += what == "failed"
+
+    def _sponsors(self) -> Path | None:
+        return Path(self.args.sponsors) if self.args.sponsors else None
+
+    def sponsors(self) -> str:
+        """what is in the user's folder of sponsors, before any kit is made"""
+        found = SponsorFolder(self._sponsors(), catalog.load(self.game).teams).check(self.data / "logos")
+        for line in found.found:
+            self.say(line)
+        for line in found.warnings:
+            self.say(f"  look at: {line}")
+        for line in found.problems:
+            self.say(f"  not used: {line}")
+        self.wrong += len(found.problems)
+        return f"{len(found.problems)} not used, {len(found.warnings)} to look at"
 
     def scan(self) -> str:
         base = install.base_map(install.map_file(self.game))
@@ -217,7 +244,15 @@ class Command:
         generic = workshop.generic_shirts(self.data)
         if self.args.team:
             raise FantasyError("prepare works on whole countries: a league's teams share out the sponsors")
-        work = workshop.Prepare(self.data, self.game, self._web(), self.say, banks=self.args.banks)
+        work = workshop.Prepare(
+            self.data,
+            self.game,
+            self._web(),
+            self.say,
+            banks=self.args.banks,
+            sponsors=self._sponsors(),
+            only=self.args.only_sponsors,
+        )
         if self.args.again:
             return self._logos_again(work)
         found = work.teams(generic, self.args.country, self.args.league)

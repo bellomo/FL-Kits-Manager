@@ -15,6 +15,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   in a country already looked up), and are the same as before: the colours and designs of a league are decided together first, so
   that they do not repeat, then its kits are painted and built many at once. Companies found to have no logo are remembered;
   when a site was too busy to say, they are asked for again.
+- **Your own sponsors on the fantasy kits**: a folder of logos (`Sponsor folder…` in the page of the fantasy kits, `--sponsors`
+  in the command), for any team, a country, a league or one team, also place by place. They come first, or they are the only
+  ones. Any size and shape will do. `Check` says whom each logo is for and what cannot be used; `Make the folders` makes the
+  empty folders with the right names. White letters made for dark shirts are no longer lost, also with `Change…`.
 - **Black numbers can be coloured again**: when a kit had fonts of pure black, the ones made to read on a dark kit stayed black.
 
 ## 0.10.0

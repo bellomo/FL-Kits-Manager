@@ -36,6 +36,7 @@ from flkm.fantasy.colour import hexs, lum
 from flkm.fantasy.files import write_whole
 from flkm.fantasy.marks import Logos
 from flkm.fantasy.plan import KITS, SHIRTS
+from flkm.fantasy.sponsorfolder import SponsorFolder
 from flkm.fantasy.tables import use_own
 from flkm.fantasy.web import Web, WebError, km, slug
 from flkm.game import kits, logos
@@ -166,14 +167,18 @@ def club_colours(kit: dict[str, dict], crest: Image.Image) -> dict[str, str]:
 class Prepare:
     """from the generic shirts of scan.json to the teams.json of each country"""
 
-    def __init__(self, data: Path, game: Path, web: Web, say=print, banks=False, sources=None):
-        """sources: team id -> the folder its real shirts are read in, when it is not the one of the map"""
+    def __init__(
+        self, data: Path, game: Path, web: Web, say=print, banks=False, sources=None, sponsors=None, only=False
+    ):
+        """sources: team id -> the folder its real shirts are read in, when it is not the one of the map; sponsors: the
+        folder of the user's own (sponsorfolder.py), which come first; only: no others"""
         self.data, self.web, self.say = data, web, say
         self.doing = lambda what: None  # hears what is being done, for the user
         self.catalog = catalog.load(game)
         self.map = install.base_map(install.map_file(game))
         self.sources = sources or {}
-        self.chooser = brands.Chooser(web, data / "logos", say, banks)
+        self.sponsors = SponsorFolder(sponsors, self.catalog.teams) if sponsors else None
+        self.chooser = brands.Chooser(web, data / "logos", say, banks, self.sponsors, only)
         self.skipped: list[tuple[int, str, str]] = []  # (id, name, why) of the teams left out
         self.letters: set[str] = set()  # the companies written in letters
         self.counted: set[int] = set()  # the teams of beside

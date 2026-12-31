@@ -26,7 +26,7 @@ from PIL import Image
 
 from flkm.claude_kits import json_values
 from flkm.claude_run import Cancel, Cancelled, ClaudeError, Done, Task
-from flkm.fantasy import corrections, sheets, workshop
+from flkm.fantasy import brands, corrections, sheets, workshop
 from flkm.fantasy.job import PLACES, Look, Made, Step
 
 from flkm.fantasy.tables import table, use_own
@@ -216,6 +216,8 @@ def correction(made: Made, fix: dict) -> tuple[str, str, object] | str:
     if m is None:
         return f"{kind}: no such mark, {mark}"
     company = made.team["brand_info"][mark]
+    if company.get("from") == brands.FOLDER and kind != "in_colour":
+        return f"{kind}: {m['company']} is of the user's own sponsors"
     if kind == "no_sponsor":
         if company.get("from") == "shop" or not made.team["brand_info"].get("iso"):
             return f"no_sponsor: {m['company']} is not in a country's list"

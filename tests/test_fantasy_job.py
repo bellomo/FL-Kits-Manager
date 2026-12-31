@@ -8,6 +8,7 @@ import pytest
 from fake_cloth import wear
 from fake_fantasy import logos, make
 from PIL import Image
+from test_fantasy_sponsorfolder import logo
 
 from flkm import catalog
 from flkm.fantasy import FantasyError, cloth, install, job, painting, workshop
@@ -386,3 +387,41 @@ def test_nothing_is_built_when_every_team_failed(world, monkeypatch):
     made, said = world()
     assert made == {} and {last(said)[i][0] for i in (101, 102)} == {"failed"}
     assert not any("Building" in e.text for e in said if isinstance(e, Step))
+
+
+# ---------------------------------------------------------------- the user's own sponsors
+
+
+def test_the_sponsors_of_a_folder(world, tmp_path, monkeypatch):
+    small(monkeypatch)
+    folder = tmp_path / "Sponsor"
+    its = folder / "Serbia" / "First League"
+    logo(its / "101 Rudar Test" / "chest - Elixir.png")
+    (its / "101 Rudar Test" / "back - Bad.png").write_bytes(b"no")
+    logo(its / "102 Real Test" / "Other.png")
+    made, said = world(options=Options(sponsors=folder))
+    team = made[101].team
+    assert team["brand_info"]["sponsor"]["name"] == "Elixir" and team["sponsor"]["own"]
+    assert "sponsor" not in made[102].team or not made[102].team["sponsor"].get("own")
+    problems = {(e.id, e.text) for e in said if isinstance(e, Problem) and e.kind == "sponsors"}
+    assert problems == {
+        (101, "back - Bad.png cannot be used as a logo: it is not a picture that can be read"),
+        (102, "the sponsors of its real shirts stay: those of your folder are not used"),
+    }
+
+
+def test_only_the_sponsors_of_a_folder_and_there_are_none(world, tmp_path, monkeypatch):
+    small(monkeypatch)
+    (tmp_path / "Sponsor").mkdir()
+    made, said = world(options=Options(sponsors=tmp_path / "Sponsor", only_mine=True))
+    assert set(made) == {101, 102} and not [k for k in made[101].team if k.endswith("sponsor")]
+    problems = [(e.id, e.text) for e in said if isinstance(e, Problem) and e.kind in ("sponsors", "letters")]
+    assert problems == [(101, "no sponsor on the chest: your folder has none left for it")]
+
+
+def test_the_folder_of_the_sponsors_is_gone(world, tmp_path):
+    made, said = world(options=Options(sponsors=tmp_path / "gone"))
+    assert not made and last(said)[101] == last(said)[102] == (
+        "failed",
+        f"the folder of the sponsors is not there: {tmp_path / 'gone'}",
+    )

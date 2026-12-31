@@ -345,6 +345,40 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    choices are kept for the next times. `Make poster…` saves a picture of each league with the new kits.
 5. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away.
 
+<a id="own-sponsors"></a>
+
+#### Your own sponsors
+
+The sponsors can come from a folder of yours: `Sponsor folder…`, on the page before `Start`. **My folder first**: the places
+your logos do not fill are for the companies the app chooses. **Only my folder**: they stay empty. Back to **chosen by the app**
+the folder is not used. The makers are always the app's.
+
+```
+Sponsor\
+  _World\                         for any team
+  Serbia\                         for the teams of that country
+    SuperLiga Srbije\             for those of that league
+      74794 FK Mačva Šabac\       for that team only
+        chest - Elixir.png
+        sleeve - Tri.png
+```
+
+- **`Make the folders`** makes the empty ones of the teams chosen, with the right names. Countries and leagues are named as the
+  app shows them (capitals and accents do not count); a team by the id its folder begins with.
+- **The file's name is the sponsor's**: `Elixir.png`. The nearest folder comes first: the team's, the league's, the country's,
+  `_World`. Two teams of a league never have the same one, but for what you put in a team's own folder.
+- **In a team's folder the name may begin with the place**: `chest`, `back`, `top` (over the number), `sleeve`, `second` and `third`
+  (below the chest's), `shoulder`, `shorts`, `shorts back`. Without one the first goes on the chest, the others where that
+  team would have sponsors.
+- **PNG without a background is best**; JPG and WEBP too: the white round the logo is taken away. Any size and shape: it is
+  made as large as its place, and never replaced by its name in letters. From 500 pixels wide it is sharp everywhere.
+- **Colours**: a logo is printed in one colour of the kit, or in its own when one would hide it. At the end of the name
+  `[color]` keeps its own, `[mono]` prints it in one: `Elixir [color].png`.
+- **`Check`** says how many logos are for whom, which files or folders are not used and why, and which logos may look bad.
+
+Teams with real shirts keep their real sponsors; a sponsor set with `Change…` wins over the folder; kits already made do not
+change. The files are only read: copies of the logos go in the app's data folder.
+
 The first time in a country the makers, sponsors and logos are looked for on the web (Wikidata, Wikimedia Commons), and it takes a
 while; the answers are kept in `%APPDATA%\FLKitsManager\fantasy`.
 
@@ -682,6 +716,8 @@ $game = "D:\Program Files\SP Football Life 2027"
 | `--out <folder>` | `paint`: elsewhere than in the country's folder |
 | `--offline` | `prepare`, `logo`: asks nothing on the web, uses only what was asked before |
 | `--again` | `prepare`: only the logos of the teams prepared already: those the site refused are asked for again, those refused by eye go; says which teams to paint again |
+| `--sponsors <folder>` | `make`, `prepare`: [your own sponsors](#own-sponsors) come first; the step `sponsors` says what is in the folder |
+| `--only-sponsors` | with `--sponsors`: no others, the places left stay empty |
 | `--banks` | `prepare`: banks may be sponsors too, never central banks (without it only a few financial companies are) |
 | `--name`, `--file` or `--commons`, `--on-white`, `--box` | `logo`: adds a logo found by hand |
 | `--close` | `sheet`: the chests beside the real shirt they were made like |
@@ -820,6 +856,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py`, `readable.py`, `crest.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read, a real mark kept itself on cloth of another colour, the crest in one colour on some away, third and goalkeeper's kits |
 | `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |
 | `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: the number fonts (in the app, cut from real kits); the kitserver files (fine DXT5, `config.txt`, numbers that read) |
+| `flkm/fantasy/sponsorfolder.py` | Fantasy kits: the user's folder of sponsors: whose each logo is, its check, the empty folders |
 | `flkm/fantasy/corrections.py`, `tables.py`, `data/` | Fantasy kits: the corrections made by hand and the other tables, the fabrics |
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
