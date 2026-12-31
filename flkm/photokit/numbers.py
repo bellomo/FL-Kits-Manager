@@ -96,8 +96,8 @@ def recolour(data: bytes, colour) -> bytes:
     lum = rgba[..., :3].mean(2, keepdims=True)
     fill = lum[rgba[..., 3] > 200]
     top = float(np.median(fill)) if len(fill) else 0.0
-    top = top or 255.0
-    rgba[..., :3] = np.asarray(colour, float) * np.clip(lum / top, 0, 1)
+    shade = np.clip(lum / top, 0, 1) if top else 1.0  # a black font has no shades to keep
+    rgba[..., :3] = np.asarray(colour, float) * shade
     image = Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA")
     return ftex_write.encode_strip(image, header=data[:0x40])
 

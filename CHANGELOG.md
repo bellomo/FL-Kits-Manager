@@ -7,6 +7,9 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - **Export kits for Football Manager** (File menu, and `fm export`): the kits the teams wear in the game become pictures for FM. **2D**:
   a PNG of 420 x 420 for each shirt, on a transparent background, on the FC'12 template. **3D**: whole kits for FM27 (2048 x 2048).
   With a table of FM ids the command names them by id and writes the `config.xml` FM reads.
+- **Name and numbers…** under each kit: a window to change the font, the colour, the place and the size of the player's name
+  and of the numbers on the back, chest and shorts, seen on the kit as they change. They wait for Deploy like any other change.
+- **Black numbers can be coloured again**: when a kit had fonts of pure black, the ones made to read on a dark kit stayed black.
 
 ## 0.10.0
 

@@ -120,3 +120,8 @@ def test_a_texture_read_from_a_png_or_an_ftex(tmp_path):
     tex.write_bytes(ftex_write.encode(Image.new("RGBA", (8, 8), (*NAVY, 0))))
     assert numbers.texture_rgb(png)[4, 4].tolist() == list(NAVY)
     assert numbers.texture_rgb(tex)[4, 4] == pytest.approx(NAVY, abs=8)
+
+
+def test_a_black_font_takes_the_new_colour():
+    image = ftex.to_image(ftex.parse(numbers.recolour(font((0, 0, 0)), np.array(YELLOW))))
+    assert tuple(numbers.font_colour(image)) == pytest.approx(YELLOW, abs=8)

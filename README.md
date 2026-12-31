@@ -169,6 +169,21 @@ A replacement is not written to the game yet: it shows as *new* (in orange) and 
 waiting. **Keep the current kit** / **Keep the current crest** / **Keep the current logo** drops one, Changes →
 **Discard all changes** drops them all.
 
+### 🔢 Name and numbers of a kit
+
+**Name and numbers…** under a kit opens a window with the player's name and number on the back, the number on the chest
+and the number on the shorts. Each one can be turned on or off and has its own:
+
+- **font:** the kit's, one of the fonts in the app, or **From a kit…**: the `.ftex` font file of any other kit;
+- **colour**;
+- **place and size:** the values of `config.txt` (`NameY`, `BackNumberSize`, `ShortsNumberX`...), with a slider each; the
+  name also has its width and its arc, the number on the back the room between its digits, the shorts the leg.
+
+The kit beside them changes at once, with the name and number you type. The game does not say how far one step moves a
+writing: the preview was measured on pictures taken in the game, so it is close, not exact. **Add to changes** makes a
+whole kit that waits for Deploy; the texture stays as it is. The game's own kits (not in a kitserver folder) have no
+such button: their settings are in the game's archives, which the app never writes.
+
 <a id="kits-from-photos"></a>
 
 ### 📸 Kits from photos
@@ -810,6 +825,8 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits or posters |
 | `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin, as on a poster or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |
+| `flkm/lettering_dialog.py` | The window of a kit's name and numbers: font, colour, place and size of each, on the kit as they change |
+| `flkm/photokit/lettering.py` | The name and numbers of a kit: read from its folder, changed, drawn on its texture, given back as files |
 | `flkm/kit_sources.py` | Kit sources: the game's own kits, the kitserver folder map.txt gives each team and the others with its name, the kits from photos; the one in the game now, the filter of the team list |
 | `flkm/kit_versions.py` | Kit versions: the game's kit kept as `default`, the kits from photos as numbered versions with their photos; the version in the game read from the deploys |
 | `flkm/competition_tree.py` | Competition list: federation > country > competition, search by name, code or id |

@@ -68,12 +68,13 @@ from flkm.fantasy.install import TERMS_URL
 from flkm.fantasy_edit_dialog import CorrectionsDialog
 from flkm.fantasy_window import Claude, FantasyWindow
 from flkm.import_dialog import ImportDialog, size_text
+from flkm.lettering_dialog import LetteringDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
 from flkm.poster_window import PosterWindow
 from flkm.posters import sources
 from flkm.photokit.maker import makers_folder
-from flkm.photokit import models
+from flkm.photokit import lettering, models
 from flkm.photokit import team as photo_team
 from flkm.staging import Staging
 from flkm.team_page import (
@@ -92,6 +93,7 @@ REPO_URL = "https://github.com/bellomo/FL-Kits-Manager"
 RELEASES_URL = f"{REPO_URL}/releases"
 README_URL = f"{REPO_URL}#readme"
 GAME_NAME = "SP Football Life 2027"
+LETTERING = "Name and numbers"  # where a kit changed in that window comes from
 PICTURES = "Pictures (*.png *.dds *.jpg *.jpeg *.webp)"
 _SYSTEM_FONT: list[QFont] = []  # the application font before the user changed the text size
 
@@ -421,6 +423,7 @@ class MainWindow(QMainWindow):
         self.tree.team_selected.connect(self.show_team)
         self.page.view_changed.connect(self._view_changed)
         self.page.replace_requested.connect(self.replace_kit)
+        self.page.lettering_requested.connect(self.edit_lettering)
         self.page.discard_requested.connect(self.keep_kit)
         self.page.crest_replace_requested.connect(self.replace_crest)
         self.page.crest_discard_requested.connect(self.keep_crest)
@@ -575,14 +578,16 @@ class MainWindow(QMainWindow):
         pending |= {
             slot: kits.Kit(team_id, slot, label(c), file=self.staging.texture_path(c)) for slot, c in staged.items()
         }
+        now = self._team_kits(team_id)
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.page.show_team(
                 self.catalog.get(team_id),
-                self._team_kits(team_id),
+                now,
                 pending,
                 self._made_from_photos(team_id),
                 versions,
+                {s for s in {**all_new, **staged, **{k.slot: k for k in now}} if self._kit_place(team_id, s, now)},
             )
         finally:
             QGuiApplication.restoreOverrideCursor()
@@ -906,6 +911,35 @@ class MainWindow(QMainWindow):
             self.staging.add(team.id, team.name, slot, Path(path), header)
         except (ftex.FtexError, ValueError, OSError) as e:
             QMessageBox.warning(self, APP_NAME, f"{path} cannot be used for this kit: {e}")
+            return
+        self._changes_made()
+
+    def _kit_place(self, team_id: int, slot: str, now: list) -> tuple[Path, str, Path | None] | None:
+        """where the kit the game is to have is (now: _team_kits): its folder with config.txt, its texture's name there,
+        and the texture that waits for Deploy in its place; None for a kit without config.txt (the game's own)"""
+        change = self.staging.for_team(team_id).get(slot)
+        if change is not None and change.kind == "kit":
+            return self.staging.path(change), change.texture, None
+        kit = self.staging.team_kits(team_id).get(slot) or next((k for k in now if k.slot == slot), None)
+        if kit is None or kit.file is None or not (kit.file.parent / "config.txt").is_file():
+            return None
+        return kit.file.parent, kit.file.name, self.staging.path(change) if change is not None else None
+
+    def edit_lettering(self, slot: str) -> None:
+        """the window of the kit's name and numbers; what it gives waits for Deploy as a whole kit"""
+        team = self.catalog.get(self.team_id)
+        folder, texture, new = self._kit_place(team.id, slot, self._team_kits(team.id))
+        try:
+            writings = lettering.load(folder, texture, new.read_bytes() if new else None)
+            dialog = LetteringDialog(f"{team.name}, {slot_name(slot)}", writings, slot[0] == "g", self)
+            if dialog.exec() != QDialog.Accepted:
+                return
+            staged = self.staging.for_team(team.id).get(slot)
+            # the kit stays the version it is (or came from where it came), with other writings
+            source = staged.source if staged else deploy.installed(settings.home(), team.id).get(slot, LETTERING)
+            self.staging.add_kit(team.id, team.name, slot, writings.result(), texture, source)
+        except (ftex.FtexError, ValueError, OSError) as e:
+            QMessageBox.warning(self, APP_NAME, f"The name and numbers of this kit cannot be changed: {e}")
             return
         self._changes_made()
 

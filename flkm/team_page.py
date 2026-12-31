@@ -196,6 +196,11 @@ class KitCard(QWidget):
         )
         self.check_actions = model_menu(self.check_button)
         self.check_button.setVisible(False)  # only a kit made from photos
+        self.lettering_button = QPushButton("Name and numbers…", self)
+        self.lettering_button.setToolTip(
+            "Change the font, the colour, the place and the size of the player's name and of the numbers of this kit"
+        )
+        self.lettering_button.setVisible(False)  # only a kit with a config.txt (not the game's own)
         self.version_box = QComboBox(self)
         self.version_box.setToolTip("The version of this kit the game will have: Deploy installs the one chosen")
         self.delete_version_button = QPushButton("Delete a version", self)
@@ -221,6 +226,7 @@ class KitCard(QWidget):
         buttons = QHBoxLayout()
         buttons.addWidget(self.replace_button)
         buttons.addWidget(self.discard_button)
+        buttons.addWidget(self.lettering_button)
         buttons.addWidget(self.check_button)
         buttons.addStretch()
         layout = QVBoxLayout(self)
@@ -268,6 +274,7 @@ class TeamPage(QWidget):
     view_changed = Signal(str)
     replace_requested = Signal(str)  # slot
     discard_requested = Signal(str)  # slot
+    lettering_requested = Signal(str)  # slot: Name and numbers…
     crest_replace_requested = Signal()
     crest_discard_requested = Signal()
     photos_requested = Signal()  # Kits from photos…
@@ -412,11 +419,17 @@ class TeamPage(QWidget):
         super().changeEvent(event)
 
     def show_team(
-        self, team: Team, kits: list, pending: dict | None = None, checkable=frozenset(), versions: dict | None = None
+        self,
+        team: Team,
+        kits: list,
+        pending: dict | None = None,
+        checkable=frozenset(),
+        versions: dict | None = None,
+        lettered=frozenset(),
     ) -> None:
         """kits: the team's kits; pending: slot -> kit waiting for Deploy, shown instead of the current one;
         checkable: the slots of the kits made from photos (they have Check with Claude…); versions: slot -> the kit's
-        versions (VersionChoice)"""
+        versions (VersionChoice); lettered: the slots whose name and numbers can be changed"""
         pending, versions = pending or {}, versions or {}
         bars = (self.scroll.verticalScrollBar(), self.scroll.horizontalScrollBar())
         keep = [b.value() if team.id == self.team_id else 0 for b in bars]  # the same team: where it was
@@ -453,6 +466,8 @@ class TeamPage(QWidget):
             slot = card.kit.slot
             card.replace_button.clicked.connect(lambda _=False, s=slot: self.replace_requested.emit(s))
             card.discard_button.clicked.connect(lambda _=False, s=slot: self.discard_requested.emit(s))
+            card.lettering_button.clicked.connect(lambda _=False, s=slot: self.lettering_requested.emit(s))
+            card.lettering_button.setVisible(slot in lettered)
             card.check_button.setVisible(slot in checkable)
             box = card.version_box
             box.activated.connect(lambda i, s=slot, b=box: self._version_chosen(s, b.itemData(i)))

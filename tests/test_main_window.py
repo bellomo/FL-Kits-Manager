@@ -20,9 +20,10 @@ from conftest import build_ftex, buttons_without_tooltip, competition_record, dx
 from flkm import claude, claude_kits, claude_run, deploy, export, main_window, pack, settings
 from flkm.claude_dialog import ClaudeRunDialog, limits_text
 from flkm.claude_kits_window import Job
+from flkm.lettering_dialog import LetteringDialog
 from flkm.main_window import CHECK_TASK
 from fake_claude import RESET_5H, RESET_7D, FakeClaude, use_fake_claude
-from flkm.game import ftex, process
+from flkm.game import ftex, ftex_write, process
 from flkm.export_dialog import ExportDialog
 from flkm.history_dialog import DeployHistoryDialog
 from flkm.import_dialog import ImportDialog
@@ -2497,3 +2498,94 @@ def test_closing_the_app_with_fantasy_kits_not_finished_asks(qtbot, game, dialog
     assert not w.close() and "made for 1 team are not accepted yet" in dialogs.asked[-1]
     assert w.close() and w.fantasy_window.stop.is_set()
     assert make_window(qtbot).close()  # nothing to ask
+
+
+# --- name and numbers of a kit ---------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def lettered(monkeypatch):
+    """the window of the name and numbers, not shown: `change` is what the user does in it"""
+    state = {"change": lambda writings: writings.put("NameY", 34), "accept": True, "seen": []}
+
+    def exec_(dialog):
+        state["seen"].append(dialog)
+        state["change"](dialog.lettering)
+        return QDialog.Accepted if state["accept"] else QDialog.Rejected
+
+    monkeypatch.setattr(LetteringDialog, "exec", exec_)
+    return state
+
+
+def with_config(game, slots=("p1", "p2")):
+    """the fake game, Bologna with whole kits in a kitserver folder"""
+    fake_game(game)
+    folder = game / "SiderAddons" / "content" / "kits" / "Serie A" / "Bologna"
+    for i, s in enumerate(slots):
+        (folder / s).mkdir(parents=True)
+        (folder / s / "config.txt").write_text(f"KitFile=u0186{s}\nNameY=31\n", encoding="utf-8")
+        kit = Image.new("RGBA", (64, 64), (0, 60 + 60 * i, 0, 255))
+        (folder / s / f"u0186{s}.ftex").write_bytes(ftex_write.encode(kit))
+    (folder.parent.parent / "map.txt").write_text('186,"Serie A\\Bologna"\n', encoding="utf-8")
+    return folder
+
+
+def staged_config(w, slot="p1"):
+    return (w.staging.path(w.staging.for_team(186)[slot]) / "config.txt").read_text(encoding="utf-8")
+
+
+def test_the_games_own_kits_have_no_name_and_numbers_to_change(qtbot, game):
+    w = bologna(qtbot, game)
+    assert all(c.lettering_button.isHidden() for c in w.page.cards)
+
+
+def test_the_name_and_numbers_changed_wait_for_deploy(qtbot, game, lettered, tmp_path, dialogs):
+    folder = with_config(game)
+    w = make_window(qtbot, game_dir=game)
+    w.show_team(186)
+    card = w.page.cards[0]
+    assert not card.lettering_button.isHidden()
+    lettered["accept"] = False
+    card.lettering_button.click()
+    assert w.staging.changes == []
+    lettered["accept"] = True
+    card.lettering_button.click()
+    assert lettered["seen"][-1].windowTitle() == "Name and numbers · Bologna FC, Home"
+    change = w.staging.for_team(186)["p1"]
+    assert (change.kind, change.source) == ("kit", "Name and numbers") and "NameY=34" in staged_config(w)
+    assert w.page.cards[0].source.text() == "New kit from Name and numbers, not deployed yet"
+    assert "NameY=31" in (folder / "p1" / "config.txt").read_text(encoding="utf-8")  # the game's: untouched
+    lettered["change"] = lambda writings: writings.put("BackNumberY", 5)
+    w.page.cards[0].lettering_button.click()  # changed again: from the kit that waits
+    assert "NameY=34" in staged_config(w) and "BackNumberY=5" in staged_config(w)
+
+
+def test_the_name_and_numbers_of_a_new_texture_that_waits(qtbot, game, lettered, tmp_path, dialogs):
+    with_config(game)
+    w = make_window(qtbot, game_dir=game)
+    w.show_team(186)
+    dialogs.file = str(new_texture(tmp_path))
+    w.page.cards[0].replace_button.click()
+    new = w.staging.path(w.staging.for_team(186)["p1"]).read_bytes()
+    w.page.cards[0].lettering_button.click()
+    change = w.staging.for_team(186)["p1"]
+    assert change.kind == "kit" and change.source == dialogs.file and "NameY=34" in staged_config(w)
+    assert w.staging.texture_path(change).read_bytes() == new
+
+
+def test_the_name_and_numbers_of_kits_that_are_all_new(qtbot, game, lettered, tmp_path):
+    folder = with_config(game)
+    w = make_window(qtbot, game_dir=game)
+    w.staging.add_team(186, "Bologna FC", folder, "Fantasy: x")
+    w.show_team(186)
+    w.page.cards[1].lettering_button.click()
+    assert "NameY=34" in staged_config(w, "p2") and w.staging.team_for(186) is not None
+
+
+def test_a_kit_whose_name_and_numbers_cannot_be_read(qtbot, game, lettered, dialogs):
+    folder = with_config(game)
+    w = make_window(qtbot, game_dir=game)
+    w.show_team(186)
+    (folder / "p1" / "u0186p1.ftex").write_bytes(b"broken")
+    w.page.cards[0].lettering_button.click()
+    assert "cannot be changed" in dialogs.warnings[0] and w.staging.changes == []
