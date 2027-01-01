@@ -2,6 +2,7 @@
 post-commit hook (scripts/hooks, enabled with `git config core.hooksPath scripts/hooks`) runs it after every commit,
 in the background; the release workflow runs the same script."""
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -78,3 +79,21 @@ def test_the_exe_and_the_package_have_the_tables_of_the_fantasy_command():
     assert set(project["packages"]) == {".".join(f.relative_to(ROOT).parts) for f in folders}
     have = {f for g in project["package-data"]["flkm.fantasy"] for f in (ROOT / "flkm" / "fantasy").glob(g)}
     assert have == {f for f in (ROOT / "flkm" / "fantasy" / "data").rglob("*") if f.is_file()}
+
+
+def test_every_data_file_is_in_the_exe_and_in_the_package():
+    """the map of the FM27 export was in neither: it worked from the source only"""
+    text = BUILD.read_text(encoding="utf-8")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    have = {
+        f
+        for package, globs in project["package-data"].items()
+        for g in globs
+        for f in ROOT.joinpath(*package.split(".")).glob(g)
+    }
+    added = [ROOT / src for src in re.findall(r'--add-data "\$root\\([^;]+);', text)]
+    data = {
+        f for f in (ROOT / "flkm").rglob("*") if f.suffix in (".npz", ".png", ".ico", ".json", ".ttf") and f.is_file()
+    }
+    assert data and not data - have
+    assert not [f for f in data if not any(f == a or a in f.parents for a in added)]

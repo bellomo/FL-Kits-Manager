@@ -28,6 +28,7 @@ if ($LASTEXITCODE -ne 0) { throw "the U2-Net model could not be fetched or check
     --add-data "$root\flkm\photokit\fm_wide_folds.png;flkm\photokit" `
     --add-data "$root\flkm\photokit\fm3d_fm27.npz;flkm\photokit" `
     --add-data "$root\flkm\photokit\fm3d_fm24.npz;flkm\photokit" `
+    --add-data "$root\flkm\photokit\fm3d_to_fm27.npz;flkm\photokit" `
     --add-data "$root\flkm\photokit\models\u2net.onnx;flkm\photokit\models" `
     --add-data "$root\flkm\fantasy\data;flkm\fantasy\data" `
     --icon "$root\flkm\flkm.ico" --add-data "$root\flkm\flkm.ico;flkm" `
