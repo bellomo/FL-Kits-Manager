@@ -14,9 +14,16 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   the date), beside the game's kits and the folders. Choose one, then another, to compare them; making the kits again adds a
   set, it replaces none. Before, choosing the kits in the game dropped the new ones for good. `Delete fantasy kits` takes one
   away from the disk.
-- **Fantasy kits, one by one**: **Keep the current kit** under a new fantasy kit leaves out that one, the others still wait for
-  Deploy; before, it dropped them all. **Version** under each kit has the fantasy sets too, so kits of more sets go together.
-  A team with only the game's own kits still takes all the new ones or none, and its button now says so.
+- **One button under each kit says what it can do**: `Remove from deploy` for a kit that waits for Deploy, `Add to deploy` for one
+  that is neither waiting nor in the game. A kit removed from deploy stays on the
+  page, also after the app is closed, until it is added again or another is chosen; before, `Keep the current kit` dropped it.
+- **Active in game**, a box under each kit the game has, takes the place of `Remove this kit`: untick it to turn off a third, for
+  instance, at the next Deploy. The kit stays on the page with the box empty: tick it and Deploy to have it again.
+- **Remove kit…**, under each kit, deletes the kit shown from the disk, for good, after asking: a fantasy kit, one made from
+  photos, one that waits or one turned off. Never a kit the game uses, the game's own or another pack's folder.
+- **Fantasy kits, one by one**: `Remove from deploy` under a new fantasy kit leaves out that one, the others still wait for
+  Deploy; before, they all went together. **Version** under each kit has the fantasy sets too, so kits of more sets go together.
+  A team with only the game's own kits still takes all the new ones or none, and its button says so (`Remove all from deploy`).
 - **The teams waiting for Deploy** are in orange in the list, and Changes → `Show the teams waiting for Deploy` shows only
   those, also after the app was closed and opened again.
 - **Fantasy kits: the first team of a country takes seconds, not minutes**: the lists of companies, towns, clubs and sights of every

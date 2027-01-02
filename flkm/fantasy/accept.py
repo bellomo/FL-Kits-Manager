@@ -76,12 +76,23 @@ def choose_kit(staging: Staging, team_id: int, name: str, chosen: kept.Kept, slo
 
 
 def leave_out(staging: Staging, team_id: int, name: str, slot: str) -> None:
-    """the team keeps its kit of that slot: nothing staged for it. All its kits staged together become single ones, so
-    that the others still go in"""
+    """the team keeps its kit of that slot: nothing staged for it, nor set aside; the others still go in"""
+    _split(staging, team_id, name)
     staging.remove(team_id, slot)
+    staging.forget_aside(team_id, slot)
+
+
+def set_aside(staging: Staging, team_id: int, name: str, slot: str) -> None:
+    """a kit taken out of Deploy, that can be added again; the others still go in"""
+    _split(staging, team_id, name)
+    staging.set_aside(team_id, slot)
+
+
+def _split(staging: Staging, team_id: int, name: str) -> None:
+    """the team's kits staged all together become single ones"""
     if change := staging.team_for(team_id):
         alone = staging.for_team(team_id)
-        for other in sorted(set(staging.team_kits(team_id)) - {slot} - staging.removed(team_id)):
+        for other in sorted(set(staging.team_kits(team_id)) - staging.removed(team_id)):
             if other not in alone:
                 _one(staging, team_id, name, staging.path(change), other, change.source)
             elif alone[other].kind == "texture":  # of the user, over the new kit

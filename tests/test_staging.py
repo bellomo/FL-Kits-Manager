@@ -272,3 +272,27 @@ def test_all_the_kits_from_elsewhere_drop_the_ones_to_take_away(home, tmp_path):
         s.add_removal(186, "B", "p3")
         other()
         assert s.removed(186) == set() and len(s.changes) == 1
+
+
+def test_a_change_set_aside_is_out_of_deploy_until_it_is_brought_back(home, tmp_path):
+    s = Staging(home / "staging")
+    c = s.add(186, "Bologna FC", "p1", texture(tmp_path))
+    s.set_aside(186, "p1")
+    assert s.changes == [] and Staging(home / "staging").aside.changes == [c]
+    s.bring_back(186, "p1")
+    assert s.changes == [c] and s.aside.changes == [] and s.path(c).is_file()
+
+
+def test_what_is_aside_is_forgotten_when_another_takes_its_place(home, tmp_path):
+    s = Staging(home / "staging")
+    for slot in ("p1", "p2"):
+        s.add(186, "Bologna FC", slot, texture(tmp_path))
+        s.set_aside(186, slot)
+    s.add(98, "Inter", "p1", texture(tmp_path))
+    s.add(186, "Bologna FC", "p1", texture(tmp_path))
+    assert list(s.aside.for_team(186)) == ["p2"]
+    s.add_source(186, "Bologna FC", "Game")
+    assert s.aside.changes == []
+    s.set_aside(186, "source")
+    s.clear()
+    assert s.aside.changes == []

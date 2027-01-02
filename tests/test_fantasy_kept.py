@@ -75,3 +75,20 @@ def test_the_kits_of_before_the_sets_are_kept_too(tmp_path, home):
     assert (k.name, k.whole, k.slots) == ("Fantasy kits", True, ("p1", "g1"))
     assert k.label == "Fantasy kits" and not (k.kits / "source.txt").exists()
     assert kept.keep(home, 186, made(tmp_path, "b", "p1"), ("p1",), True, "Game").name == "Fantasy kits #1"
+
+
+def test_one_kit_of_a_set_deleted(tmp_path, home):
+    k = kept.keep(home, 186, made(tmp_path, "a", "p1", "p3", "g1"), ("p1", "p3", "g1"), True, "Game")
+    (k.kits / "order.ini").write_text("p1\np3\n", encoding="utf-8")
+    assert [kept.can_delete_kit(k, s) for s in k.slots] == [True, True, False]
+    kept.delete_kit(home, 186, k, "p3")
+    (k,) = kept.sets(home, 186)
+    assert k.slots == ("p1", "g1") and not (k.kits / "p3").exists()
+    assert (k.kits / "order.ini").read_text(encoding="utf-8") == "p1\n"
+
+
+def test_the_only_kit_of_a_set_deleted_with_it(tmp_path, home):
+    k = kept.keep(home, 186, made(tmp_path, "a", "p3"), ("p3",), False, "Game")
+    assert kept.can_delete_kit(k, "p3")
+    kept.delete_kit(home, 186, k, "p3")
+    assert kept.sets(home, 186) == []

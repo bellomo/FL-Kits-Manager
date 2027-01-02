@@ -351,12 +351,35 @@ def test_replace_with_a_file_that_is_not_a_texture(qtbot, game, tmp_path, dialog
     )
 
 
-def test_keep_the_current_kit(qtbot, game, tmp_path, dialogs):
+def buttons(w):
+    """slot -> the button of each card about Deploy and the game"""
+    out = {}
+    for c in w.page.cards:
+        shown = [b for b in (c.discard_button, c.add_button, c.active_box) if b.isVisibleTo(w)]
+        text = ", ".join(b.text() + ("" if b.isEnabled() else " (fixed)") for b in shown)
+        out[c.kit.slot] = ("" if c.active_box.isChecked() or not c.active_box.isVisibleTo(w) else "not ") + text
+    return out
+
+
+def test_a_kit_removed_from_deploy_stays_to_be_added_again(qtbot, game, tmp_path, dialogs):
     w = bologna(qtbot, game)
     dialogs.file = str(new_texture(tmp_path))
     w.page.cards[0].replace_button.click()
+    assert buttons(w) == {"p1": "Remove from deploy"}
     w.page.cards[0].discard_button.click()
     assert not w.page.cards[0].pending and w.staging.changes == [] and not w.deploy_action.isEnabled()
+    assert buttons(w) == {"p1": "Add to deploy"}
+    assert w.page.cards[0].source.text() == "New kit, not in deploy: home.ftex"
+    w = make_window(qtbot, game_dir=game)  # also after the app was closed
+    w.tree.select_team(186)
+    w.page.cards[0].add_button.click()
+    assert buttons(w) == {"p1": "Remove from deploy"} and w.deploy_action.isEnabled()
+    assert w.staging.texture_path(w.staging.changes[0]).read_bytes() == NEW
+    w.page.cards[0].discard_button.click()
+    box = w.page.cards[0].version_box
+    box.activated.emit(box.findData("current kit"))  # the game's again on the page
+    assert buttons(w) == {"p1": "Active in game (fixed)"}
+    assert not w.page.cards[0].version_row.isVisibleTo(w)
 
 
 def test_discard_all_changes_asks_first(qtbot, game, tmp_path, dialogs):
@@ -2102,16 +2125,21 @@ def test_all_the_kits_of_a_team_wait_for_deploy_together(qtbot, game, tmp_path, 
     w.staging.add_team(186, "Bologna FC", fantasy_kits(tmp_path, "p1", "g1"), "Fantasy kits: Bologna FC")
     w._changes_made()
     assert [(c.kit.slot, c.pending, c.discard_button.text()) for c in w.page.cards] == [
-        ("p1", True, "Keep all the current kits"),
-        ("g1", True, "Keep all the current kits"),
+        ("p1", True, "Remove all from deploy"),
+        ("g1", True, "Remove all from deploy"),
     ]
     card = w.page.cards[0]
     assert card.source.text() == "Fantasy kits, not deployed yet"
     assert card.source.toolTip() == "Fantasy kits: Bologna FC"
     assert w.pending_label.text() == "all the kits of 1 team waiting for Deploy"
-    dialogs.answers = [False]
     card.discard_button.click()
-    assert "go into the game together" in dialogs.asked[-1] and w.staging.team_for(186)
+    assert w.staging.changes == [] and dialogs.asked == []  # nothing is lost
+    assert buttons(w) == {"p1": "Add all to deploy", "g1": "Add all to deploy"}
+    assert w.page.cards[0].source.text() == "Fantasy kits, not in deploy"
+    assert w.page.source_box.currentData() == "Fantasy kits"
+    w.page.cards[1].add_button.click()
+    card = w.page.cards[0]
+    assert w.staging.team_for(186) and buttons(w)["p1"] == "Remove all from deploy"
     dialogs.file = str(new_texture(tmp_path, NEWER))
     card.replace_button.click()  # another picture over one of them
     assert w.pending_label.text() == "all the kits of 1 team and 1 kit waiting for Deploy"
@@ -2127,41 +2155,47 @@ def test_all_the_kits_of_a_team_wait_for_deploy_together(qtbot, game, tmp_path, 
 def test_the_kits_of_a_team_dropped_together(qtbot, game, tmp_path, dialogs):
     w = bologna(qtbot, game)
     made = fantasy_kits(tmp_path, "p1", "g1")
-    for drop in (lambda: w.page.cards[1].discard_button.click(), lambda: w.page.source_box.activated.emit(0)):
-        w.staging.add_team(186, "Bologna FC", made, "Fantasy kits: Bologna FC")
-        w._changes_made()
-        assert len(w.page.cards) == 2
-        drop()
-        assert w.staging.changes == [] and [c.pending for c in w.page.cards] == [False]
+    w.staging.add_team(186, "Bologna FC", made, "Fantasy kits: Bologna FC")
+    w._changes_made()
+    assert len(w.page.cards) == 2
+    w.page.cards[1].discard_button.click()
+    w.page.source_box.activated.emit(0)  # the game's own
+    assert w.staging.changes == [] and buttons(w) == {"p1": "Active in game (fixed)"}
 
 
 def test_a_kit_is_taken_away_from_a_team(qtbot, game, tmp_path, dialogs, closed_game):
     w = bologna(qtbot, game)
-    assert not any(c.remove_button.isVisibleTo(w) for c in w.page.cards)  # the game's own kits
+    assert buttons(w) == {"p1": "Active in game (fixed)"}  # the game's own kits
     made = fantasy_kits(tmp_path, "p1", "p3", "g1")
     (made / "order.ini").write_text("p1\np3\n", encoding="utf-8")
     w.staging.add_team(186, "Bologna FC", made, "Fantasy kits: Bologna FC")
     w._changes_made()
 
-    def shown():
-        return [(c.name.text(), c.remove_button.isVisibleTo(w)) for c in w.page.cards]
-
-    assert shown() == [("Home · new", True), ("Third · new", True), ("Goalkeeper · new", False)]  # the only one stays
-    w.page.cards[1].remove_button.click()
-    assert shown() == [("Home · new", False), ("Third · to be removed", False), ("Goalkeeper · new", False)]
-    w.page.cards[1].discard_button.click()
-    assert w.staging.removed(186) == set() and w.staging.team_for(186)
     w.deploy_action.trigger()  # the three of them in the game
-    w.page.cards[1].remove_button.click()
+    there = {"p1": "Active in game", "p3": "Active in game", "g1": "Active in game (fixed)"}  # the only one stays
+    assert buttons(w) == there
+    w.page.cards[1].active_box.click()
+    assert buttons(w) == there | {"p1": "Active in game (fixed)", "p3": "not Active in game"}
+    assert w.page.cards[1].name.text() == "Third · off after Deploy"
+    w.page.cards[1].active_box.click()
+    assert w.staging.changes == [] and buttons(w) == there
+    w.page.cards[1].active_box.click()
     assert w.pending_label.text() == "1 kit waiting for Deploy"
     w.deploy_action.trigger()
     assert "\n\nBologna FC: Third removed\n" in dialogs.asked[-1]
-    assert [c.kit.slot for c in w.page.cards] == ["p1", "g1"]
+    off = {"p1": "Active in game (fixed)", "p3": "not Active in game", "g1": "Active in game (fixed)"}
+    assert buttons(w) == off and w.page.cards[1].name.text() == "Third · not active"
+    w.page.cards[1].active_box.click()  # on again
+    assert buttons(w)["p3"] == "Remove from deploy"
+    w.deploy_action.trigger()
+    assert buttons(w) == there
+    w.undo_action.trigger()
+    assert buttons(w) == off
     w.undo_action.trigger()
     assert [c.kit.slot for c in w.page.cards] == ["p1", "p3", "g1"]
     dialogs.file = str(new_texture(tmp_path))
     w.page.cards[1].replace_button.click()
-    assert shown()[1] == ("Third · new", False)  # one that waits is dropped with its own button
+    assert buttons(w)["p3"] == "Remove from deploy"
 
 
 def test_a_long_deploy_is_told_in_short():
@@ -2357,13 +2391,20 @@ def test_only_one_of_the_new_fantasy_kits_kept_out(qtbot, game, tmp_path, dialog
     w = with_folder(qtbot, game, tmp_path)
     asked = len(dialogs.asked)
     card = w.page.cards[1]
-    assert (card.kit.slot, card.discard_button.text()) == ("p3", "Keep the current kit")
+    assert (card.kit.slot, card.discard_button.text()) == ("p3", "Remove from deploy")
     card.discard_button.click()
     assert len(dialogs.asked) == asked
     assert staged_kits(w) == [("g1", "Fantasy kits #2"), ("p1", "Fantasy kits #2")]
     assert [(c.kit.slot, c.pending) for c in w.page.cards] == [("p1", True), ("p3", False), ("g1", True)]
     assert w.page.cards[0].source.text() == "Fantasy kits #2, not deployed yet"
+    assert buttons(w) == {"p1": "Remove from deploy", "p3": "Add to deploy", "g1": "Remove from deploy"}
+    card = w.page.cards[1]
+    assert (card.source.text(), card.version_box.currentText()) == ("Fantasy kits #2, not in deploy", "Fantasy kits #2")
+    card.add_button.click()
+    assert [s for s, _ in staged_kits(w)] == ["g1", "p1", "p3"]
+    w.page.cards[1].discard_button.click()
     w.deploy_action.trigger()
+    assert set(buttons(w).values()) == {"Active in game", "Active in game (fixed)"}  # the page shows the game again
     folder = game / "SiderAddons" / "content" / "kits" / "FLKitsManager" / "186 Bologna FC"
     marks = {s: (folder / s / "fantasy.txt").read_text(encoding="utf-8").split("Kept as: ")[1] for s in ("p1", "p3")}
     assert marks == {"p1": "Fantasy kits #2\n", "p3": "Fantasy kits #1\n"}
@@ -2372,6 +2413,28 @@ def test_only_one_of_the_new_fantasy_kits_kept_out(qtbot, game, tmp_path, dialog
         "Fantasy kits #1 · in the game",
         "Fantasy kits #2 · in the game",
     ]
+
+
+def test_a_source_removed_from_deploy(qtbot, game, tmp_path, dialogs, closed_game):
+    w = with_folder(qtbot, game, tmp_path)
+    w.staging.clear()
+    choose_source(w, "Game")
+    assert buttons(w) == {"p1": "Remove all from deploy"}
+    dialogs.file = str(new_texture(tmp_path, NEWER))
+    w.page.cards[0].replace_button.click()
+    assert buttons(w) == {"p1": "Remove from deploy"}
+    w.page.cards[0].discard_button.click()  # what is under it goes in
+    assert buttons(w) == {"p1": "Remove all from deploy"}
+    w.page.cards[0].discard_button.click()
+    assert w.staging.changes == [] and buttons(w)["p1"] == "Add all to deploy"
+    assert w.page.source_box.currentData() == "Game"
+    assert w.page.cards[0].source.text().endswith(", not in deploy")
+    w.page.cards[0].add_button.click()
+    assert w.staging.source_for(186).source == "Game"
+    w.page.cards[0].discard_button.click()
+    assert w.page.cards[0].version_box.currentText() == "Another kit (not a version)"
+    choose_kit(w, 0, "Fantasy kits #1")  # the one in the game
+    assert buttons(w) == {"p1": "Active in game", "p3": "Active in game", "g1": "Active in game (fixed)"}
 
 
 def choose_kit(w, n, name):
@@ -2405,6 +2468,87 @@ def test_a_kit_that_is_no_version_beside_the_fantasy_ones(qtbot, game, tmp_path,
     assert staged_kits(w) == [("p1", "Fantasy kits #2")]
     choose_kit(w, 0, "current kit")
     assert staged_kits(w) == []
+
+
+def delete_shown(w, dialogs, n):
+    """Remove kit… on a card, with what was asked"""
+    w.page.cards[n].remove_button.click()
+    return dialogs.asked[-1]
+
+
+def deletable(w):
+    return [c.kit.slot for c in w.page.cards if c.remove_button.isEnabled()]
+
+
+def test_a_kit_of_a_fantasy_set_is_deleted_from_the_disk(qtbot, game, tmp_path, dialogs, closed_game):
+    w = with_folder(qtbot, game, tmp_path)
+    assert deletable(w) == ["p1", "p3"]  # a set keeps its last goalkeeper's kit
+    dialogs.answers = [False]
+    assert "Third kit of Bologna FC, of Fantasy kits #2, from the disk?" in delete_shown(w, dialogs, 1)
+    assert deletable(w) == ["p1", "p3"]
+    delete_shown(w, dialogs, 1)
+    assert staged_kits(w) == [("g1", "Fantasy kits #2"), ("p1", "Fantasy kits #2")]
+    assert [k.slots for k in main_window.kept.sets(main_window.settings.home(), 186)] == [
+        ("p1", "p3", "g1"),
+        ("p1", "g1"),
+    ]
+    assert buttons(w)["p3"] == "Active in game" and deletable(w) == []  # the game's; the last shirt of the set
+    choose_source(w, "Fantasy kits #1")
+    assert deletable(w) == []  # in the game
+
+
+def test_a_kit_of_a_set_for_a_team_with_the_games_own_kits_is_deleted(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    accept_new(w, tmp_path, "a", "p1", "p3", "g1")
+    delete_shown(w, dialogs, 1)
+    assert w.staging.team_for(186) and [c.kit.slot for c in w.page.cards] == ["p1", "g1"] and deletable(w) == []
+    w.deploy_action.trigger()
+    assert [c.kit.slot for c in w.page.cards] == ["p1", "g1"]
+
+
+def test_other_kits_are_deleted_from_the_disk(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    assert deletable(w) == []  # the game's own
+    dialogs.file = str(new_texture(tmp_path))
+    w.page.cards[0].replace_button.click()
+    assert "waiting for Deploy" in delete_shown(w, dialogs, 0)
+    assert w.staging.changes == [] and buttons(w) == {"p1": "Active in game (fixed)"}
+    assert new_texture(tmp_path).is_file()
+    w.page.cards[0].replace_button.click()
+    w.page.cards[0].discard_button.click()
+    assert "not in deploy" in delete_shown(w, dialogs, 0) and w.staging.aside.changes == []
+
+
+def test_a_version_made_from_photos_is_deleted_from_the_disk(qtbot, game, photo_dialogs, dialogs):
+    w = bologna(qtbot, game)
+    make_versions(w, photo_dialogs, (0, 0, 255), (0, 255, 0))
+    assert "version mapping 2 (its photos too)" in delete_shown(w, dialogs, 0)
+    assert [v.name for v in w._versions(186).list("p1")] == ["default", "mapping 1"]
+    assert [c.slot for c in w.staging.changes] == ["p2"]  # the other kit still waits
+
+
+def test_a_kit_turned_off_is_deleted_from_the_disk(qtbot, game, tmp_path, dialogs, closed_game):
+    w = with_folder(qtbot, game, tmp_path)
+    w.staging.clear()
+    w.show_team(186)
+    w.page.cards[1].active_box.click()
+    assert deletable(w) == []  # still in the game
+    w.deploy_action.trigger()
+    assert deletable(w) == ["p3"]
+    assert "turned off" in delete_shown(w, dialogs, 1) and [c.kit.slot for c in w.page.cards] == ["p1", "g1"]
+    w.undo_action.trigger()
+    assert [c.kit.slot for c in w.page.cards] == ["p1", "p3", "g1"]
+
+
+def test_a_kit_that_cannot_be_deleted_from_the_disk(qtbot, game, tmp_path, dialogs, closed_game, monkeypatch):
+    w = with_folder(qtbot, game, tmp_path)
+
+    def locked(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(main_window.kept, "delete_kit", locked)
+    delete_shown(w, dialogs, 1)
+    assert dialogs.warnings[-1] == "The kit cannot be deleted: in use"
 
 
 def test_the_teams_waiting_for_deploy_are_found_again_when_the_app_opens(qtbot, game, tmp_path, dialogs, closed_game):

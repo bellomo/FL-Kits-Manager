@@ -17,6 +17,7 @@ from pathlib import Path
 from flkm.fantasy import install
 from flkm.game import kits
 from flkm.kit_sources import SOURCE_FILE
+from flkm.photokit import kitfolder
 
 SOURCE = "Fantasy kits"
 
@@ -108,6 +109,29 @@ def delete(home: Path, team_id: int, name: str) -> None:
     for k in sets(home, team_id):
         if k.name == name:
             shutil.rmtree(k.folder)
+
+
+def can_delete_kit(k: Kept, slot: str) -> bool:
+    """a whole set keeps a shirt and a goalkeeper's kit, without which it cannot go into the game"""
+    return not k.whole or sum(s[0] == slot[0] for s in k.slots) > 1
+
+
+def delete_kit(home: Path, team_id: int, k: Kept, slot: str) -> None:
+    """one kit of a set; the set too, when it was its only one"""
+    if k.slots == (slot,):
+        delete(home, team_id, k.name)
+        return
+    take_out(k.kits, slot)
+    says = json.loads((k.folder / "kept.json").read_text(encoding="utf-8"))
+    says["slots"].remove(slot)
+    (k.folder / "kept.json").write_text(json.dumps(says, indent=2), encoding="utf-8")
+
+
+def take_out(folder: Path, slot: str) -> None:
+    """a kit out of a kitserver folder of the app's, and of its lists"""
+    shutil.rmtree(folder / slot)
+    for path in (p for p in (folder / "order.ini", folder / "gk_order.ini") if p.is_file()):
+        path.write_text(kitfolder.without_slot(path.read_text(encoding="utf-8-sig"), slot), encoding="utf-8")
 
 
 def marked(notice: str, name: str) -> str:

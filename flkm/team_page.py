@@ -11,6 +11,7 @@ from PySide6.QtCore import QEvent, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QGuiApplication, QImage, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QGridLayout,
     QHBoxLayout,
@@ -36,6 +37,15 @@ COLUMNS = {"mannequin": 2, "poster": 2, "texture": 3}
 PENDING_COLOUR = "#d9822b"  # kits waiting for Deploy
 CREST_SIZE = 96  # the crest next to the team name
 IN_GAME = " · in the game"  # after the version the game has, in a kit's Version box
+ACTIVE_HELP = (
+    "The team has this kit in the game. Untick it to leave the team with its others: Deploy does it, the kit stays "
+    "here and can be ticked again"
+)
+KEPT_ON_DISK = (
+    "Only a kit the app keeps and the game does not use can be deleted. One in the game: untick Active in game and "
+    "Deploy first. Never the game's own kits, other packs' folders, nor the last shirt or goalkeeper's kit of a "
+    "whole set"
+)
 CURRENT = "current kit"  # the one in the game, when it is no version
 NOT_A_VERSION = "Another kit (not a version)"
 CREST_VARIANTS = {  # background the version is made for, what the tooltip says
@@ -172,11 +182,28 @@ class KitCard(QWidget):
         parent: QWidget | None = None,
         versions: VersionChoice | None = None,
         removed: bool = False,
+        aside: bool = False,
+        in_deploy: bool = False,
+        inactive: bool = False,
     ):
-        """text: where the kit is (default: kit.source); versions: the kit's versions (None: it has none)"""
+        """aside: neither in Deploy nor in the game, it can only be added; in_deploy: it waits with all the kits of its
+        source; text: where the kit is (default: kit.source); versions: the kit's versions (None: it has none)"""
         super().__init__(parent)
         self.kit, self.pending = kit, pending
-        self.name = QLabel(slot_name(kit.slot) + (" · to be removed" if removed else " · new" if pending else ""))
+        self.name = QLabel(
+            slot_name(kit.slot)
+            + (
+                " · off after Deploy"
+                if removed
+                else " · new"
+                if pending
+                else " · not in deploy"
+                if aside
+                else " · not active"
+                if inactive
+                else ""
+            )
+        )
         bold = QFont()
         bold.setBold(True)
         self.name.setFont(bold)
@@ -192,23 +219,24 @@ class KitCard(QWidget):
         self.replace_button.setToolTip(
             "Choose an .ftex, .png or .dds texture to use for this kit (installed by Deploy)"
         )
-        self.replace_button.setVisible(not added and not removed)  # a texture needs a kit to go into
-        self.discard_button = QPushButton(
-            "Keep this kit" if removed else "Don't add this kit" if added else "Keep the current kit", self
-        )
+        self.replace_button.setVisible(not (added or removed or aside or inactive))  # a texture needs a kit to go into
+        # one of these three, by where the kit shown is: in Deploy, nowhere, in the game
+        self.discard_button = QPushButton("Remove from deploy", self)
         self.discard_button.setToolTip(
-            "Deploy does not take this kit away: the team keeps it"
-            if removed
-            else "Drop this new kit: it is not added"
-            if added
-            else "Drop the new kit waiting for Deploy: the game keeps its kit"
+            "Deploy does not install this kit: it stays here, to be added again, and the game stays as it is"
         )
-        self.discard_button.setVisible(pending or removed)
-        self.remove_button = QPushButton("Remove this kit", self)
+        self.discard_button.setVisible(pending or in_deploy)
+        self.add_button = QPushButton("Add to deploy", self)
+        self.add_button.setToolTip("This kit waits for Deploy, which installs it in the game")
+        self.add_button.setVisible(aside)
+        self.active_box = QCheckBox("Active in game", self)
+        self.active_box.setToolTip(ACTIVE_HELP)
+        self.active_box.setChecked(not (removed or inactive))
+        self.active_box.setVisible(not (pending or aside or in_deploy))
+        self.remove_button = QPushButton("Remove kit…", self)
         self.remove_button.setToolTip(
-            "Take this kit away from the team, which is left with its others: Deploy does it, and Undo gives it back"
+            "Delete the kit shown from the disk, for good, after asking; the game and your own files are not touched"
         )
-        self.remove_button.setVisible(False)  # not the game's own kits, nor the last of its kind
         self.check_button = QPushButton("Check with Claude…", self)
         self.check_button.setToolTip(
             "Claude compares this kit, made from photos, with its photos and corrects it (choose the model)"
@@ -244,7 +272,8 @@ class KitCard(QWidget):
         self.show_versions(None if removed else versions)
         buttons = QHBoxLayout()
         buttons.addWidget(self.replace_button)
-        buttons.addWidget(self.discard_button)
+        for button in (self.discard_button, self.add_button, self.active_box):
+            buttons.addWidget(button)
         buttons.addWidget(self.lettering_button)
         buttons.addWidget(self.check_button)
         buttons.addWidget(self.remove_button)
@@ -294,7 +323,9 @@ class TeamPage(QWidget):
     view_changed = Signal(str)
     replace_requested = Signal(str)  # slot
     discard_requested = Signal(str)  # slot
-    remove_requested = Signal(str)  # slot: the kit taken away from the team
+    add_requested = Signal(str)  # slot: a kit set aside, in Deploy again
+    remove_requested = Signal(str)  # slot: the kit shown deleted from the disk
+    active_changed = Signal(str, bool)  # slot, whether the game is to have the kit
     lettering_requested = Signal(str)  # slot: Name and numbers…
     crest_replace_requested = Signal()
     crest_discard_requested = Signal()
@@ -458,12 +489,20 @@ class TeamPage(QWidget):
         lettered=frozenset(),
         removable=frozenset(),
         removed=frozenset(),
+        aside: dict | None = None,
+        in_deploy: bool = False,
+        inactive: dict | None = None,
+        deletable=frozenset(),
     ) -> None:
         """kits: the team's kits; pending: slot -> kit waiting for Deploy, shown instead of the current one;
         checkable: the slots of the kits made from photos (they have Check with Claude…); versions: slot -> the kit's
         versions (VersionChoice); lettered: the slots whose name and numbers can be changed;
-        removable: the slots of the kits that can be taken away; removed: those Deploy takes away"""
+        removable: the slots of the kits that can be taken away; removed: those Deploy takes away;
+        aside: slot -> kit taken out of Deploy, shown instead of the current one; in_deploy: kits are those of a source
+        that waits for Deploy, not the game's; inactive: slot -> kit turned off, which the game has not got; deletable:
+        the slots whose kit shown can be deleted from the disk"""
         pending, versions = pending or {}, versions or {}
+        aside = {s: k for s, k in (aside or {}).items() if s not in pending and s not in removed}
         bars = (self.scroll.verticalScrollBar(), self.scroll.horizontalScrollBar())
         keep = [b.value() if team.id == self.team_id else 0 for b in bars]  # the same team: where it was
         self.setFocus()  # not a card's box: deleted, its focus would go to a widget further down
@@ -484,9 +523,11 @@ class TeamPage(QWidget):
                 return KitCard(pending.get(k.slot, k), self.view, text="Deploy takes it away", removed=True)
             if k.slot in pending:
                 return KitCard(pending[k.slot], self.view, pending=True, versions=versions.get(k.slot))
+            if k.slot in aside:
+                return KitCard(aside[k.slot], self.view, versions=versions.get(k.slot), aside=True)
             path = k.folder / k.file_name
             text = str(path.relative_to(self.folder) if self.folder else path)
-            c = KitCard(k, self.view, text=text, versions=versions.get(k.slot))
+            c = KitCard(k, self.view, text=text, versions=versions.get(k.slot), in_deploy=in_deploy)
             c.source.setToolTip(str(path))
             return c
 
@@ -498,16 +539,27 @@ class TeamPage(QWidget):
             for s in pending
             if s not in have
         ]
+        self.cards += [card(k) for s, k in aside.items() if s not in have]
+        self.cards += [KitCard(k, self.view, inactive=True) for k in (inactive or {}).values()]
         self.cards.sort(key=lambda c: (c.kit.slot[0] == "g", int(c.kit.slot[1:])))  # players first, then goalkeepers
         for card in self.cards:
             slot = card.kit.slot
             card.replace_button.clicked.connect(lambda _=False, s=slot: self.replace_requested.emit(s))
             card.discard_button.clicked.connect(lambda _=False, s=slot: self.discard_requested.emit(s))
             card.lettering_button.clicked.connect(lambda _=False, s=slot: self.lettering_requested.emit(s))
-            card.lettering_button.setVisible(slot in lettered and slot not in removed)
-            card.check_button.setVisible(slot in checkable and slot not in removed)
+            card.lettering_button.setVisible(slot in lettered and slot not in removed and slot not in aside)
+            card.check_button.setVisible(slot in checkable and slot not in removed and slot not in aside)
+            card.add_button.clicked.connect(lambda _=False, s=slot: self.add_requested.emit(s))
             card.remove_button.clicked.connect(lambda _=False, s=slot: self.remove_requested.emit(s))
-            card.remove_button.setVisible(slot in removable)
+            card.remove_button.setEnabled(slot in deletable)
+            if slot not in deletable:
+                card.remove_button.setToolTip(KEPT_ON_DISK)
+            card.active_box.clicked.connect(lambda on, s=slot: self.active_changed.emit(s, on))
+            if slot not in removable and slot not in removed and slot not in (inactive or {}):
+                card.active_box.setEnabled(False)
+                card.active_box.setToolTip(
+                    "This kit cannot be turned off: it is the game's own, or the team's last shirt or goalkeeper's kit"
+                )
             box = card.version_box
             box.activated.connect(lambda i, s=slot, b=box: self._version_chosen(s, b.itemData(i)))
             for name, action in card.delete_actions.items():

@@ -95,7 +95,40 @@ class Staging:
             self.changes.remove(old)
         self.changes.append(change)
         self._save()
+        self.forget_aside(change.team_id, None if change.slot in (SOURCE, TEAM) else change.slot)
         return change
+
+    # --- what the user took out of Deploy, still shown on the team's page to be added again ---
+
+    @property
+    def aside(self) -> "Staging":
+        """a staging area of its own, that no Deploy reads"""
+        return Staging(self.folder / "aside")
+
+    def set_aside(self, team_id: int, slot: str) -> None:
+        """a change out of Deploy, kept"""
+        self._move(self, self.aside, team_id, slot)
+
+    def bring_back(self, team_id: int, slot: str) -> None:
+        """a change set aside, in Deploy again"""
+        self._move(self.aside, self, team_id, slot)
+
+    def copy_from(self, other: "Staging", team_id: int, slot: str) -> None:
+        """stages a change of another area, which keeps it"""
+        for change in [c for c in other.changes if (c.team_id, c.slot) == (team_id, slot)]:
+            self._copy(other, change)
+
+    @staticmethod
+    def _move(here: "Staging", there: "Staging", team_id: int, slot: str) -> None:
+        for change in [c for c in here.changes if (c.team_id, c.slot) == (team_id, slot)]:
+            there._copy(here, change)
+            here.remove(team_id, slot)
+
+    def forget_aside(self, team_id: int, slot: str | None = None) -> None:
+        """what was set aside of the team's slot, or of the whole team"""
+        aside = self.aside
+        for c in [c for c in aside.changes if c.team_id == team_id and slot in (None, c.slot)]:
+            aside.remove(team_id, c.slot)
 
     def add(self, team_id: int, team_name: str, slot: str, src: Path, header: bytes | None = None) -> Change:
         """stages src (.ftex as it is, .png or .dds made into an FTEX with the header of the kit it replaces) as the
@@ -212,17 +245,21 @@ class Staging:
         """stages the changes of another staging area (keep_copy), replacing what is staged for the same kits"""
         other = Staging(folder)
         for change in other.changes:
-            self._drop(change)
-            src, dst = other.path(change), self.path(change)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.is_dir():
-                shutil.copytree(src, dst)
-            elif src.is_file():  # a source change has no file
-                shutil.copy2(src, dst)
-            self._put(change)
+            self._copy(other, change)
         return other.changes
 
+    def _copy(self, other: "Staging", change: Change) -> None:
+        self._drop(change)
+        src, dst = other.path(change), self.path(change)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.is_dir():
+            shutil.copytree(src, dst)
+        elif src.is_file():  # a source change has no file
+            shutil.copy2(src, dst)
+        self._put(change)
+
     def clear(self) -> None:
-        shutil.rmtree(self.folder / "files", ignore_errors=True)
+        for name in ("files", "aside"):
+            shutil.rmtree(self.folder / name, ignore_errors=True)
         self.changes = []
         self._save()

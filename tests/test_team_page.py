@@ -208,7 +208,8 @@ def test_a_kit_waiting_for_deploy_is_shown_instead_of_the_current_one(qtbot):
     card = p.cards[0]
     assert card.pending and card.kit is new and new.asked == 1024
     assert card.name.text() == "Home · new" and card.source.text() == new.source
-    assert card.discard_button.isVisibleTo(card) and card.discard_button.text() == "Keep the current kit"
+    assert card.discard_button.isVisibleTo(card) and card.discard_button.text() == "Remove from deploy"
+    assert not card.active_box.isVisibleTo(card) and not card.add_button.isVisibleTo(card)
     assert not p.cards[1].pending and p.cards[1].name.text() == "Away"
     with qtbot.waitSignal(p.discard_requested) as sig:
         card.discard_button.click()
@@ -224,7 +225,7 @@ def test_a_new_kit_the_team_did_not_have_gets_its_own_card(qtbot):
         ("Third · new", True),
         ("Goalkeeper · new", True),
     ]
-    assert p.cards[1].discard_button.text() == "Don't add this kit"
+    assert p.cards[1].discard_button.text() == "Remove from deploy"
     assert not p.empty.isVisibleTo(p)
     with qtbot.waitSignal(p.discard_requested) as sig:
         p.cards[2].discard_button.click()
@@ -365,19 +366,59 @@ def test_showing_the_same_team_again_keeps_the_scroll_and_another_team_starts_at
     assert bar.value() == 0
 
 
-def test_a_kit_can_be_removed_and_kept_after_all(qtbot):
+def test_a_kit_out_of_deploy_and_not_in_the_game_can_be_added(qtbot):
     p = make_page(qtbot)
-    asked, kept = [], []
-    p.remove_requested.connect(asked.append)
-    p.discard_requested.connect(kept.append)
+    asked = []
+    p.add_requested.connect(asked.append)
+    aside = {"p1": FakeKit("p1", "a set, not in deploy"), "p3": FakeKit("p3", "a set, not in deploy")}
+    p.show_team(BOLOGNA, [FakeKit("p1"), FakeKit("g1")], aside=aside, lettered={"p1"}, checkable={"p1"})
+    assert [c.name.text() for c in p.cards] == ["Home · not in deploy", "Third · not in deploy", "Goalkeeper"]
+    for card in p.cards[:2]:
+        shown = [b.text() for b in card.findChildren(type(card.add_button)) if b.isVisibleTo(p)]
+        assert shown == ["Add to deploy", "Remove kit…"] and card.kit.source == "a set, not in deploy"
+    assert not buttons_without_tooltip(p)
+    p.cards[1].add_button.click()
+    assert asked == ["p3"]
+
+
+def test_kits_of_a_source_that_waits_are_in_deploy(qtbot):
+    p = make_page(qtbot)
+    p.show_team(BOLOGNA, [FakeKit("p1")], removable={"p1"}, in_deploy=True)
+    card = p.cards[0]
+    assert card.discard_button.isVisibleTo(p) and not card.active_box.isVisibleTo(p)
+
+
+def test_a_kit_is_turned_off_and_on(qtbot):
+    p = make_page(qtbot)
+    asked = []
+    p.active_changed.connect(lambda slot, on: asked.append((slot, on)))
     kits = [FakeKit("p1"), FakeKit("p3"), FakeKit("g1")]
     p.show_team(BOLOGNA, kits, removable={"p1", "p3"})
-    assert [c.remove_button.isVisibleTo(p) for c in p.cards] == [True, True, False]
-    p.cards[1].remove_button.click()
+    assert all(c.active_box.isVisibleTo(p) and c.active_box.isChecked() for c in p.cards)
+    assert [c.active_box.isEnabled() for c in p.cards] == [True, True, False]  # the last goalkeeper's stays
+    assert "cannot be turned off" in p.cards[2].active_box.toolTip()
+    p.cards[1].active_box.click()
     p.show_team(BOLOGNA, kits, removed={"p3"}, lettered={"p3"}, checkable={"p3"})
     card = p.cards[1]
-    assert asked == ["p3"] and card.name.text() == "Third · to be removed"
-    shown = [b.text() for b in card.findChildren(type(card.remove_button)) if b.isVisibleTo(p)]
-    assert shown == ["Keep this kit"] and not buttons_without_tooltip(p)
-    card.discard_button.click()
-    assert kept == ["p3"]
+    assert card.name.text() == "Third · off after Deploy" and not card.active_box.isChecked()
+    assert not card.lettering_button.isVisibleTo(p) and not card.discard_button.isVisibleTo(p)
+    card.active_box.click()
+    p.show_team(BOLOGNA, [kits[0], kits[2]], inactive={"p3": FakeKit("p3", "off")})  # after the Deploy
+    card = p.cards[1]
+    assert card.name.text() == "Third · not active" and card.active_box.isEnabled() and not card.active_box.isChecked()
+    card.active_box.click()
+    assert asked == [("p3", False), ("p3", True), ("p3", True)] and not buttons_without_tooltip(p)
+
+
+def test_a_kit_is_deleted_from_the_disk(qtbot):
+    p = make_page(qtbot)
+    asked = []
+    p.remove_requested.connect(asked.append)
+    p.show_team(BOLOGNA, [FakeKit("p1")], pending={"p3": FakeKit("p3")}, deletable={"p3"})
+    assert [(c.remove_button.isVisibleTo(p), c.remove_button.isEnabled()) for c in p.cards] == [
+        (True, False),
+        (True, True),
+    ]
+    assert p.cards[0].remove_button.toolTip() != p.cards[1].remove_button.toolTip()
+    p.cards[1].remove_button.click()
+    assert asked == ["p3"]

@@ -172,14 +172,30 @@ then the update and base archives).
   centred on transparency) and makes the game's three sizes, 128, 256 and 512 pixels.
   Some clubs have a dark and a white version of their crest in the game (most of them instead of the plain one:
   LASK, Juventus...): the page shows both, and a new crest replaces every version the club has.
-- **A kit the team should not have** (a third, say): **Remove this kit** under it; **Keep this kit** takes that back. At least
-  one shirt and one goalkeeper's kit stay, and the game's own kits (not in a kitserver folder) cannot be removed. After
+- **A kit the team should not have** (a third, say): untick **Active in game** under it, and Deploy. The kit stays on the
+  page with the box empty: tick it, and Deploy, to have it again. At least
+  one shirt and one goalkeeper's kit stay, and the game's own kits (not in a kitserver folder) cannot be turned off. After
   Deploy, Undo gives the kit back.
 - **A competition's logo:** **Replace logo…** uses one picture for all three variants; **Replace…** under a variant
   changes only that one.
 
 A replacement is not written to the game yet: it shows as *new* (in orange) and the status bar counts what is
-waiting. **Keep the current kit** (only that kit: the others still go in) / **Keep the current crest** / **Keep the current logo** drops one, Changes →
+waiting. The button under each kit follows where the kit shown is:
+
+| The kit shown | Button |
+| --- | --- |
+| waits for Deploy | **Remove from deploy**: only that one, the others still go in. It stays on the page |
+| neither waits nor is in the game | **Add to deploy**: it waits for Deploy (again) |
+| is in the game | the box **Active in game**: unticked, Deploy leaves the team without it |
+
+A kit removed from deploy stays there, also after the app is closed, until the next Deploy or until you choose another:
+under **Version** or **Kits from** the one marked `in the game` brings back the game's.
+
+**Remove kit…** deletes the kit shown from the disk, for good, after asking: one of a fantasy set, a version made from photos,
+one that waits for Deploy or was taken out of it, one turned off. To delete a kit the game has, turn it off and Deploy first.
+It never touches the game's own kits, the folders of other packs and your own picture files.
+
+**Keep the current crest** / **Keep the current logo** drops one, Changes →
 **Discard all changes** drops them all.
 
 ### 🔢 Name and numbers of a kit
@@ -301,7 +317,7 @@ opens one again in Kits from photos, with its photos and colours: change the sho
 add photos and **Make kits** again; Save or Add to changes keeps the result as a new version (the one edited is
 not changed).
 
-To undo a try: **Cancel** before Add to changes stages nothing; after it, **Keep the current kit** or Changes →
+To undo a try: **Cancel** before Add to changes stages nothing; after it, **Remove from deploy** or Changes →
 **Discard all changes**. **Clear** deletes the team's work folder (the copies of the photos, the
 pictures pasted, the logos cut from them, the kits made) after asking: it cannot be undone, and your own photo files
 are not touched. The makers' logos stay in their cache for the next teams.
@@ -364,9 +380,9 @@ ones** ([terms of the kits](KITS_TERMS.md)).
 5. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away. Each set accepted is also
    kept, as `Fantasy kits #1`, `#2`… with its date, in **Kits from** on the team's page: choose one, then another or the kits in
    the game, to compare them. Kits made again are one more set.
-   To install only some of the new kits, press **Keep the current kit** under the ones you don't want, or choose kit by kit
-   under **Version**, which has each set too. A team with only the game's own kits takes all the new ones or none (**Keep all
-   the current kits**): the game cannot wear its own kits beside new ones. They stay in `%APPDATA%\FLKitsManager\fantasy_kept` (some MB
+   To install only some of the new kits, press **Remove from deploy** under the ones you don't want, or choose kit by kit
+   under **Version**, which has each set too. A team with only the game's own kits takes all the new ones or none (**Remove
+   all from deploy**, **Add all to deploy**): the game cannot wear its own kits beside new ones. The sets stay in `%APPDATA%\FLKitsManager\fantasy_kept` (some MB
    a set) until **Delete fantasy kits**, beside the box, deletes them for good; not those in the game or waiting for Deploy.
 
 <a id="own-sponsors"></a>
@@ -913,7 +929,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/logo_import_dialog.py` | Logo import dialog: the pack's logos, a picture of each, where it goes, Choose… |
 | `flkm/pack.py` | Kit packs (folder or zip): team folders, their kits, map lines; matching with the game's teams |
 | `flkm/logo_pack.py` | Logos in a pack: by game file name or by team or competition name; the files of the chosen ones |
-| `flkm/staging.py` | Kits chosen to replace the game's (textures or whole kits), kept until Deploy (`%APPDATA%\FLKitsManager\staging`) |
+| `flkm/staging.py` | Kits chosen to replace the game's (textures or whole kits), kept until Deploy (`%APPDATA%\FLKitsManager\staging`); the ones taken out of Deploy (`staging\aside`) and turned off (`inactive`) |
 | `flkm/deploy.py` | Deploy, Undo (back to any deploy, checking for files changed since), Re-apply an undone deploy, clear the history, Re-apply links, status of the app's links |
 | `flkm/claude.py` | Claude Code (the claude CLI): where it is looked for, its version |
 | `flkm/claude_run.py` | A Claude run (`claude -p`, stream-json): answer, tokens, usage limits; the run log and estimates |
