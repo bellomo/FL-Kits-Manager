@@ -112,7 +112,92 @@ def test_which_kits_are_made():
     assert why(look(fantasy=SHIRTS)) == "fantasy kits already"
 
 
+def test_only_some_of_the_kits():
+    def todo(look, *kits, **options):
+        return Options(kits=kits, **options).todo(look)
+
+    def look(**kits):
+        return job.Look(1, "A", "L", "C", **kits, folder="there")
+
+    fake = look(fake=("p1", "p2", "g1"))
+    assert todo(fake, "p1") == ("p1",) and todo(fake, "g1", "g2") == ("g1", "g2")
+    assert todo(fake, "p3") == ("p3",)  # it has none: made, as when all are
+    mixed = look(fake=("p3",), real=("p1", "p2", "g1"))
+    assert todo(mixed, "p1", "p3") == ("p3",) and todo(mixed, "p1") == ()
+    assert todo(mixed, "p1", real=True) == ("p1",)
+    keeper = look(fake=SHIRTS, real=("g1", "g2"))
+    assert todo(keeper, *SHIRTS, "g1", "g2") == tuple(KITS)
+    assert todo(keeper, "p1", "g1", "g2") == ("p1",)  # its shirts are not all made: the real keeper's stays too
+    assert todo(look(fake=("g1",), real=("p1", "g2")), "g1", "g2") == ("g1", "g2")  # of one design
+    done = look(fantasy=(*SHIRTS, "g1", "g2"))
+    assert todo(done, "p2") == () and todo(done, "p2", fantasy=True) == ("p2",)
+    assert Options(kits=("p1",)).why_not(mixed) == "none of the kits chosen is fake"
+    assert (
+        Options(kits=("p3",), fantasy=True).why_not(look(real=SHIRTS)) == "none of the kits chosen is fake or fantasy"
+    )
+
+
 # ---------------------------------------------------------------- the work
+
+
+def test_one_kit_of_a_team_with_fake_ones(world, monkeypatch):
+    """its sponsors and maker are chosen as for a whole set; the kits that stay are as they were"""
+    small(monkeypatch)
+    look = world.looks()[101]
+    made, said = world([look], Options(kits=("p2",)))
+    its = made[101]
+    assert last(said) == {101: ("done", "p2")} and its.slots == ("p2",) and not its.whole and its.invented
+    assert set(its.team["plans"]) == {"p1", "p3"} and its.team["colours"] and "maker" in its.team
+    for file in ("p1/u101p1.ftex", "g1/u101g1.ftex"):
+        assert (its.built / file).read_bytes() == (look.folder / file).read_bytes()
+    assert (its.built / "p2/u101p2.ftex").read_bytes() != (look.folder / "p2/u101p2.ftex").read_bytes()
+    world([look])  # all of them, then only the goalkeeper's: the shirts of before are not in the folder
+    made, _ = world([look], Options(kits=("g1", "g2")))
+    assert made[101].slots == ("g1", "g2")
+    assert (made[101].built / "p1/u101p1.ftex").read_bytes() == (look.folder / "p1/u101p1.ftex").read_bytes()
+    assert not (made[101].built / "p3").exists()
+
+
+def test_the_shirts_without_the_goalkeepers(world, monkeypatch):
+    small(monkeypatch)
+    look = world.looks()[101]
+    made, _ = world([look], Options(kits=SHIRTS))
+    assert made[101].slots == SHIRTS and made[101].team["plans"] == {} and not made[101].whole
+    assert (made[101].built / "g1/u101g1.ftex").read_bytes() == (look.folder / "g1/u101g1.ftex").read_bytes()
+
+
+def test_one_more_kit_of_a_team_the_app_has_made(world, monkeypatch):
+    """its maker and sponsors are the ones known, not cut out of the shirts; of kits made elsewhere they are cut"""
+    small(monkeypatch)
+    before = world([world.looks()[101]])[0][101]
+    app = world.map.parent / kitmap.APP_FOLDER / "101 Rudar"
+    app.parent.mkdir()
+    before.built.rename(app)
+    for s in KITS:
+        (app / s / install.MARK).write_text("")
+    text = kitmap.with_app_block(world.map.read_text(encoding="utf-8-sig"), [(101, app.name)])
+    world.map.write_text(text, encoding="utf-8")
+    only = Options(fantasy=True, kits=("p3",))
+    asked = []
+    choose = workshop.brands.Chooser.choose
+    monkeypatch.setattr(
+        workshop.brands.Chooser, "choose", lambda self, teams: asked.append(len(teams)) or choose(self, teams)
+    )
+    for _ in range(2):  # also after a kit made by itself
+        its = world([world.looks()[101]], only)[0][101]
+        assert its.invented and its.slots == ("p3",) and set(its.team["plans"]) == {"p1", "p2"}
+        for key in ("maker", "colours", "brand_info", "motif"):
+            assert its.team[key] == before.team[key]
+    assert asked == [0, 0]
+    for s in ("p1", "p2"):
+        Image.new("RGB", (256, 256), "white").save(before.pictures / f"{s}.png")  # those it wears are others
+    assert not world([world.looks()[101]], only)[0][101].invented
+
+
+def test_one_kit_of_a_team_with_real_ones_follows_them(world, monkeypatch):
+    small(monkeypatch)
+    made, _ = world([world.looks()[102]], Options(real=True, kits=("p3",)))
+    assert made[102].slots == ("p3",) and not made[102].invented and "p1" in made[102].team["plans"]
 
 
 def test_from_the_teams_chosen_to_their_folders(world, monkeypatch):

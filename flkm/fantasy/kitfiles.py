@@ -208,10 +208,18 @@ def _pixels(png: Path):
         return np.asarray(im.convert("RGB"), float)
 
 
-def lay(made: Path, source: Path, target: Path, team_id: int, todo) -> list[str]:
+def lay(made: Path, source: Path, target: Path, team_id: int, todo, own=False) -> list[str]:
     """target = the team's folder ready for `fill`: the files of each kit, still with the old textures and fonts. In
     place of generic kits no other kit of the source stays (a fourth, a competition's own); a team with a real shirt
-    keeps it byte for byte, and the kits of todo are made from it. The kits to fill"""
+    keeps it byte for byte, and the kits of todo are made from it. own: todo is only some kits of an invented team: the
+    others stay byte for byte, but lend nothing. The kits to fill"""
+    if own and not set(KITS) <= set(todo):
+        have = {k.slot: k for k in kits.folder_kits(team_id, source, "")}
+        kitfolder.team_folder(target, team_id, have, {s: made / f"{s}.png" for s in todo}, bare=True)
+        (target / "kitmaker.txt").unlink(missing_ok=True)
+        for s in todo:
+            _listed(target, s)
+        return list(todo)
     if first_real(source, todo) is None:
         slots = slots_of(made)
         have = {k.slot: k for k in kits.folder_kits(team_id, source, "")}
@@ -222,13 +230,16 @@ def lay(made: Path, source: Path, target: Path, team_id: int, todo) -> list[str]
     return list(todo)
 
 
-def fill(made: Path, source: Path, target: Path, team_id: int, todo, slot: str, font, store: Path, info: dict) -> None:
+def fill(
+    made: Path, source: Path, target: Path, team_id: int, todo, slot: str, font, store: Path, info: dict, own=False
+) -> None:
     """a kit of the folder made by `lay` with its texture, colours and fonts: touches no other kit. font, store, info:
-    the fonts of the store (fontstore.py), for a team without a real shirt; each number and name in the same place"""
+    the fonts of the store (fontstore.py), for a team without a real shirt or an invented one (own); each number
+    and name in the same place"""
     png, folder = made / f"{slot}.png", target / slot
     tex, config = _pixels(png), folder / "config.txt"
     colours, collar = kitfolder.colours(tex), _collar(made, slot)
-    new = first_real(source, todo) is None
+    new = own or first_real(source, todo) is None
     if new:
         key = font[slot == "p3"]
         keys = colours | collar | {k: str(v) for k, v in LAYOUT.items()} | {"NameSize": str(info[key]["name_size"])}
@@ -300,6 +311,13 @@ def first_real(source: Path, todo) -> Path | None:
     return next((source / s for s in SHIRTS if s not in todo and (source / s / "config.txt").is_file()), None)
 
 
+def same(worn: Image.Image, png: Path) -> bool:
+    """is a kit of the game the painted one?"""
+    with Image.open(png) as im:
+        a, b = (np.asarray(x.convert("RGB").resize((256, 256), Image.BOX), float) for x in (worn, im))
+    return np.abs(a - b).mean() < 4
+
+
 def wrong(made: Path, now: Path, todo) -> list[str]:
     """the kits in `now` that are not the painted ones, or not whole"""
     bad = []
@@ -318,9 +336,6 @@ def wrong(made: Path, now: Path, todo) -> list[str]:
         if not whole or values.get("Collar") != str(of_kit(made, s)["collar"]) or not listed:
             bad.append(s)
             continue
-        seen = kits.Kit(0, s, "", file=files[0]).picture(2048).convert("RGB").resize((256, 256), Image.BOX)
-        with Image.open(made / f"{s}.png") as im:
-            meant = im.convert("RGB").resize((256, 256), Image.BOX)
-        if np.abs(np.asarray(seen, float) - np.asarray(meant, float)).mean() >= 4:
+        if not same(kits.Kit(0, s, "", file=files[0]).picture(2048), made / f"{s}.png"):
             bad.append(s)
     return bad

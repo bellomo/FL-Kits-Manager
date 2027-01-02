@@ -196,6 +196,22 @@ def test_no_kit_of_the_old_ones_is_left(made, store, tmp_path):
     assert (p1["ShortsNumberSide"], p1["Name"], p1["ChestNumbersFile"]) == ("0", "0", "")
 
 
+def test_some_invented_kits_beside_generic_ones(made, store, tmp_path):
+    """the kits that stay are not touched, and lend neither numbers nor names"""
+    old = {s: small(plain(NAVY)) for s in ("p1", "p2", "p4", "g1")}
+    source = team(tmp_path / "source", 5, **old)
+    (source / "kitmaker.txt").write_text("x")
+    target = tmp_path / "target"
+    assert kitfiles.lay(made, source, target, 5, ["p3"], own=True) == ["p3"]
+    kitfiles.fill(made, source, target, 5, ["p3"], "p3", ("a", "t"), *store, own=True)
+    for s in old:
+        for f in (source / s).iterdir():
+            assert (target / s / f.name).read_bytes() == f.read_bytes()
+    assert values(target, "p3")["NameSize"] == "11" and not (target / "kitmaker.txt").exists()
+    assert "p3" in (target / "order.ini").read_text().split()
+    assert kitfiles.wrong(made, target, ["p3"]) == []
+
+
 def test_new_kits_beside_the_real_one(made, tmp_path):
     source = team(tmp_path / "source", 5, p1=small(plain(NAVY)), p3=small(plain()))
     (source / "gk_order.ini").unlink(missing_ok=True)

@@ -334,7 +334,9 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    `Fantasy kits…` on the team's page. For more leagues at once: Fantasy → **Choose teams**, tick them (the ticks stay while you search)
    and `Make kits…`. The search finds leagues and countries too; Sources → `Only teams with fake kits` shows who needs them.
 2. **The page** says, team by team, what it wears now and what would be made: only the fake kits (the real ones stay), all of
-   them, or also those that are fantasy already. Nothing starts before `Start`.
+   them, or also those that are fantasy already. **`Kits`** says which of these: Home, Away, Third, Goalkeeper (its two kits
+   together); a kit without the tick stays as it is. To make again only a real home shirt: `The real kits too` and the tick
+   on Home alone. Nothing starts before `Start`.
 3. **The same page then shows the work**: under the bar, the step it is at (getting ready, makers and sponsors, painting, building
    the files) with the team and the kit; a row for each team, the sites that do not answer (asked 6 times, then the
    sponsor is written in letters), what to look at. A team that fails does not stop the others (`Retry failed`). Closing the page does
@@ -690,7 +692,7 @@ All the steps in one command, for a league; nothing goes into the game until `in
 
 `make` goes from the fake kits the teams wear now to the folders ready for the game, with the control sheets; it says
 the problems as it goes. `--team 123,456` makes only those teams (the others of the league stay as they are),
-`--redo` also the kits that are fantasy already, `--real` every kit, the real ones too. One by one, for a country:
+`--redo` also the kits that are fantasy already, `--real` every kit, the real ones too; `--kits home,away,third,goalkeeper` only those named, the others stay. One by one, for a country:
 
 ```powershell
 $game = "D:\Program Files\SP Football Life 2027"

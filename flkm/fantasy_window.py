@@ -1,11 +1,11 @@
 """The page of the fantasy kits: one window, that stays open beside the app.
 
 At first it says what is about to be made: the teams chosen, by league, with the kits each wears now, and which of them
-will be made (only the fake ones, or all). Start turns it into the progress of the work (flkm/fantasy/job.py, in a
-thread): a row for each team (waiting, working and at what, done, done with something to look at, failed and why, left
-out, cancelled), the step running, the sites that do not answer. A team that fails does not stop the others: Retry
-failed makes only those again. Closing the window does not stop the work. The kits made go nowhere by themselves:
-Accept puts them among the changes that wait for Deploy.
+will be made (only the fake ones, or all; every kit, or only the home, the away, the third, the goalkeeper's). Start
+turns it into the progress of the work (flkm/fantasy/job.py, in a thread): a row for each team (waiting, working and at
+what, done, done with something to look at, failed and why, left out, cancelled), the step running, the sites that do
+not answer. A team that fails does not stop the others: Retry failed makes only those again. Closing the window does not
+stop the work. The kits made go nowhere by themselves: Accept puts them among the changes that wait for Deploy.
 
 A team that is done, chosen in the list, shows its new kits beside the ones it has now: they can be discarded, or made
 again (Another one: other designs, from another seed).
@@ -51,7 +51,7 @@ from flkm.claude_dialog import MODELS, limits_text
 from flkm.fantasy import FantasyError, check, edit, sponsorfolder
 from flkm.fantasy.check import Checked
 from flkm.fantasy.install import TERMS_URL
-from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
+from flkm.fantasy.job import CHOICE, Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy_edit_dialog import EditDialog
 from flkm.game import kits
 from flkm.photo_kit_dialog import run_in_thread
@@ -233,11 +233,25 @@ class FantasyWindow(QDialog):
         self.fake_button.setToolTip(
             "The kits drawn by a kit maker, not a real club's, are made; the others are not touched"
         )
-        self.real_button = QRadioButton("All the kits of all the teams, the real ones too")
-        self.real_button.setToolTip("Every team chosen gets five new kits, also in place of its real ones")
+        self.real_button = QRadioButton("The real kits too, of all the teams")
+        self.real_button.setToolTip("Every team chosen gets new kits, also in place of its real ones")
         self.again_box = QCheckBox("Also the kits that are fantasy already")
         self.again_box.setToolTip("Made again from the club's own colours: the ones there now are replaced")
         self.fake_button.setChecked(True)
+        self.kit_boxes: dict[str, QCheckBox] = {}
+        self.kit_row = QWidget()
+        row = QHBoxLayout(self.kit_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel("Kits:"))
+        for name, slots in CHOICE.items():
+            box = self.kit_boxes[name] = QCheckBox(name.capitalize())
+            box.setChecked(True)
+            box.setToolTip(
+                f"Make the {name} kit{'s (the two go together)' if len(slots) > 1 else ''}; "
+                "without the tick the one each team has stays as it is"
+            )
+            row.addWidget(box)
+        row.addStretch(1)
         self.more_button = QToolButton(text="More options", checkable=True, autoRaise=True)
         self.more_button.setToolTip("Banks among the sponsors; another seed")
         self.banks_box = QCheckBox("Banks may be sponsors")
@@ -302,7 +316,7 @@ class FantasyWindow(QDialog):
         self.choice = QWidget()
         choice = QVBoxLayout(self.choice)
         choice.setContentsMargins(0, 0, 0, 0)
-        kits_ = (self.fake_button, self.real_button, self.again_box)
+        kits_ = (self.fake_button, self.real_button, self.again_box, self.kit_row)
         options = (self.sponsor_row, self.sponsor_label, self.claude_row, self.claude_label)
         for w in (self.about, *kits_, *options, self.more_button, self.more):
             choice.addWidget(w)
@@ -397,7 +411,7 @@ class FantasyWindow(QDialog):
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self._tick)
         self.more_button.toggled.connect(self.more.setVisible)
-        for box in (self.real_button, self.again_box, self.claude_box):
+        for box in (self.real_button, self.again_box, self.claude_box, *self.kit_boxes.values()):
             box.toggled.connect(self._plan)
         self.model_box.currentIndexChanged.connect(self._plan)
         self.sponsor_box.currentIndexChanged.connect(self._sponsors_changed)
@@ -465,6 +479,7 @@ class FantasyWindow(QDialog):
             self.seed_box.value(),
             None if use == "app" else Path(self.sponsor_folder),
             use == "only",
+            tuple(s for name, slots in CHOICE.items() if self.kit_boxes[name].isChecked() for s in slots),
         )
 
     # --- the user's own sponsors -------------------------------------------------------------------------------------
@@ -735,7 +750,7 @@ class FantasyWindow(QDialog):
         self.check_button.setVisible(self._claude_there() and row.state == "done")
         self.check_button.setEnabled(self.stage == "over")
         self.again_button.setEnabled(self.stage == "over")
-        self.change_button.setVisible(row.made.whole)
+        self.change_button.setVisible(row.made.invented)
         self.change_button.setEnabled(self.stage == "over")
         self.discard_button.setVisible(row.state in ("done", "discarded"))
         self.discard_button.setText("Keep them" if row.state == "discarded" else "Discard")

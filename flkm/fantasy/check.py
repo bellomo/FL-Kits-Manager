@@ -123,10 +123,10 @@ def about(teams: int, model: str = MODEL) -> Task:
 def picture(made: Made, data: Path, file: Path) -> Path:
     """what Claude looks at for a team: its kits worn, and the chests from near"""
     team = made.team
-    real = made.look.folder if not made.whole else None
+    real = made.look.folder if not made.invented else None
     rows = [
-        sheets.worn(made.pictures, made.look.name),
-        sheets.close(made.pictures, team, real, workshop.logos_of(data)),
+        sheets.worn(made.pictures, made.look.name, made.slots),
+        sheets.close(made.pictures, team, real, workshop.logos_of(data), made.slots),
     ]
     out = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows)), "white")
     out.paste(rows[0], (0, 0))
@@ -142,7 +142,7 @@ def marks_of(made: Made) -> dict[str, dict]:
     out = {}
     for mark in corrections.MARKS:
         drawn, company = made.team.get(mark), info.get(mark, {})
-        if made.whole and drawn and company.get("name"):
+        if made.invented and drawn and company.get("name"):
             how = {"letters": drawn["text"]} if "text" in drawn else {"logo": drawn["logo"], "in": drawn.get("mode")}
             out[mark] = {"company": company["name"]} | how
     return out
@@ -153,7 +153,7 @@ def _described(made: Made, file: Path) -> str:
     lines = [
         f"- {file.name}: team {look.id}, {look.name} ({look.league}, {look.country}); kits {', '.join(made.slots)}"
     ]
-    if made.whole:
+    if made.invented:
         colours = made.team.get("colours", {})
         lines.append("  colours: " + ", ".join(f"{k} {colours[k]}" for k in COLOURS if k in colours))
     for mark, m in marks_of(made).items():
@@ -204,7 +204,7 @@ def correction(made: Made, fix: dict) -> tuple[str, str, object] | str:
     kind, mark = fix.get("fix"), fix.get("mark")
     if kind not in FIXES:
         return f"{kind}: not a correction it can make"
-    if not made.whole:
+    if not made.invented:
         return f"{kind}: these kits follow the team's real shirts"
     if kind == "colours":
         given = {k: fix[k].lower() for k in COLOURS if isinstance(fix.get(k), str) and _HEX.fullmatch(fix[k])}

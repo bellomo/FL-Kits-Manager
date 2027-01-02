@@ -120,6 +120,26 @@ def test_what_is_chosen_and_what_will_be_made(page):
     assert w.title.text().endswith("4 to make") and not w.again_box.isEnabled()  # every kit: also those
 
 
+def test_only_the_kits_ticked_are_made(page, qtbot):
+    w = page(looks=(FAKE, MIXED))
+    assert [b.text() for b in w.kit_boxes.values()] == ["Home", "Away", "Third", "Goalkeeper"]
+    for box in list(w.kit_boxes.values())[1:3]:
+        box.setChecked(False)
+    assert said(w, FAKE) == "p1, g1, g2" and said(w, MIXED) == "not made: none of the kits chosen is fake"
+    w.real_button.setChecked(True)
+    assert said(w, MIXED) == "p1, g1, g2"
+    w.start_button.click()
+    finish(qtbot, w)
+    assert w.fake_work.asked == [([1, 2], Options(real=True, kits=("p1", "g1", "g2")))]
+
+
+def test_no_kit_ticked_no_start(page):
+    w = page(looks=(FAKE,))
+    for box in w.kit_boxes.values():
+        box.setChecked(False)
+    assert w.title.text().endswith("0 to make") and not w.start_button.isEnabled()
+
+
 def test_nothing_to_make_no_start(page):
     w = page(looks=(REAL,))
     assert w.title.text() == "1 league, 1 team: 0 to make" and not w.start_button.isEnabled()

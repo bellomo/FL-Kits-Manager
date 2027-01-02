@@ -26,6 +26,7 @@ def test_the_kits_worn_the_keeper_also_from_behind(made, monkeypatch):
     monkeypatch.setattr(mannequin, "kit_picture", worn)
     row = sheets.worn(made, "7 Name")
     assert row.size == (3 * 300 + 8, sheets.HEIGHT + sheets.LABEL) and asked == [False, True]
+    assert sheets.worn(made, "7 Name", ["p1"]).width == 300 + 8  # the keeper's is of a run before
     monkeypatch.setattr(mannequin, "kit_picture", lambda *a: Image.new("RGB", (320, 320)))
     assert sheets.worn(made, "7 Name").width == 2 * 320 + 8  # no models: the textures
 
@@ -47,6 +48,7 @@ def test_the_chests_beside_the_real_one(made, tmp_path):
     beside = sheets.close(made, row, t, logos)
     assert beside.width == 200 + 120 + 2 * 204 + 8 and beside.getpixel((1, sheets.LABEL + 1)) == (255, 0, 0)
     assert sheets.close(made, row, None, logos).width == 2 * 204 + 8  # an invented team
+    assert sheets.close(made, row, None, logos, ["g1"]).width == 204 + 8
 
 
 def test_rows_on_sheets(tmp_path):

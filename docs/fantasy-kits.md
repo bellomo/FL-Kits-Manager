@@ -12,11 +12,16 @@ Two kinds of teams:
 - **coherent** (`coherent\<country>`): the team has some real shirts. They stay as they are, byte for byte; only the
   generic ones are made, with the marks, maker, crest and number font of the real ones.
 
+With `--kits` (the ticks of the window) only some kits are made, and the others stay byte for byte. Beside a real or a
+fantasy shirt the team is a coherent one; but when one of the fantasy shirts that stay was painted in this data
+folder, its row of `teams.json` is used again, with the true logos in place of the cut ones. When only generic shirts stay, or none, there are no marks to follow: the
+team is an invented one (maker, sponsors, motif, fonts of the store), with the shirts that stay as `plans`.
+
 ## The steps
 
 `make` does them all but `install` (`job.py`: a country at a time, several teams at once) and leaves the game as it is.
 It starts from the kits the teams wear now: the fake ones are made; with `--redo` also those that are fantasy already
-(their colours come from the kits under them), with `--real` every kit. `--team` makes only those teams: the others of
+(their colours come from the kits under them), with `--real` every kit; `--kits` only some of these. `--team` makes only those teams: the others of
 the league stay as they are, and what they have (sponsors, makers, motifs, designs) counts as given. A team that fails
 does not stop the others. `install` is always a command of its own. With `--league` every step works on that league only. `prepare` then keeps the
 other leagues of the country's `teams.json`, and counts their sponsors, makers and motifs as used.

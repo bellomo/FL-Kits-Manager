@@ -28,6 +28,7 @@ from flkm.fantasy import (
     corrections,
     details,
     install,
+    kitfiles,
     logofiles,
     shirtmarks,
 )
@@ -179,6 +180,7 @@ class Prepare:
         self.sources = sources or {}
         self.sponsors = SponsorFolder(sponsors, self.catalog.teams) if sponsors else None
         self.chooser = brands.Chooser(web, data / "logos", say, banks, self.sponsors, only)
+        self.known: dict[int, dict] = {}  # team id -> its row, for some new kits beside those it was made with (known)
         self.skipped: list[tuple[int, str, str]] = []  # (id, name, why) of the teams left out
         self.letters: set[str] = set()  # the companies written in letters
         self.counted: set[int] = set()  # the teams of beside
@@ -266,11 +268,17 @@ class Prepare:
         return folder if folder and folder.is_dir() else self.sources.get(team_id, folder)
 
     def _invented(self, teams) -> list[dict]:
-        chosen = self.chooser.choose([t for t, _ in teams])
+        for t, _ in teams:
+            if t["id"] in self.known:
+                self.chooser.seen(self.known[t["id"]])
+        chosen = self.chooser.choose([t for t, _ in teams if t["id"] not in self.known])
         for row in chosen.values():
             self.letters |= {row["brand_info"][s]["name"] for s in corrections.MARKS if "text" in row.get(s, {})}
-        out = []
+        out, kept = [], []
         for t, crest in teams:
+            if t["id"] in self.known:
+                kept.append(self.known[t["id"]] | t | {"plans": self._beside(t)})
+                continue
             found = {k.slot: k for k in kits.folder_kits(t["id"], self._under(t["id"]), "")}
             self.doing(f"{t['name']}: its colours and its town")
             colours = kit_colours(found)
@@ -279,12 +287,20 @@ class Prepare:
                 continue
             town = cities.motif(self.web, t["name"], self.web.iso_of(t["country"]), self._motifs(t))
             row = t | {"colours": club_colours(colours, crest), "motif": town} | chosen[t["id"]]
+            if not set(ALL) <= set(t["todo"]):  # only some of its kits: the new shirts differ from those that stay
+                row["plans"] = self._beside(t)
             out.append(row | self._emblem(row))
         for line in corrections.fix_names(out):
             self.say(line)
         corrections.true_logos(out, self._true_logo)
+        out += kept
         corrections.by_team(out)
         return out
+
+    def _beside(self, team: dict) -> dict:
+        """the team's shirts that stay, as plans"""
+        folder = self.sources.get(team["id"]) or self._under(team["id"])
+        return _plain(coherent.plans_beside(folder, team["todo"]))
 
     def unanswered(self) -> list[str]:
         """the companies written in letters only because no site said whether they have a logo"""
@@ -352,9 +368,30 @@ class Prepare:
             if made is None:
                 self.skipped.append((t["id"], t["name"], "its real shirts cannot be read"))
                 continue
-            made["plans"] = {s: {k: runs._plain(v) for k, v in p.items()} for s, p in made["plans"].items()}
+            made["plans"] = _plain(made["plans"])
             out.append(made)
         return out
+
+
+def known(data: Path, country: str, team_id: int, folder: Path, slots) -> dict | None:
+    """the team's row of teams.json, when one of those kits in its folder is the one painted here from it: its
+    maker and sponsors are on them, and need not be cut out of the shirts"""
+    where = data / "fantasy" / install.safe(country)
+    made = where / "out" / str(team_id)
+    for row in _rows(where / "teams.json"):
+        if row["id"] == team_id and any(_painted(folder, s, made / f"{s}.png") for s in slots):
+            return row
+    return None
+
+
+def _painted(folder: Path, slot: str, png: Path) -> bool:
+    worn = shirtmarks.texture_of(folder, slot) if png.is_file() else None
+    return worn is not None and kitfiles.same(worn, png)
+
+
+def _plain(plans: dict) -> dict:
+    """as teams.json keeps them"""
+    return {s: {k: runs._plain(v) for k, v in p.items()} for s, p in plans.items()}
 
 
 def _rows(file: Path) -> list[dict]:

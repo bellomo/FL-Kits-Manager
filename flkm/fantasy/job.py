@@ -1,7 +1,8 @@
 """Fantasy kits for the teams chosen, from the kits they wear to the folders ready for the game: what the window and
 `fantasy make` run. No Qt here, and nothing is written in the game.
 
-`looks` says what each team wears now (fake, fantasy already, real); Options.todo which of its kits are made. A Job
+`looks` says what each team wears now (fake, fantasy already, real); Options.todo which of its kits are made: all of
+them, or only some (Options.kits). A Job
 prepares a country at a time (makers and sponsors are shared out among its teams), then paints and builds its leagues,
 several teams at once. It says what it does as it goes, to `tell`:
 
@@ -22,7 +23,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from flkm.fantasy import FantasyError, cloth, corrections, fontstore, install, kitfiles, paint, painting, scan, workshop
-from flkm.fantasy.plan import KITS, SHIRTS
+from flkm.fantasy.plan import KEEPERS, KITS, SHIRTS
 from flkm.fantasy.web import PAUSE, Web, fetch
 from flkm.game import kitmap, kits
 from flkm.game.files import GameFiles
@@ -30,6 +31,7 @@ from flkm.game.files import GameFiles
 JOBS = 8
 STEPS = 4  # getting ready; then, for each country, makers and sponsors, painting, building the files
 NO_FOLDER = "the game's own kits: no kit folder to start from"
+CHOICE = {"home": ("p1",), "away": ("p2",), "third": ("p3",), "goalkeeper": KEEPERS}  # the kits to choose among
 PLACES = {  # where a mark is, for the user
     "sponsor": "chest",
     "back_sponsor": "back, under the number",
@@ -102,9 +104,21 @@ class Options:
     seed: int = 0
     sponsors: Path | None = None  # a folder of the user's own (sponsorfolder.py): they come first
     only_mine: bool = False  # and no others: where they are not enough, no sponsor
+    kits: tuple[str, ...] = KITS  # only these, of those that would be made; the goalkeeper's two go together
 
     def todo(self, look: Look) -> tuple[str, ...]:
-        """the team's kits to make; all of them when no shirt of its own stays"""
+        """the team's kits to make; all of them when no shirt of its own stays and none is left out"""
+        every = self._every(look)
+        if set(KITS) <= set(self.kits):
+            return every
+        stay = set() if self.real else {*look.real, *(() if self.fantasy else look.fantasy)}
+        wanted = (set(every) & set(self.kits)) - stay
+        if "g1" in wanted:
+            wanted.add("g2")
+        return tuple(s for s in KITS if s in wanted)
+
+    def _every(self, look: Look) -> tuple[str, ...]:
+        """those made when no kit is left out"""
         if look.folder is None:
             return ()
         if self.real:
@@ -122,6 +136,8 @@ class Options:
         """why no kit of the team is made"""
         if look.folder is None:
             return NO_FOLDER
+        if not set(KITS) <= set(self.kits):
+            return f"none of the kits chosen is fake{' or fantasy' if self.fantasy else ''}"
         return "fantasy kits already" if look.fantasy else "real kits: left as they are"
 
 
@@ -167,6 +183,16 @@ class Made:
     def pictures(self) -> Path:
         return self.country / "out" / str(self.look.id)
 
+    @property
+    def invented(self) -> bool:
+        """are its colours and sponsors the app's choice, not those of real shirts it keeps?"""
+        return self.whole or _invented(self.country)
+
+
+def _invented(country: Path) -> bool:
+    """is it a folder of invented teams (workshop.py)?"""
+    return country.parent.name == "fantasy"
+
 
 @dataclass
 class _League:
@@ -196,7 +222,8 @@ def build_folder(job) -> tuple[int, list[str], str | None]:
     if lost := [s for s in team["todo"] if not (made / f"{s}.png").is_file()]:
         return team["id"], [], f"not painted: {', '.join(lost)}"
     try:
-        return team["id"], kitfiles.lay(made, source, folder / "install" / rel, team["id"], team["todo"]), None
+        target = folder / "install" / rel
+        return team["id"], kitfiles.lay(made, source, target, team["id"], team["todo"], _invented(folder)), None
     except Exception as e:  # noqa: BLE001 one team's trouble must not stop the others
         return team["id"], [], _said(e)
 
@@ -206,7 +233,7 @@ def build_kit(job) -> str | None:
     (folder, team, rel, source, font, store, info), slot = job
     made, target = folder / "out" / str(team["id"]), folder / "install" / rel
     try:
-        kitfiles.fill(made, source, target, team["id"], team["todo"], slot, font, store, info)
+        kitfiles.fill(made, source, target, team["id"], team["todo"], slot, font, store, info, _invented(folder))
     except Exception as e:  # noqa: BLE001 as above
         return _said(e)
     return None
@@ -263,18 +290,22 @@ class Job:
     def run(self) -> dict[int, Made]:
         """the teams made; every team chosen has had its Team event when it returns"""
         rows: dict = {}
-        self.sources = {}
+        self.sources, self.known = {}, {}  # of some teams: the folder they start from, what is known of their marks
         base = install.base_map(install.map_file(self.game))
         for look in self.chosen:
             todo = self.options.todo(look)
             if not todo:
                 self._team(look.id, "skipped", self.options.why_not(look))
                 continue
-            whole = not set(SHIRTS) - set(todo)
+            whole = set(todo) == set(KITS)
+            follows = set(SHIRTS) & {*look.real, *look.fantasy} - set(todo)  # shirts with marks of their own, that stay
             before = base.path_of(look.id)  # under the fantasy kits, if it wears them
             self.sources[look.id] = before if whole and before and before.is_dir() else look.folder
             row = {"id": look.id, "name": look.name, "league": look.league, "country": look.country}
-            kind = "fantasy" if whole else "coherent"
+            if follows and not follows & set(look.real):
+                if row_ := workshop.known(self.data, look.country, look.id, look.folder, sorted(follows)):
+                    self.known[look.id], follows = row_, set()
+            kind = "coherent" if follows else "fantasy"
             rows.setdefault(look.country, {}).setdefault(kind, []).append(row | {"todo": list(todo)})
         try:
             if rows:
@@ -302,6 +333,7 @@ class Job:
             for t in [t for kinds in rows.values() for some in kinds.values() for t in some]:
                 self._team(t["id"], "failed", str(e))
             return
+        work.known = self.known
         ids = {look.id for look in self.chosen}
         for folder in (self.data, *self.beside):
             work.beside(Path(folder), ids)
@@ -478,9 +510,8 @@ class Job:
             if error := error or next(filter(None, [k.result() for k in kits_]), None):
                 self._team(team_id, "failed", error)
                 continue
-            made = Made(
-                looks[team_id], folder, team, folder / "install" / rel, tuple(team["todo"]), "plans" not in team
-            )
+            whole = set(team["todo"]) == set(KITS)
+            made = Made(looks[team_id], folder, team, folder / "install" / rel, tuple(team["todo"]), whole)
             self.made[team_id] = made
             for slot, marks in unreadable(made.pictures, team["todo"]).items():
                 self.tell(Problem(team_id, "unreadable", f"{slot}: hard to read, {', '.join(marks)}"))

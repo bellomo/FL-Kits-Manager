@@ -28,7 +28,7 @@ def team_of(team_id, **more) -> dict:
 @pytest.fixture
 def made(tmp_path):
     def kits(team_id, whole=True, **more):
-        country = tmp_path / "data" / "fantasy" / "Serbia"
+        country = tmp_path / "data" / ("fantasy" if whole else "coherent") / "Serbia"
         out = country / "out" / str(team_id)
         out.mkdir(parents=True, exist_ok=True)
         for s in ("p1", "g1"):

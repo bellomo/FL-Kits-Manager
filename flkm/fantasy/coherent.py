@@ -57,6 +57,13 @@ def _plans(real, todo) -> dict[str, dict]:
     return plans
 
 
+def plans_beside(folder, todo) -> dict[str, dict]:
+    """the shirts of the folder that are not made again, as the plans the new ones must differ from; {} without any"""
+    there = {s: shirtmarks.texture_of(folder, s) for s in SHIRTS if s not in todo}
+    worn = {s: {"img": np.array(im, np.float32)} for s, im in there.items() if im}
+    return _plans(worn, todo) if worn else {}
+
+
 def _club_colours(real) -> dict[str, str]:
     """three colours that stand apart, the home shirt's first; white and black when there are not as many"""
     seen = [c for s in sorted(real) for c in real[s]["colours"]]

@@ -6,7 +6,7 @@ r"""The `fantasy` command: invented kits, for the user alone, in place of the ge
 The short way: `make`, from the fake kits the teams wear now to the folders ready for the game, and the control sheets;
 nothing goes into the game. --country, --league (more than once for more leagues), --team: only those; the other teams
 of a league stay as they are, and what they have is not given again. --redo: also the kits that are fantasy already;
---real: every kit, the real ones too.
+--real: every kit, the real ones too; --kits home,away,third,goalkeeper: only those, the team's others stay.
 
 The steps, in order (each can be run again; what a step makes is in the data folder, workshop.py says where):
   scan      which teams have generic shirts, and which shirts (reads the game)             -> scan.json
@@ -62,6 +62,7 @@ from flkm.fantasy import (
     sheets,
     workshop,
 )
+from flkm.fantasy.plan import KITS
 from flkm.fantasy.sponsorfolder import SponsorFolder
 from flkm.fantasy.web import Web, fetch
 from flkm.game import kitmap
@@ -69,6 +70,14 @@ from flkm.game.files import GameFiles
 
 STEPS = ("make", "scan", "fonts", "prepare", "logo", "sponsors", "paint", "sheet", "build", "install", "check", "undo")
 JOBS = job.JOBS
+
+
+def _kits(value: str) -> tuple[str, ...]:
+    """the kits named, as slots"""
+    asked = [n.lower() for n in commands.names(value)]
+    if not asked or set(asked) - set(job.CHOICE):
+        raise argparse.ArgumentTypeError(f"{', '.join(job.CHOICE)}, with commas between them; not: {value}")
+    return tuple(s for name, slots in job.CHOICE.items() if name in asked for s in slots)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -84,6 +93,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--only-sponsors", action="store_true", help="make, prepare: no sponsors but those of --sponsors")
     p.add_argument("--redo", action="store_true", help="make: also the kits that are fantasy already")
     p.add_argument("--real", action="store_true", help="make: every kit of the teams, the real ones too")
+    p.add_argument("--kits", type=_kits, help=f"make: only these kits: {', '.join(job.CHOICE)} (default: all)")
     p.add_argument("--again", action="store_true", help="prepare: only the logos, of the teams prepared already")
     p.add_argument(
         "--beside", type=commands.names, default=[], help="prepare: other data folders, of kits in the game already"
@@ -109,6 +119,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         p.error("--replay needs --out: the pictures made again go there")
     if args.step == "make" and (args.out or args.replay or args.again or args.only != "all"):
         p.error("make goes with none of --out, --replay, --again, --only")
+    if args.kits and args.step != "make":
+        p.error("--kits goes with make")
     if args.league and args.again:
         p.error("--again works on whole countries, not with --league")
     if args.only_sponsors and not args.sponsors:
@@ -186,7 +198,7 @@ class Command:
         with self.pool() as pool:
             chosen = job.looks(self.game, teams, pool).values()
         names_ = {look.id: look.name for look in chosen}
-        options = job.Options(a.redo, a.real, a.banks, a.seed, self._sponsors(), a.only_sponsors)
+        options = job.Options(a.redo, a.real, a.banks, a.seed, self._sponsors(), a.only_sponsors, a.kits or KITS)
         get = None if a.offline else fetch
         made = job.Job(
             self.game, self.data, chosen, options, lambda e: self._heard(e, names_), None, a.jobs, get, a.beside
@@ -352,9 +364,10 @@ class Command:
             if not kitfiles.slots_of(made):
                 continue
             if close:
-                row = sheets.close(made, team, base.path_of(team["id"]), workshop.logos_of(self.data))
+                real = base.path_of(team["id"])
+                row = sheets.close(made, team, real, workshop.logos_of(self.data), team["todo"])
             else:
-                row = sheets.worn(made, f"{team['id']} {team['name']}")
+                row = sheets.worn(made, f"{team['id']} {team['name']}", team["todo"])
             rows.setdefault(d, []).append(row)
         for d, r in rows.items():
             for f in sheets.save(r, d / "sheets", "close" if close else "kits"):

@@ -33,10 +33,15 @@ def _row(pictures, label) -> Image.Image:
     return out
 
 
-def worn(made: Path, name: str) -> Image.Image:
+def _shown(made: Path, slots) -> list[str]:
+    """the kits painted; slots: only these (pictures of a run before may be there too)"""
+    return [s for s in slots_of(made) if slots is None or s in slots]
+
+
+def worn(made: Path, name: str, slots=None) -> Image.Image:
     """a team's kits on the model (mannequin.use first): front of each, and the keeper's back"""
     pictures = []
-    for s in slots_of(made):
+    for s in _shown(made, slots):
         with Image.open(made / f"{s}.png") as im:
             p = mannequin.kit_picture(im.convert("RGB"), HEIGHT, None, s[0] == "g").convert("RGB")
         n = p.width // 3 if p.width > p.height else p.width  # front, side, back
@@ -46,7 +51,7 @@ def worn(made: Path, name: str) -> Image.Image:
     return _row(pictures, name)
 
 
-def close(made: Path, team: dict, folder: Path | None, logos: Logos) -> Image.Image:
+def close(made: Path, team: dict, folder: Path | None, logos: Logos, slots=None) -> Image.Image:
     """the real chest (red frame), the marks cut out of it, and each new shirt's chest and back"""
     pictures, label = [], f"{team['id']} {team['name']}"
     real = folder and first_real(folder, team["todo"])
@@ -62,7 +67,7 @@ def close(made: Path, team: dict, folder: Path | None, logos: Logos) -> Image.Im
                     im = ImageOps.contain(im.convert("RGBA"), (112, 60))
                 marks.paste(im, (4, 4 + 66 * i), im)
         pictures.append(marks)
-    for s in slots_of(made):
+    for s in _shown(made, slots):
         with Image.open(made / f"{s}.png") as im:
             im = im.convert("RGB")
         tile = Image.new("RGB", (204, 284), "white")
