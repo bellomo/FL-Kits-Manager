@@ -89,9 +89,12 @@ def home(tmp_path, monkeypatch):
     h = tmp_path / "flkm_home"
     monkeypatch.setenv("FLKM_HOME", str(h))
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    from flkm.fantasy import tables
+    from flkm.fantasy import answers, tables
 
     tables.use_own(None)  # nor the corrections another test read
+    monkeypatch.setattr(
+        answers, "SHIPPED", tmp_path / "none.zip"
+    )  # the answers that come with the app: each test gives its own
     return h
 
 

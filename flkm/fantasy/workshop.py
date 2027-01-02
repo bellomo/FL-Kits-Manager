@@ -271,7 +271,11 @@ class Prepare:
         for t, _ in teams:
             if t["id"] in self.known:
                 self.chooser.seen(self.known[t["id"]])
-        chosen = self.chooser.choose([t for t, _ in teams if t["id"] not in self.known])
+        new = [t for t, _ in teams if t["id"] not in self.known]
+        lists = ("places", "clubs", "sights", "waters", *([] if self.chooser.only else ["companies"]))
+        lands = [iso for iso in dict.fromkeys(self.web.iso_of(t["country"]) for t in new) if iso]
+        self.web.together(*((kind, iso) for iso in lands for kind in lists))
+        chosen = self.chooser.choose(new)
         for row in chosen.values():
             self.letters |= {row["brand_info"][s]["name"] for s in corrections.MARKS if "text" in row.get(s, {})}
         out, kept = [], []

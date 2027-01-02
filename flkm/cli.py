@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from flkm import fantasy_cli, fm_cli, kits_cli, make_poster, status
+from flkm import fantasy_cli, fm_cli, kits_cli, make_poster, status, update
 from flkm.error_window import Errors
 from flkm.icon import app_icon
 from flkm.main_window import APP_NAME, MainWindow
@@ -36,6 +36,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("command", nargs="?", help=argparse.SUPPRESS)
     p.add_argument("--smoke-test", action="store_true", help="open the main window and quit at once")
     p.add_argument("--game", help="folder of SP Football Life 2027 (else the one chosen last time)")
+    p.add_argument(update.UPDATED, dest="updated", action="store_true", default=None, help=argparse.SUPPRESS)
+    p.add_argument(update.FAILED, dest="updated", action="store_false", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if args.command in COMMANDS:
         p.error(f"the command goes first: {args.command}, then its options")
@@ -54,6 +56,8 @@ def main(argv: list[str] | None = None, app: QApplication | None = None) -> int:
         from flkm.photokit import cutout
 
         return 0 if cutout.session() is not None else 1
+    if len(argv) == 2 and argv[0] == update.FINISH:  # the new exe puts itself in place of the old one (no window)
+        return 0 if update.finish(Path(argv[1])) else 1
     args = parse_args(argv)
     app = app or QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
@@ -61,19 +65,24 @@ def main(argv: list[str] | None = None, app: QApplication | None = None) -> int:
     game = Path(args.game) if args.game else None
     if args.smoke_test:  # an error ends it: nobody is there to close a message
         QTimer.singleShot(0, app.quit)
-        return _run(app, game)
+        return _run(app, game, look=False)
     errors = Errors()
     with errors.watched():
         try:
-            return _run(app, game)
+            return _run(app, game, args.updated)
         except Exception:  # noqa: BLE001 (the window did not open: the user is told why)
             errors.caught(*sys.exc_info())
             return 1
 
 
-def _run(app: QApplication, game: Path | None) -> int:
+def _run(app: QApplication, game: Path | None, updated: bool | None = None, look=True) -> int:
+    """updated: an update opened the app, and how it went; look: for a newer version (the exe alone, not the source)"""
     window = MainWindow(game_dir=game)
     window.show()
+    if updated is not None:
+        window.updates.after(updated)
+    elif look and update.app_folder():
+        window.updates.check(asked=False)
     code = app.exec()
     window.close()
     return code

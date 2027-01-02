@@ -72,6 +72,7 @@ from flkm.lettering_dialog import LetteringDialog
 from flkm.logo_import_dialog import LogoImportDialog
 from flkm.photo_kit_dialog import SAVED, PhotoKitDialog, run_in_thread
 from flkm.poster_window import PosterWindow
+from flkm.update_window import Updates
 from flkm.posters import sources
 from flkm.photokit.maker import makers_folder
 from flkm.photokit import lettering, models
@@ -387,7 +388,12 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu("&Help")
         self.about_action = QAction(f"&About {APP_NAME}…", self)
         self.about_action.setStatusTip("The app's version, and links to its releases and its guide on GitHub")
+        self.update_action = QAction("Check for &updates…", self)
+        self.update_action.setStatusTip("Asks GitHub for a newer version of the app and, if you say so, installs it")
+        help_menu.addAction(self.update_action)
         help_menu.addAction(self.about_action)
+        self.updates = Updates(self, lambda *work: run_in_thread(*work))
+        self.update_action.triggered.connect(lambda: self.updates.check(asked=True))
         self.larger_text_action.triggered.connect(lambda: self._step_text(+1))
         self.smaller_text_action.triggered.connect(lambda: self._step_text(-1))
         self.default_text_action.triggered.connect(lambda: self.set_text_size(None))

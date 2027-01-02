@@ -1,5 +1,6 @@
 """What the fantasy kits ask the web: Wikidata's lists of a country (companies, towns, clubs, sights, waters) and logos
 from Wikimedia Commons. Few questions, slowly, each answer kept in the data folder (brands_cache) and never asked again;
+many come with the app (answers.py) and are not asked at all;
 the questions name only the country or the company, never the user. A list that does not come is left out: the kits are
 made all the same."""
 
@@ -8,11 +9,13 @@ import http.client
 import json
 import math
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from flkm.fantasy import FantasyError
@@ -22,7 +25,9 @@ from flkm.fantasy.tables import table
 # with a contact, as Wikimedia asks: about five times as many pictures a minute as without. The program's page: never
 # an address of the one who runs it
 AGENT = {"User-Agent": "FLKitsManager-bot/1.0 (https://github.com/bellomo/FL-Kits-Manager) Python-urllib/3"}
-PAUSE = 0.5  # seconds after an answer: one question at a time, under the five a second Wikimedia allows
+PAUSE = 0.5  # seconds after an answer: under the five questions a second Wikimedia allows
+TOGETHER = 4  # questions at once to Wikidata, which allows five
+SIGHTS = 4  # kinds of sights in one question: more, and for a large country the site runs out of time
 SPARQL = "https://query.wikidata.org/sparql"
 API = "https://www.wikidata.org/w/api.php"
 UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/"
@@ -65,8 +70,11 @@ class Unanswered(WebError):
     """the site refused, busy, or could not be reached: it says nothing about what was asked"""
 
 
-def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.urlopen, sleep=time.sleep) -> bytes:
-    """the answer's bytes; waits when the site asks (429, 403); gives up soon on 400, 404 or a too long query (500)"""
+def fetch(
+    url: str, params: dict | None = None, tries=6, once=False, opener=urllib.request.urlopen, sleep=time.sleep
+) -> bytes:
+    """the answer's bytes; waits when the site asks (429, 403); gives up soon on 400, 404 or a too long query (500: at
+    the first when once, for the site takes a minute to say so)"""
     request = urllib.request.Request(url + ("?" + urllib.parse.urlencode(params) if params else ""), headers=AGENT)
     for i in range(tries):
         try:
@@ -76,7 +84,7 @@ def fetch(url: str, params: dict | None = None, tries=6, opener=urllib.request.u
             return data
         except urllib.error.HTTPError as e:
             error, wait = e, e.headers.get("Retry-After") or ""
-            if e.code in (400, 404) or (e.code == 500 and i >= 1):
+            if e.code in (400, 404) or (e.code == 500 and (once or i >= 1)):
                 break
             sleep(int(wait) if wait.isdigit() else (20 if e.code in (403, 429) else 3) * (i + 1))
         except (OSError, http.client.HTTPException) as e:  # also an answer cut halfway
@@ -157,10 +165,12 @@ def _coord(s) -> tuple[float, float] | None:
 
 
 class Web:
-    """the questions, with their answers kept in `cache`; `get` fetches a page (fetch; None: only what is kept)"""
+    """the questions, with their answers kept in `cache`; `get` fetches a page (fetch; None: only what is kept), from
+    more threads (together); `ready`: the answers that come with the app (answers.Ready)"""
 
-    def __init__(self, cache, get=fetch, say=print, sleep=time.sleep):
+    def __init__(self, cache, get=fetch, say=print, sleep=time.sleep, ready=None):
         self.cache, self.get, self.say, self.sleep = Path(cache), get, say, sleep
+        self.ready, self.turns = ready, threading.Semaphore(TOGETHER)
         self.told = lambda text: None  # hears every question before it is asked, for the user
         self.unknown: dict[str, str] = {}  # company -> why nobody could say whether it has a logo
         self.found: dict[str, str] = {}  # Q number -> the logo found for a company Wikidata gives none for
@@ -196,6 +206,9 @@ class Web:
         file = self.cache / name
         if file.is_file():
             return json.loads(file.read_text(encoding="utf-8"))
+        if self.ready and (answer := self.ready.read(name)) is not None:
+            write_whole(file, answer)
+            return json.loads(answer)
         if name in self.failed:
             raise WebError(self.failed[name])
         if self.get is None:  # said once, and nothing half known is kept
@@ -234,9 +247,36 @@ class Web:
         except WebError:
             return []
 
-    def sparql(self, question: str) -> list[dict]:
+    def together(self, *lists: tuple[str, str]) -> None:
+        """asks for the lists (kind, ISO code) not known yet, some at a time: Wikidata takes up to half a minute for
+        each. Whoever wants one then finds it kept, or failed"""
+        names = {f"{kind}_{iso}.json": (kind, iso) for kind, iso in lists}
+        known = {
+            n for n in names if n in self.failed or (self.cache / n).is_file() or self.ready and self.ready.read(n)
+        }
+        if self.get is None or known == set(names):
+            return
         try:
-            return json.loads(self._get(SPARQL, {"query": question, "format": "json"}))["results"]["bindings"]
+            self.countries()  # first, and once: every question needs it
+        except WebError:
+            return
+        self._at_once(
+            lambda n: self.optional(getattr(self, names[n][0]), names[n][1]), [n for n in names if n not in known]
+        )
+
+    def _at_once(self, work, items) -> list:
+        """what work gives for each; an error, or a stop, ends those not begun"""
+        pool = ThreadPoolExecutor(TOGETHER)
+        try:
+            return [f.result() for f in [pool.submit(work, i) for i in items]]
+        finally:
+            pool.shutdown(cancel_futures=True)
+
+    def sparql(self, question: str, **more) -> list[dict]:
+        try:
+            with self.turns:
+                answer = self._get(SPARQL, {"query": question, "format": "json"}, **more)
+            return json.loads(answer)["results"]["bindings"]
         except ValueError as e:  # the site ran out of time while answering
             raise WebError(f"answer cut short: {str(e)[:60]}") from e
 
@@ -417,8 +457,9 @@ class Web:
 
         def make():
             q, out, types = self._q(iso), {}, list(motif_of)
-            for part in (types[:16], types[16:32], types[32:]):  # in three, so that none takes too long
-                for b in self._sights(q, part):
+            parts = [types[i : i + SIGHTS] for i in range(0, len(types), SIGHTS)]
+            for found in self._at_once(lambda part: self._sights(q, part), parts):
+                for b in found:
                     where, i = _coord(_v(b, "xy")), _id(_v(b, "x"))
                     if where:
                         out.setdefault(i, [_v(b, "l") or "", motif_of[_id(_v(b, "t"))], int(_v(b, "sl")), *where])
@@ -429,9 +470,12 @@ class Web:
     def _sights(self, q, types) -> list[dict]:
         """the answer for these types; when it is too much for the site, for a few at a time"""
         try:
-            return self.sparql(f"""SELECT ?x ?t ?xy ?sl ?l WHERE {{ VALUES ?t {{ {" ".join("wd:" + t for t in types)} }}
+            return self.sparql(
+                f"""SELECT ?x ?t ?xy ?sl ?l WHERE {{ VALUES ?t {{ {" ".join("wd:" + t for t in types)} }}
               ?x wdt:P31 ?t ; wdt:P17 wd:{q} ; wdt:P625 ?xy ; wikibase:sitelinks ?sl . FILTER(?sl > 1)
-              OPTIONAL {{ ?x rdfs:label ?l FILTER(LANG(?l) = "en") }} }} ORDER BY DESC(?sl) LIMIT 3000""")
+              OPTIONAL {{ ?x rdfs:label ?l FILTER(LANG(?l) = "en") }} }} ORDER BY DESC(?sl) LIMIT 1000""",
+                once=len(types) > 2,
+            )
         except Unanswered:
             raise
         except WebError:
@@ -483,7 +527,7 @@ class Web:
         the page that has its name, else a file of its name on Commons; what picture() takes, or None. Many are asked
         together: the sites want few questions. Without an answer now: not in it"""
         files = {n: self.cache / f"logo_{slug(n)}.json" for n in companies}
-        out = self._logos_kept(files)
+        out = self._logos_kept(companies)
         left = [n for n in companies if n not in out and "logos" not in self.failed]
         for i in range(0, len(left), 50):  # as many as a question may have
             some = left[i : i + 50]
@@ -510,16 +554,18 @@ class Web:
                 break
         return out
 
-    def _logos_kept(self, files: dict[str, Path]) -> dict[str, str | None]:
+    def _logos_kept(self, companies: dict[str, str | None]) -> dict[str, str | None]:
         """of those looked for already; in the files, false: there is none; null: to be looked for again"""
-        kept = {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
+        kept = {n: self.ready.logo(slug(n), q) for n, q in companies.items()} if self.ready else {}
+        files = {n: self.cache / f"logo_{slug(n)}.json" for n in companies}
+        kept |= {n: json.loads(f.read_text(encoding="utf-8")) for n, f in files.items() if f.is_file()}
         return {n: logo or None for n, logo in kept.items() if logo is not None}
 
     def look_ahead(self, companies: dict[str, str | None]) -> None:
         """asks Wikipedia and Commons for many companies at once, before find_logos wants them one by one: the sites
         answer only so many questions a minute. What there is goes into `found`. Those without a Q number wait for
         find_logos"""
-        kept = self._logos_kept({n: self.cache / f"logo_{slug(n)}.json" for n in companies})
+        kept = self._logos_kept(companies)
         self.found |= {companies[n]: logo for n, logo in kept.items() if logo and companies[n]}
         left = [(n, q) for n, q in companies.items() if q and n not in kept]
         try:

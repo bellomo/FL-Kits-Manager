@@ -30,7 +30,10 @@ class Market:
 
     def __init__(self, companies=None, places=(), broken=()):
         self.all, self.towns, self.broken, self.found = companies or {}, places, broken, {}
-        self.missed = {}
+        self.missed, self.ahead = {}, set()
+
+    def together(self, *lists):
+        self.ahead |= set(lists)
 
     def optional(self, ask, iso):
         return ask(iso)
@@ -186,8 +189,18 @@ def test_a_poor_country_is_helped_by_its_region_and_the_continent(tmp_path):
 
 def test_a_country_with_companies_enough_asks_for_no_other(tmp_path):
     rich = [company(f"Firm {i}", 9, "food", logo=f"{i}.svg") for i in range(24)]
-    where = {w for _, _, w, _ in Chooser(Market({"RS": rich}), tmp_path).pool("RS", None, 1)}
-    assert where == {"country"}
+    web = Market({"RS": rich})
+    where = {w for _, _, w, _ in Chooser(web, tmp_path).pool("RS", None, 1)}
+    assert where == {"country"} and not web.ahead
+
+
+def test_the_companies_of_the_neighbours_are_asked_together(tmp_path):
+    from flkm.fantasy.tables import region_of, table
+
+    web = Market()
+    Chooser(web, tmp_path).pool("ML", None, 1)
+    near = set(table("brands")["regions"][region_of()["ML"]].split())
+    assert web.ahead >= {("companies", i) for i in near - {"ML", "IL"}}
 
 
 def test_multinationals_that_the_web_does_not_know(tmp_path):

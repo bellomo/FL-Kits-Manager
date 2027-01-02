@@ -2185,7 +2185,7 @@ def test_help_about_tells_the_version_and_links_to_the_releases_and_the_readme(q
     shown = []
     monkeypatch.setattr(QMessageBox, "about", lambda parent, title, text: shown.append((title, text)))
     help_menu = next(a.menu() for a in w.menuBar().actions() if a.text() == "&Help")
-    assert help_menu.actions() == [w.about_action] and w.about_action.statusTip()
+    assert help_menu.actions() == [w.update_action, w.about_action] and all(a.statusTip() for a in help_menu.actions())
     w.about_action.trigger()
     [(title, text)] = shown
     assert title == "About FL Kits Manager" and f"FL Kits Manager {flkm.__version__}" in text
@@ -2658,3 +2658,11 @@ def test_the_folder_of_the_sponsors_is_remembered(
     w.fantasy_window.folder_button.click()
     assert (settings.load().sponsor_folder, settings.load().sponsors) == (str(tmp_path), "first")
     assert w.fantasy_window.sponsors.teams() == w.catalog.teams
+
+
+def test_help_checks_for_updates(qtbot, monkeypatch):
+    w = make_window(qtbot)
+    did = []
+    monkeypatch.setattr(w.updates, "check", lambda asked: did.append(asked))
+    w.update_action.trigger()
+    assert did == [True]

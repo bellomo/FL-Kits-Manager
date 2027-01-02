@@ -352,7 +352,9 @@ class Chooser:
             add(c, 3, "country")
         if iso == "KP":  # no foreign company there
             return out
-        for i, ring in enumerate(self._rings(iso)[: max(wide, int(len(out) < 20))]):
+        rings = self._rings(iso)[: max(wide, int(len(out) < 20))]
+        web.together(*(("companies", o) for k in rings for o in tables["regions"][k].split() if "IL" not in (iso, o)))
+        for i, ring in enumerate(rings):
             for other in tables["regions"][ring].split():
                 if other != iso and "IL" not in (iso, other):  # they do no business with each other
                     where = "continent" if i else "region"

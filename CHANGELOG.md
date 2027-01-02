@@ -6,6 +6,15 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 - **Deploy and Undo work on a Windows in German**, and in other languages whose message for "the game is not running" has letters
   the app could not read: it stopped with `'NoneType' object has no attribute 'lower'`, or before 0.12.0 it did nothing.
+- **The app updates itself**: as it opens it asks GitHub whether a newer version is out, and `Help > Check for updates…` does the same
+  when you want. It says what is new and asks first; then it downloads the version, checks it is the one published (SHA-256),
+  closes and opens again. What you keep in its folder, the settings, the kits and the changes waiting stay. If something
+  goes wrong the version you had is put back. From 0.12.0 or before, 0.13.0 is still to be downloaded by hand.
+- **Fantasy kits: the first team of a country takes seconds, not minutes**: the lists of companies, towns, clubs and sights of every
+  country come with the app, with the addresses of the logos already found; only the logos are downloaded. In Germany the
+  search took over 8 minutes, now about 20 seconds; in Fiji over 3 minutes, now about 10 seconds. What is missing is asked four
+  questions at a time, and the sights of large countries no longer wait two minutes for an answer that does not come. The
+  same team may get another sponsor than before.
 - **Fantasy kits: a log of what is being done**, as it happens, with the time: every question to Wikidata, Wikipedia and Commons
   (which country, how many found), every kit, what went wrong. The `Log` tick hides it. After 10 seconds without a word,
   the time says for how long there has been no news. `fantasy make` prints the same lines.

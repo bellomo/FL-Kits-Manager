@@ -9,6 +9,7 @@ from PySide6.QtCore import QEventLoop, QTimer
 
 from flkm import cli, error_window
 from flkm.main_window import MainWindow
+from flkm.update_window import Updates
 
 
 class LoopApp:
@@ -173,3 +174,32 @@ def test_check_model_says_whether_the_model_opens(monkeypatch):
     assert cli.main(["--check-model"]) == 0
     monkeypatch.setattr(cutout, "session", lambda: None)
     assert cli.main(["--check-model"]) == 1
+
+
+def test_the_new_exe_finishes_an_update_without_a_window(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(cli.update, "finish", lambda app: asked.append(app) or len(asked) == 1)
+    monkeypatch.setattr(cli, "QApplication", None)
+    assert cli.main(["--finish-update", str(tmp_path)]) == 0
+    assert cli.main(["--finish-update", str(tmp_path)]) == 1
+    assert asked == [tmp_path] * 2
+
+
+@pytest.mark.parametrize(
+    "arguments, frozen, want",
+    [
+        ([], True, ["check False"]),
+        ([], False, []),
+        (["--smoke-test"], True, []),
+        (["--updated"], True, ["after True"]),
+        (["--update-failed"], True, ["after False"]),
+    ],
+)
+def test_the_exe_looks_for_a_newer_version_as_it_opens(app, monkeypatch, tmp_path, arguments, frozen, want):
+    did = []
+    monkeypatch.setattr(cli.update, "app_folder", lambda: tmp_path if frozen else None)
+    monkeypatch.setattr(Updates, "check", lambda self, asked: did.append(f"check {asked}"))
+    monkeypatch.setattr(Updates, "after", lambda self, done: did.append(f"after {done}"))
+    QTimer.singleShot(0, app.quit)
+    assert cli.main(arguments, app=app) == 0
+    assert did == want

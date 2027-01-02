@@ -120,6 +120,18 @@ def test_teams_by_what_they_have(work):
     assert work.teams({"102": {"p4": "S"}}) == {}  # nothing of what is made
 
 
+@pytest.mark.parametrize("only", [False, True])
+def test_the_lists_of_a_country_are_asked_together(work, only):
+    asked = []
+    work.web.together = lambda *lists: asked.extend(lists)
+    work.chooser.only = only
+    work.web.iso_of = lambda country: "RS"
+    work.country("fantasy", "Serbia", work.teams(GENERIC)["fantasy", "Serbia"])
+    want = {(kind, "RS") for kind in ("companies", "places", "clubs", "sights", "waters")}
+    assert set(asked) >= want - ({("companies", "RS")} if only else set())
+    assert (("companies", "RS") in asked) != only
+
+
 def test_an_invented_team_prepared(work):
     folder = work.country("fantasy", "Serbia", work.teams(GENERIC)["fantasy", "Serbia"])
     (t,) = workshop.teams_of(folder)

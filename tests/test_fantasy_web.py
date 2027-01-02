@@ -1,6 +1,8 @@
 import http.client
 import io
 import json
+import threading
+import time
 import urllib.error
 
 import pytest
@@ -266,10 +268,30 @@ def test_sights_with_the_motif_each_gives(tmp_path):
     assert [list(s) for s in w.sights("RS")] == [["Old Fort", kind, 9, 43.0, 21.0]]
 
 
+def test_sights_are_asked_a_few_kinds_at_a_time(tmp_path):
+    """all the castles, bridges and the rest of a large country are too much for one answer"""
+    w, site = ask(tmp_path, P625=rows())
+    w.sights("RS")
+    kinds = [q.split("VALUES ?t {")[1].split("}")[0].split() for q in site.asked if "P625" in q]
+    assert max(map(len, kinds)) == web.SIGHTS
+    assert sorted(k for some in kinds for k in some) == sorted({k for some in kinds for k in some})
+
+
 def test_sights_that_are_too_many_are_asked_in_halves(tmp_path):
     w, site = ask(tmp_path)
     assert w.sights("RS") == []  # each part refused down to two types
     assert len(site.asked) > 30
+
+
+def test_a_question_too_long_is_not_repeated_where_it_can_be_halved():
+    left = [refused(500), refused(500)]
+
+    def open_(request, timeout):
+        raise left.pop()
+
+    with pytest.raises(WebError):
+        web.fetch("http://x", once=True, opener=open_, sleep=lambda s: None)
+    assert len(left) == 1
 
 
 def test_waters(tmp_path):
@@ -621,7 +643,7 @@ def test_what_is_missed_is_forgotten_when_the_answer_comes(tmp_path):
 def test_a_busy_site_is_not_a_question_too_long(tmp_path, what):
     w, _ = ask(tmp_path)
 
-    def busy(question):
+    def busy(question, **more):
         raise Unanswered("busy")
 
     w.sparql = busy
@@ -663,3 +685,99 @@ def test_flags_and_the_towns_arms(tmp_path):
     )
     w, _ = ask(tmp_path, **{"wdt:P94": found})
     assert w.arms("RS") == [["nis", 43.3, 21.9, "http://x/Nis.svg"]]
+
+
+# ---------------------------------------------------------------- answers that come with the app
+
+
+class Ready:
+    def __init__(self, **files):
+        self.files = files
+
+    def read(self, name):
+        return self.files.get(name.removesuffix(".json"))
+
+    def logo(self, name, q):
+        return {("alfa", "Q1"): "File:Alfa logo.svg", ("beta", "Q2"): False}.get((name, q))
+
+
+def test_a_list_that_comes_with_the_app_is_not_asked(tmp_path):
+    w, site = ask(tmp_path)
+    w.ready = Ready(companies_RS='[{"q": "Q1", "logo": "a.svg"}]')
+    told = []
+    w.told = told.append
+    assert w.companies("RS")[0]["q"] == "Q1" and w.company_logos() == {"Q1": "a.svg"}
+    assert not site.asked and not told
+    assert w.optional(w.clubs, "RS") == [] and site.asked  # what does not come with it is asked
+
+
+def test_a_list_kept_wins_over_the_one_of_the_app(tmp_path):
+    w, _ = ask(tmp_path)
+    w.ready = Ready(clubs_RS="[1]")
+    w.cache.mkdir()
+    (w.cache / "clubs_RS.json").write_text("[2]", encoding="utf-8")
+    assert w.clubs("RS") == [2]
+
+
+def test_the_logos_that_come_with_the_app_are_not_looked_for(tmp_path):
+    w, site = ask(tmp_path)
+    w.ready = Ready()
+    w.look_ahead({"Alfa": "Q1", "Beta": "Q2"})
+    assert w.found == {"Q1": "File:Alfa logo.svg"}
+    assert w.find_logos({"Alfa": "Q1", "Beta": "Q2"}) == {"Alfa": "File:Alfa logo.svg", "Beta": None}
+    assert not site.asked
+
+
+# ---------------------------------------------------------------- more questions at once
+
+
+def test_lists_are_asked_some_at_a_time(tmp_path):
+    now, most, lock = [0], [0], threading.Lock()
+
+    def get(url, params=None, **more):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(0.03)
+        with lock:
+            now[0] -= 1
+        return json.dumps(COUNTRIES if "P297" in str(params) else rows()).encode()
+
+    w = Web(tmp_path, get, lambda s: None, lambda s: None)
+    w.together(*((kind, iso) for kind in ("clubs", "waters", "sights") for iso in ("RS", "ML")))
+    assert 1 < most[0] <= web.TOGETHER
+    assert {f.name for f in tmp_path.glob("*_*.json")} == {
+        f"{kind}_{iso}.json" for kind in ("clubs", "waters", "sights") for iso in ("RS", "ML")
+    }
+
+
+def test_together_only_what_is_not_known_is_asked(tmp_path):
+    w, site = ask(tmp_path)
+    w.ready = Ready(clubs_RS="[]")
+    w.together(("clubs", "RS"))
+    assert not site.asked
+    w.together(("waters", "RS"), ("waters", "RS"))  # it fails
+    asked = len(site.asked)
+    w.together(("waters", "RS"))
+    assert asked == 2 == len(site.asked)
+
+
+def test_together_without_the_web_nothing_is_said(tmp_path):
+    said = []
+    Web(tmp_path, None, said.append).together(("clubs", "RS"))
+    assert not said
+
+
+def test_together_without_the_countries_nothing_else_is_asked(tmp_path):
+    w, site = ask(tmp_path, **{"wdt:P297": WebError("no")})
+    w.together(("clubs", "RS"), ("waters", "RS"))
+    assert len(site.asked) == 1
+
+
+def test_a_stop_ends_the_questions_together(tmp_path):
+    class Stop(Exception):
+        pass
+
+    w, _ = ask(tmp_path, P206=Stop(), P476028=Stop())
+    with pytest.raises(Stop):
+        w.together(("waters", "RS"), ("clubs", "RS"))

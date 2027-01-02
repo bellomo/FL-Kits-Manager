@@ -26,7 +26,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flkm.fantasy import FantasyError, cloth, corrections, fontstore, install, kitfiles, paint, painting, scan, workshop
+from flkm.fantasy import (
+    FantasyError,
+    answers,
+    cloth,
+    corrections,
+    fontstore,
+    install,
+    kitfiles,
+    paint,
+    painting,
+    scan,
+    workshop,
+)
 from flkm.fantasy.plan import KEEPERS, KITS, SHIRTS
 from flkm.fantasy.web import PAUSE, Web, fetch
 from flkm.game import kitmap, kits
@@ -374,7 +386,7 @@ class Job:
         measured(self.game)
         workshop.use_own(self.data)
         get = self._fetch if self.get else None
-        web = Web(self.data / "brands_cache", get, self._line, lambda s: self._wait("Wikimedia", s))
+        web = Web(self.data / "brands_cache", get, self._line, lambda s: self._wait("Wikimedia", s), answers.ready())
         web.told = self._line
         o = self.options
         try:

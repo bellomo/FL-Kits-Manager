@@ -50,6 +50,7 @@ from PIL import Image
 
 from flkm import catalog, commands, mannequin, settings
 from flkm.fantasy import (
+    answers,
     FantasyError,
     fontstore,
     install,
@@ -250,7 +251,7 @@ class Command:
         return f"{len(fontstore.load(self.data / 'fonts'))} fonts"
 
     def _web(self) -> Web:
-        return Web(self.data / "brands_cache", None if self.args.offline else fetch, self.say)
+        return Web(self.data / "brands_cache", None if self.args.offline else fetch, self.say, ready=answers.ready())
 
     def prepare(self) -> str:
         job.measured(self.game)

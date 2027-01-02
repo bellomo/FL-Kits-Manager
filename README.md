@@ -98,6 +98,12 @@ No Python is needed: the exe contains everything.
 5. View → Larger text / Smaller text (Ctrl++ / Ctrl+-) changes the text size; Ctrl+0 goes back to the system's.
 6. After changing the game (kits, `map.txt`, the Mod Studio world), File → Reload (F5) reads it again.
 
+**Updates** (from 0.13.0): as it opens the app asks GitHub whether a newer version is out, and offers it; **Help > Check for
+updates…** does the same when you want. It asks before it does anything: then it downloads the version, checks it is the one
+published, closes and opens again. Only the app's own files change: what else you keep in its folder, the settings, the kits
+in the game and the changes waiting for Deploy stay. If something goes wrong the old version is put back. The app must be in a
+folder Windows lets it write (not `Program Files`); otherwise download the zip by hand. GitHub is told nothing about you.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <a id="usage"></a>
@@ -344,9 +350,9 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    the files) with the team and the kit; a row for each team, the sites that do not answer (asked 6 times, then the
    sponsor is written in letters), what to look at. A team that fails does not stop the others (`Retry failed`). Closing the page does
    not stop the work: the button in the status bar opens it again. `Cancel` stops at once and keeps the teams finished.
-   The **log** says all that is done and asked online, with the time: the first team of a country is slow (minutes), for the lists
-   of its companies, and of its neighbours' when they are too few, come from Wikidata one at a time. The answers are kept:
-   the next teams are quick.
+   The **log** says all that is done and asked online, with the time. The lists of the companies, towns
+   and sights of every country come with the app: only the logos are looked for online, some tens of seconds for the first team
+   of a country. What is not in the app is asked to Wikidata, four questions at a time, and the answers are kept.
 4. **Look at them**: click a team that is done to see its new kits beside the ones it has. `Another one` makes that team's
    kits again with other designs, `Discard` leaves them out. `Change…` sets by hand the club's colours,
    its sponsors (a name in letters, a logo from a picture of yours, none), the motif of the town and the design of each shirt; the
@@ -387,8 +393,8 @@ Sponsor\
 Teams with real shirts keep their real sponsors; a sponsor set with `Change…` wins over the folder; kits already made do not
 change. The files are only read: copies of the logos go in the app's data folder.
 
-The first time in a country the makers, sponsors and logos are looked for on the web (Wikidata, Wikimedia Commons), and it takes a
-while; the answers are kept in `%APPDATA%\FLKitsManager\fantasy`.
+The companies of each country come with the app, as Wikidata had them when the version was made; their logos are looked for on
+the web (Wikipedia, Wikimedia Commons) the first time they are needed. The answers are kept in `%APPDATA%\FLKitsManager\fantasy`.
 
 **With Claude** (optional, off until you turn it on): `Check the kits with Claude`, before Start, has Claude look at the kits
 once they are made. The page says before how many tokens it should use, and your usage limits as last known. Claude can correct a
@@ -744,8 +750,8 @@ $game = "D:\Program Files\SP Football Life 2027"
 `SiderAddons\content\kits\FantasyKits` and writes their lines in `map.txt`, in two marked blocks of their own;
 `map.txt` is copied beside itself first, and nothing is written while the game is running. `undo` takes the lines out:
 the teams go back to the kits they had. After a new Deploy from the window, run `install` again (its lines go last).
-`prepare` asks Wikidata and Wikimedia Commons, slowly, for companies, towns and logos; the questions name only the
-country or the company, and every answer is kept. The exit code is 0, or 1 on an error or when something is wrong.
+`prepare` asks Wikidata and Wikimedia Commons for the logos, and for the companies and towns that do not come with the app;
+the questions name only the country or the company, and every answer is kept. The exit code is 0, or 1 on an error or when something is wrong.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -870,6 +876,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are decided together, then painted many at once; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
 | `flkm/fantasy/recipes.py`, `prints.py`, `drawn.py`, `traced.py`, `patterns.py`, `masks.py`, `variants.py`, `motifs.py`, `drawings.py`, `cloth.py`, `fabric.py`, `signs.py`, `details.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, each maker's own signs, labels, seams, stars and the other small things, the cloth's grain, the finished texture |
+| `flkm/fantasy/answers.py`, `data/answers.zip` | Fantasy kits: the web's answers that come with the app (Wikidata's lists of every country, where the logos found are; no picture). `scripts/pack_answers.py` makes the file anew from a `brands_cache` folder |
 | `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py`, `readable.py`, `crest.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read, a real mark kept itself on cloth of another colour, the crest in one colour on some away, third and goalkeeper's kits |
 | `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |
 | `flkm/fantasy/fontstore.py`, `kitfiles.py` | Fantasy kits: the number fonts (in the app, cut from real kits); the kitserver files (fine DXT5, `config.txt`, numbers that read) |
@@ -877,6 +884,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/corrections.py`, `tables.py`, `data/` | Fantasy kits: the corrections made by hand and the other tables, the fabrics |
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
+| `flkm/update.py`, `update_window.py` | A newer version of the app: GitHub's latest release, its zip fetched, checked and put in place of this one; the questions and the progress |
 | `flkm/error_window.py` | Errors nobody expected, of the window and its threads: shown with a text to copy |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits or posters |
@@ -953,6 +961,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `tests/` | One test file per module, `test_rule_*.py` for repository rules |
 | `tests/fake_cloth.py`, `fake_real.py`, `fake_fantasy.py` | Made-up cloth, real shirts and a small game for the tests of the fantasy kits |
 | `tests/fake_claude.py` | A fake Claude Code for the tests: it answers what the real one answers (and can wait to be cancelled) |
+| `scripts/pack_answers.py` | Makes `flkm/fantasy/data/answers.zip` anew from a folder of kept answers (`brands_cache`) |
 | `scripts/build.ps1` | Builds the one-folder exe with the U2-Net model and the license notes, and smoke-tests it (local hook and release) |
 | `flkm/buildfiles.py` | For the build: the U2-Net model fetched once and checked by its SHA256; the packages' license files |
 | `scripts/hooks/post-commit` | Local build after every commit |

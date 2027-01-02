@@ -34,8 +34,8 @@ image.
 MatoZanato and its contributors and of league packs shared on the FL Mod Studio Discord; `SOURCES.txt` there names the
 pack and the authors of each one. They stay under their authors' terms: the license of FL Kits Manager does not cover them.
 
-`flkm/fantasy/data/brands.json` holds names from Wikidata (CC0). The names of companies in it and in
-`corrections.json` are trademarks of their owners; no logo is in the app or its source.
+`flkm/fantasy/data/brands.json` and `answers.zip` hold names and facts from Wikidata (CC0), and the addresses of logos on
+Wikimedia's sites. The names of companies in them and in `corrections.json` are trademarks of their owners; no logo is in the app or its source.
 
 The Qt libraries are in the exe's folder as separate files (the exe is built as one folder, not one file): they can be
 replaced by other builds of the same Qt version, as the LGPL allows. Their source is at https://download.qt.io.
