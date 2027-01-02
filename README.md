@@ -139,6 +139,10 @@ FLKitsManager (kits made from photos in the app) and every kitserver source foun
 source. **Kits in the game now**: the sources of the kits the game uses now, not all the ones the team has.
 **Show all teams** unticks them.
 
+**Teams waiting for Deploy.** Changes stay when the app is closed. The teams that have some are in orange in the list;
+Changes → **Show the teams waiting for Deploy** (or **Only teams waiting for Deploy** in **Sources**) shows only those,
+and **Show all teams** brings the others back.
+
 **Leagues and countries** come from the game's own database (`common/etc/pesdb`), with a Mod Studio world or without:
 the comments of `map.txt` and Mod Studio's files are not needed. A team in a league is under the league's country
 (CF Montréal under USA); the game's made-up teams (Classics, ML Default...) have none.
@@ -175,7 +179,7 @@ then the update and base archives).
   changes only that one.
 
 A replacement is not written to the game yet: it shows as *new* (in orange) and the status bar counts what is
-waiting. **Keep the current kit** / **Keep the current crest** / **Keep the current logo** drops one, Changes →
+waiting. **Keep the current kit** (only that kit: the others still go in) / **Keep the current crest** / **Keep the current logo** drops one, Changes →
 **Discard all changes** drops them all.
 
 ### 🔢 Name and numbers of a kit
@@ -359,7 +363,10 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    choices are kept for the next times. `Make poster…` saves a picture of each league with the new kits.
 5. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away. Each set accepted is also
    kept, as `Fantasy kits #1`, `#2`… with its date, in **Kits from** on the team's page: choose one, then another or the kits in
-   the game, to compare them. Kits made again are one more set. They stay in `%APPDATA%\FLKitsManager\fantasy_kept` (some MB
+   the game, to compare them. Kits made again are one more set.
+   To install only some of the new kits, press **Keep the current kit** under the ones you don't want, or choose kit by kit
+   under **Version**, which has each set too. A team with only the game's own kits takes all the new ones or none (**Keep all
+   the current kits**): the game cannot wear its own kits beside new ones. They stay in `%APPDATA%\FLKitsManager\fantasy_kept` (some MB
    a set) until **Delete fantasy kits**, beside the box, deletes them for good; not those in the game or waiting for Deploy.
 
 <a id="own-sponsors"></a>

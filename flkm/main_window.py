@@ -82,6 +82,7 @@ from flkm.team_page import (
     PENDING_COLOUR,
     SourceChoice,
     TeamPage,
+    CURRENT,
     VersionChoice,
     common_folder,
     kit_picture,
@@ -366,6 +367,9 @@ class MainWindow(QMainWindow):
         )
         self.relink_action = QAction("&Re-apply links to the app's kits", self)
         self.relink_action.setStatusTip("Write again the app's lines in map.txt and its root in sider.ini")
+        self.waiting_action = QAction("&Show the teams waiting for Deploy", self)
+        self.waiting_action.setStatusTip("The list shows only the teams with changes that wait for Deploy")
+        changes.addAction(self.waiting_action)
         for action in (self.deploy_action, self.discard_action, self.undo_action, self.history_action):
             changes.addAction(action)
         changes.addSeparator()
@@ -410,6 +414,7 @@ class MainWindow(QMainWindow):
         self.fm_said.connect(self._fm_progress)
         self.deploy_action.triggered.connect(self.deploy_changes)
         self.discard_action.triggered.connect(self.discard_changes)
+        self.waiting_action.triggered.connect(self.show_waiting)
         self.undo_action.triggered.connect(self.undo_deploy)
         self.history_action.triggered.connect(self.show_history)
         self.relink_action.triggered.connect(self.relink_all)
@@ -541,7 +546,35 @@ class MainWindow(QMainWindow):
             chosen = versions.of_source(slot, staged[slot].source) if slot in staged else in_game
             tips = {v.name: "\n".join([v.made.replace("T", " "), *v.notes]).strip() for v in listed}
             out[slot] = VersionChoice(tuple(v.name for v in listed), in_game, chosen, tips)
-        return out
+        return out | self._fantasy_choices(team_id, staged, out)
+
+    def _fantasy_choices(self, team_id: int, staged: dict, out: dict) -> dict[str, VersionChoice]:
+        """of the kits that fantasy sets have: their versions (out) and those of the sets"""
+        sets = kept.sets(settings.home(), team_id) if self._one_by_one(team_id) else []
+        folder, change = self.sources.app.get(team_id), self.staging.team_for(team_id)
+        more = {}
+        for slot in {s for k in sets for s in k.slots}:
+            its = {k.name: k.label for k in sets if slot in k.slots}
+            old = out.get(slot, VersionChoice((), None, None))
+            of_set = kept.of_kit(folder, slot)
+            in_game = of_set if of_set in its else old.in_game or CURRENT
+            if slot in staged:
+                name = staged[slot].source.split(": ")[0]
+                chosen = name if name in its else old.chosen
+            elif change and slot in self.staging.team_kits(team_id):
+                chosen = change.source.split(": ")[0]
+            else:
+                chosen = in_game
+            first = (CURRENT,) if in_game == CURRENT else ()
+            more[slot] = VersionChoice((*first, *old.names, *its), in_game, chosen, old.tips | its, (*first, *its))
+        return more
+
+    def _one_by_one(self, team_id: int) -> bool:
+        """can a new kit go in beside the team's others? Not when those are the game's own: with a kitserver folder the
+        team wears only what is in it"""
+        staged = self.staging.source_for(team_id)
+        where = staged.source if staged else self.sources.now_folder(team_id)
+        return bool(where) and where != kit_sources.GAME
 
     def _source_choice(self, team_id: int) -> SourceChoice:
         """the sources all the team's kits can come from (not the photos: their kits are versions of each kit)"""
@@ -597,7 +630,8 @@ class MainWindow(QMainWindow):
         def label(c) -> str:
             version = versions[c.slot].chosen if c.slot in versions else None
             if version:
-                return f"Version {version}, not deployed yet"
+                what = version if version.startswith(kept.SOURCE) else f"Version {version}"
+                return f"{what}, not deployed yet"
             if c.kind == "kit":
                 return f"New kit from {c.source.split(': ')[0]}, not deployed yet"  # the pack; its folder: tooltip
             return f"New kit, not deployed yet: {Path(c.source).name}"
@@ -632,6 +666,12 @@ class MainWindow(QMainWindow):
             if card.pending:
                 # the whole path of the chosen file or pack
                 card.source.setToolTip(staged.get(card.kit.slot, change).source)
+                if card.kit.slot not in staged and not self._one_by_one(team_id):
+                    card.discard_button.setText("Keep all the current kits")
+                    card.discard_button.setToolTip(
+                        "Drop all the new kits. This team has only the game's own kits, which cannot stay beside new "
+                        "ones: they go into the game together"
+                    )
         self._show_crest(team_id)
         self.team_id = team_id
         self.pages.setCurrentWidget(self.page)
@@ -1063,6 +1103,15 @@ class MainWindow(QMainWindow):
     def choose_version(self, slot: str, name: str) -> None:
         """the version of a kit the game is to have: staged like Replace…, or nothing staged when the game has it"""
         team, versions = self.catalog.get(self.team_id), self._versions(self.team_id)
+        choice = self._version_choices(team.id, self.staging.for_team(team.id)).get(slot)
+        if choice and name in choice.others:
+            if name == choice.in_game:
+                accept.leave_out(self.staging, team.id, team.name, slot)
+            else:
+                its = next(k for k in kept.sets(settings.home(), team.id) if k.name == name)
+                accept.choose_kit(self.staging, team.id, team.name, its, slot)
+            self._changes_made()
+            return
         version = versions.get(slot, name)
         if version is None:
             return
@@ -1126,9 +1175,11 @@ class MainWindow(QMainWindow):
     def keep_kit(self, slot: str) -> None:
         if slot in self.staging.removed(self.team_id) or slot in self.staging.for_team(self.team_id):
             self.staging.remove(self.team_id, slot)
+        elif self._one_by_one(self.team_id):
+            accept.leave_out(self.staging, self.team_id, self.catalog.get(self.team_id).name, slot)
         elif self._ask(
-            f"The new kits of {self.catalog.get(self.team_id).name} go into the game together. Drop them all, and keep "
-            "the team's current kits?"
+            f"The new kits of {self.catalog.get(self.team_id).name} go into the game together: it has only the game's "
+            "own kits, which cannot stay beside new ones. Drop them all, and keep the team's current kits?"
         ):
             self.staging.remove(self.team_id, "team")
         self._changes_made()
@@ -1324,12 +1375,21 @@ class MainWindow(QMainWindow):
         else:
             self.show_team(self.team_id)
 
+    def show_waiting(self) -> None:
+        self.show_side(True)
+        self.sides.setCurrentWidget(self.tree)
+        self.tree.show_waiting()
+
     def _update_changes(self) -> None:
         """menu, status bar and banner follow the staging area and the game"""
         open_game = self.game_dir is not None
         waiting = len(self.staging.changes)
         self.deploy_action.setEnabled(open_game and waiting > 0)
         self.discard_action.setEnabled(waiting > 0)
+        ids = {c.team_id for c in self.staging.changes if c.slot != "emblem"}  # a competition's logo: not a team
+        teams = {i for i in ids if self.catalog and self.catalog.get(i)}
+        self.tree.set_waiting(teams)
+        self.waiting_action.setEnabled(bool(teams))
         self.undo_action.setEnabled(open_game and bool(_installed()))
         self.history_action.setEnabled(bool(deploy.history(settings.home())))
         self.relink_action.setEnabled(open_game)

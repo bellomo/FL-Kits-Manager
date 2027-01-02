@@ -2102,8 +2102,8 @@ def test_all_the_kits_of_a_team_wait_for_deploy_together(qtbot, game, tmp_path, 
     w.staging.add_team(186, "Bologna FC", fantasy_kits(tmp_path, "p1", "g1"), "Fantasy kits: Bologna FC")
     w._changes_made()
     assert [(c.kit.slot, c.pending, c.discard_button.text()) for c in w.page.cards] == [
-        ("p1", True, "Keep the current kit"),
-        ("g1", True, "Don't add this kit"),
+        ("p1", True, "Keep all the current kits"),
+        ("g1", True, "Keep all the current kits"),
     ]
     card = w.page.cards[0]
     assert card.source.text() == "Fantasy kits, not deployed yet"
@@ -2281,6 +2281,7 @@ def accept_new(w, tmp_path, name, *slots, whole=True):
     """as Accept of the fantasy kits' page"""
     built = fantasy_kits(tmp_path / name, *slots)
     (built / slots[0] / "which.txt").write_text(name, encoding="utf-8")
+    (built / "order.ini").write_text("\n".join(s for s in slots if s[0] == "p"), encoding="utf-8")
     look = main_window.fantasy_job.Look(186, "Bologna FC", "Serie A", "Italy")
     assert w._keep_fantasy([main_window.fantasy_job.Made(look, tmp_path, {}, built, slots, whole)]) == {}
 
@@ -2336,6 +2337,88 @@ def test_only_some_fantasy_kits_are_a_set_too(qtbot, game, tmp_path, dialogs, cl
     assert sources_shown(w)[1] == 1
     choose_source(w, "Fantasy kits #2")
     assert w.staging.changes == []
+
+
+def with_folder(qtbot, game, tmp_path):
+    """Bologna with the fantasy kits of a set in the game, so in a kitserver folder, and another set waiting"""
+    w = bologna(qtbot, game)
+    accept_new(w, tmp_path, "a", "p1", "p3", "g1")
+    w.deploy_action.trigger()
+    accept_new(w, tmp_path, "b", "p1", "p3", "g1")
+    return w
+
+
+def staged_kits(w):
+    return sorted((c.slot, c.source.split(": ")[0]) for c in w.staging.changes)
+
+
+def test_only_one_of_the_new_fantasy_kits_kept_out(qtbot, game, tmp_path, dialogs, closed_game):
+    """the button is under one kit: it is about that one"""
+    w = with_folder(qtbot, game, tmp_path)
+    asked = len(dialogs.asked)
+    card = w.page.cards[1]
+    assert (card.kit.slot, card.discard_button.text()) == ("p3", "Keep the current kit")
+    card.discard_button.click()
+    assert len(dialogs.asked) == asked
+    assert staged_kits(w) == [("g1", "Fantasy kits #2"), ("p1", "Fantasy kits #2")]
+    assert [(c.kit.slot, c.pending) for c in w.page.cards] == [("p1", True), ("p3", False), ("g1", True)]
+    assert w.page.cards[0].source.text() == "Fantasy kits #2, not deployed yet"
+    w.deploy_action.trigger()
+    folder = game / "SiderAddons" / "content" / "kits" / "FLKitsManager" / "186 Bologna FC"
+    marks = {s: (folder / s / "fantasy.txt").read_text(encoding="utf-8").split("Kept as: ")[1] for s in ("p1", "p3")}
+    assert marks == {"p1": "Fantasy kits #2\n", "p3": "Fantasy kits #1\n"}
+    assert [c.version_box.currentText() for c in w.page.cards] == [
+        "Fantasy kits #2 · in the game",
+        "Fantasy kits #1 · in the game",
+        "Fantasy kits #2 · in the game",
+    ]
+
+
+def choose_kit(w, n, name):
+    box = w.page.cards[n].version_box
+    box.activated.emit(box.findData(name))
+
+
+def test_one_kit_of_a_fantasy_set_chosen_alone(qtbot, game, tmp_path, dialogs, closed_game):
+    w = with_folder(qtbot, game, tmp_path)
+    choose_source(w, "Fantasy kits #1")  # the one in the game: nothing waits
+    assert staged_kits(w) == []
+    choose_kit(w, 0, "Fantasy kits #2")
+    assert staged_kits(w) == [("p1", "Fantasy kits #2")]
+    assert not w.page.cards[0].delete_actions and not w.page.cards[0].edit_actions  # not made from photos
+    choose_kit(w, 0, "Fantasy kits #1")
+    assert staged_kits(w) == []
+    choose_source(w, "Fantasy kits #2")
+    choose_kit(w, 2, "Fantasy kits #1")  # all but the goalkeeper's
+    assert staged_kits(w) == [("p1", "Fantasy kits #2"), ("p3", "Fantasy kits #2")]
+
+
+def test_a_kit_that_is_no_version_beside_the_fantasy_ones(qtbot, game, tmp_path, dialogs, closed_game):
+    w = with_folder(qtbot, game, tmp_path)
+    w.staging.clear()
+    dialogs.file = str(new_texture(tmp_path, NEWER))
+    w.page.cards[0].replace_button.click()
+    assert w.page.cards[0].version_box.currentText() == "Another kit (not a version)"
+    w.deploy_action.trigger()
+    assert w.page.cards[0].version_box.currentText() == "current kit · in the game"
+    choose_kit(w, 0, "Fantasy kits #2")
+    assert staged_kits(w) == [("p1", "Fantasy kits #2")]
+    choose_kit(w, 0, "current kit")
+    assert staged_kits(w) == []
+
+
+def test_the_teams_waiting_for_deploy_are_found_again_when_the_app_opens(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    assert not w.waiting_action.isEnabled()
+    accept_new(w, tmp_path, "a", "p1", "g1")
+    again = make_window(qtbot, game_dir=game)
+    again.show_side(False)
+    assert again.waiting_action.isEnabled()
+    again.waiting_action.trigger()
+    assert not again.sides.isHidden() and again.sides.currentWidget() is again.tree
+    assert again.tree.waiting == again.tree.shown == {186}
+    again.deploy_action.trigger()
+    assert again.tree.shown == set() and not again.waiting_action.isEnabled()
 
 
 def test_fantasy_sets_are_deleted_by_hand(qtbot, game, tmp_path, dialogs, closed_game):

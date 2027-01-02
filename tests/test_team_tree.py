@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from conftest import buttons_without_tooltip
 from flkm import kit_sources
 from flkm.catalog import Catalog, Team
+from flkm.team_page import PENDING_COLOUR
 from flkm.team_tree import TeamTree
 
 TEAMS = [
@@ -280,6 +281,31 @@ def test_only_the_teams_with_fake_kits(qtbot):
     assert wanted == [1, 1] and shown(t) == []
     t.show_all()
     assert not t.fake_action.isChecked() and len(shown(t)) == 6
+
+
+def test_only_the_teams_waiting_for_deploy(qtbot):
+    t = make_tree(qtbot)
+    t.set_sources(FakeIndex())
+    opened = []
+    t.team_selected.connect(opened.append)
+    t.set_waiting({98, 101})
+    assert len(shown(t)) == 6 and t.waiting_action.text() == "Only teams waiting for Deploy (2)"
+    orange = [i.data(0, Qt.UserRole) for i in t._items() if i.foreground(0).color().name() == PENDING_COLOUR]
+    assert sorted(orange) == [98, 101] and find(t, "Inter").toolTip(0).endswith("waiting for Deploy")
+    t.source_actions["fan"].setChecked(True)
+    t.search.setText("zzz")
+    t.show_waiting()  # whatever was searched or ticked before
+    assert shown(t) == [98, 101] and t.source_button.text() == "Sources (1)"
+    t.select_team(98)
+    t.set_waiting({98})
+    assert shown(t) == [98] and t.tree.currentItem().data(0, Qt.UserRole) == 98
+    assert opened == [98]  # not opened again
+    t.set_waiting(set())
+    assert [i.text(0) for i in top(t)] == ["No team waits for Deploy"]
+    t.set_waiting({101})
+    assert shown(t) == [101]
+    t.show_all()
+    assert not t.waiting_action.isChecked() and len(shown(t)) == 6
 
 
 def test_every_button_says_what_it_does(qtbot):

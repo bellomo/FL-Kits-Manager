@@ -115,10 +115,13 @@ def marked(notice: str, name: str) -> str:
     return f"{notice}\nKept as: {name}\n"
 
 
+def of_kit(folder: Path | None, slot: str) -> str | None:
+    """the set a kit of the team's folder in the game is of"""
+    mark = folder / slot / install.MARK if folder else None
+    text = mark.read_text(encoding="utf-8") if mark and mark.is_file() else ""
+    return next((line.removeprefix("Kept as: ") for line in text.splitlines() if line.startswith("Kept as: ")), None)
+
+
 def in_folder(some: list[Kept], folder: Path | None) -> str | None:
     """the newest of these sets all of whose kits the team's folder in the game has, by their marks"""
-    for k in reversed(some) if folder else ():
-        marks = [folder / slot / install.MARK for slot in k.slots]
-        if all(m.is_file() and f"Kept as: {k.name}\n" in m.read_text(encoding="utf-8") for m in marks):
-            return k.name
-    return None
+    return next((k.name for k in reversed(some) if all(of_kit(folder, slot) == k.name for slot in k.slots)), None)

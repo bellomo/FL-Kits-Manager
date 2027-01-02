@@ -1,5 +1,6 @@
 """The team list: a tree federation > country > league > team, with a search box (team, league, country or id) and a
-filter by the sources of the teams' kits (kit_sources.py), or by those that wear fake kits.
+filter by the sources of the teams' kits (kit_sources.py), or by those that wear fake kits, or have changes that wait
+for Deploy (in orange).
 
 It is also where the teams that get fantasy kits are chosen: with a right click on a team, a league or a country, or
 with check boxes (choose), which stay ticked by id while the search changes what is shown."""
@@ -7,7 +8,7 @@ with check boxes (choose), which stay ticked by id while the search changes what
 from collections.abc import Iterator
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QBrush, QColor
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from flkm import kit_sources
 from flkm.catalog import Catalog
+from flkm.team_page import PENDING_COLOUR
 
 OPEN_UP = 50  # a search that finds at most this many teams shows them all opened up
 PURPOSES = {  # what teams are ticked for -> the button that goes on, and its tooltip
@@ -65,6 +67,9 @@ class TeamTree(QWidget):
         self.fake: set[int] | None = None  # the teams that wear some fake kit; None: not looked for yet
         self.fake_action = QAction("Only teams with fake kits", self, checkable=True)
         self.fake_action.toggled.connect(self._fake_toggled)
+        self.waiting: set[int] = set()  # the teams with changes that wait for Deploy
+        self.waiting_action = QAction("Only teams waiting for Deploy", self, checkable=True)
+        self.waiting_action.toggled.connect(self._refill)
         self.only_action.toggled.connect(self._refill)
         self.now_action.toggled.connect(self._refill)
         self.all_action.triggered.connect(self.show_all)
@@ -124,7 +129,7 @@ class TeamTree(QWidget):
             action.toggled.connect(lambda on, n=name: self._choose(n, on))
             self.source_actions[name] = action
         self.source_menu.addSeparator()
-        for action in (self.only_action, self.now_action, self.fake_action, self.all_action):
+        for action in (self.only_action, self.now_action, self.fake_action, self.waiting_action, self.all_action):
             self.source_menu.addAction(action)
         self._refill()
 
@@ -136,6 +141,38 @@ class TeamTree(QWidget):
         for action in self.source_actions.values():
             action.setChecked(False)
         self.fake_action.setChecked(False)
+        self.waiting_action.setChecked(False)
+
+    def show_waiting(self) -> None:
+        """only the teams waiting for Deploy, all of them, whatever the list showed"""
+        self.show_all()
+        self.search.clear()
+        self.waiting_action.setChecked(True)
+
+    def set_waiting(self, teams: set[int]) -> None:
+        """the teams with changes that wait for Deploy; the team chosen stays so, when it is still shown"""
+        if teams == self.waiting:
+            return
+        self.waiting = teams
+        self.waiting_action.setText(f"Only teams waiting for Deploy ({len(teams)})")
+        if not self.waiting_action.isChecked():
+            for item in self._items():
+                self._colour(item)
+            return
+        item = self.tree.currentItem()
+        chosen = item.data(0, _TEAM_ID) if item else None
+        self._refill()
+        self.tree.blockSignals(True)  # it is open already
+        self.select_team(chosen)
+        self.tree.blockSignals(False)
+
+    def _colour(self, item: QTreeWidgetItem) -> None:
+        team_id = item.data(0, _TEAM_ID)
+        if team_id is not None:
+            waits = team_id in self.waiting
+            item.setForeground(0, QBrush(QColor(PENDING_COLOUR)) if waits else QBrush())
+            team = self.catalog.get(team_id)
+            item.setToolTip(0, f"id {team_id} · {team.abbr}" + (" · waiting for Deploy" if waits else ""))
 
     def _fake_toggled(self, on: bool) -> None:
         self._refill()
@@ -148,7 +185,7 @@ class TeamTree(QWidget):
         self._fake_toggled(self.fake_action.isChecked())
 
     def _filters(self) -> int:
-        return len(self.chosen) + self.fake_action.isChecked()
+        return len(self.chosen) + self.fake_action.isChecked() + self.waiting_action.isChecked()
 
     def _refill(self) -> None:
         self.source_button.setText(f"Sources ({self._filters()})" if self._filters() else "Sources")
@@ -156,6 +193,8 @@ class TeamTree(QWidget):
 
     def _kept(self, team) -> bool:
         if self.fake_action.isChecked() and team.id not in self.fake:
+            return False
+        if self.waiting_action.isChecked() and team.id not in self.waiting:
             return False
         if self.sources is None:
             return True
@@ -186,7 +225,8 @@ class TeamTree(QWidget):
         found = [t for t in self.catalog.search(text, groups=True) if self._kept(t)]
         self.shown = {t.id for t in found}
         if not found:
-            self._say("No team found")
+            none = self.waiting_action.isChecked() and not self.waiting
+            self._say("No team waits for Deploy" if none else "No team found")
             return
         for fed, countries in self.catalog.by_federation(found).items():
             fed_item = self._group(None, fed, 0, sum(len(ts) for ls in countries.values() for ts in ls.values()))
@@ -197,7 +237,7 @@ class TeamTree(QWidget):
                     for t in teams:
                         item = QTreeWidgetItem(league_item, [t.name])
                         item.setData(0, _TEAM_ID, t.id)
-                        item.setToolTip(0, f"id {t.id} · {t.abbr}")
+                        self._colour(item)
         if self.choosing:
             self._boxes()
         if (text.strip() or self._filters()) and len(found) <= OPEN_UP:

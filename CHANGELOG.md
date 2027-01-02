@@ -14,6 +14,11 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   the date), beside the game's kits and the folders. Choose one, then another, to compare them; making the kits again adds a
   set, it replaces none. Before, choosing the kits in the game dropped the new ones for good. `Delete fantasy kits` takes one
   away from the disk.
+- **Fantasy kits, one by one**: **Keep the current kit** under a new fantasy kit leaves out that one, the others still wait for
+  Deploy; before, it dropped them all. **Version** under each kit has the fantasy sets too, so kits of more sets go together.
+  A team with only the game's own kits still takes all the new ones or none, and its button now says so.
+- **The teams waiting for Deploy** are in orange in the list, and Changes → `Show the teams waiting for Deploy` shows only
+  those, also after the app was closed and opened again.
 - **Fantasy kits: the first team of a country takes seconds, not minutes**: the lists of companies, towns, clubs and sights of every
   country come with the app, with the addresses of the logos already found; only the logos are downloaded. In Germany the
   search took over 8 minutes, now about 20 seconds; in Fiji over 3 minutes, now about 10 seconds. What is missing is asked four

@@ -36,6 +36,7 @@ COLUMNS = {"mannequin": 2, "poster": 2, "texture": 3}
 PENDING_COLOUR = "#d9822b"  # kits waiting for Deploy
 CREST_SIZE = 96  # the crest next to the team name
 IN_GAME = " · in the game"  # after the version the game has, in a kit's Version box
+CURRENT = "current kit"  # the one in the game, when it is no version
 NOT_A_VERSION = "Another kit (not a version)"
 CREST_VARIANTS = {  # background the version is made for, what the tooltip says
     "b": ((240, 240, 240, 255), "Dark version, for light backgrounds"),
@@ -122,16 +123,17 @@ class VersionChoice:
     in_game: str | None  # the version the game has (None: a kit that is not a version)
     chosen: str | None  # the version the game will have after Deploy (None: a kit that is not a version)
     tips: dict = field(default_factory=dict)  # name -> what it is (when made, its notes)
+    others: tuple = ()  # of names, those not made from photos: fantasy kits, the current kit
 
     @property
     def deletable(self) -> list[str]:
         """the versions that can be deleted: not the default, not the one in the game or waiting for Deploy"""
-        return [n for n in self.names if n not in ("default", self.in_game, self.chosen)]
+        return [n for n in self.names if n not in ("default", self.in_game, self.chosen, *self.others)]
 
     @property
     def editable(self) -> list[str]:
         """the versions that open again in Kits from photos: the ones made from photos (not the default)"""
-        return [n for n in self.names if n != "default"]
+        return [n for n in self.names if n not in ("default", *self.others)]
 
 
 @dataclass(frozen=True)

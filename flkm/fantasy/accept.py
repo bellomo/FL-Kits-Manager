@@ -54,8 +54,37 @@ def _stage(staging: Staging, team_id: int, name: str, chosen: kept.Kept) -> None
         for slot in chosen.slots:
             (staging.path(change) / slot / install.MARK).write_text(mark, encoding="utf-8")
         return
-    found = {k.slot: k for k in kits.folder_kits(team_id, chosen.kits, "")}
     for slot in chosen.slots:
-        files = {f.name: f.read_bytes() for f in (chosen.kits / slot).iterdir() if f.is_file()}
-        files[install.MARK] = mark.encode("utf-8")
-        staging.add_kit(team_id, name, slot, files, found[slot].file.name, source)
+        _one(staging, team_id, name, chosen.kits, slot, source)
+
+
+def _one(staging: Staging, team_id: int, name: str, folder: Path, slot: str, source: str, picture=None) -> None:
+    """picture: a texture of the user's in place of the kit's own, which is then no invented one"""
+    kit = next(k for k in kits.folder_kits(team_id, folder, "") if k.slot == slot)
+    files = {f.name: f.read_bytes() for f in (folder / slot).iterdir() if f.is_file()}
+    files[install.MARK] = kept.marked(install.NOTICE, source.split(": ")[0]).encode("utf-8")
+    if picture:
+        files[kit.file.name] = picture
+        del files[install.MARK]
+    staging.add_kit(team_id, name, slot, files, kit.file.name, source)
+
+
+def choose_kit(staging: Staging, team_id: int, name: str, chosen: kept.Kept, slot: str) -> None:
+    """one kit of a set, whatever the others are"""
+    leave_out(staging, team_id, name, slot)
+    _one(staging, team_id, name, chosen.kits, slot, f"{chosen.name}: {name}")
+
+
+def leave_out(staging: Staging, team_id: int, name: str, slot: str) -> None:
+    """the team keeps its kit of that slot: nothing staged for it. All its kits staged together become single ones, so
+    that the others still go in"""
+    staging.remove(team_id, slot)
+    if change := staging.team_for(team_id):
+        alone = staging.for_team(team_id)
+        for other in sorted(set(staging.team_kits(team_id)) - {slot} - staging.removed(team_id)):
+            if other not in alone:
+                _one(staging, team_id, name, staging.path(change), other, change.source)
+            elif alone[other].kind == "texture":  # of the user, over the new kit
+                picture = staging.texture_path(alone[other]).read_bytes()
+                _one(staging, team_id, name, staging.path(change), other, alone[other].source, picture)
+        staging.remove(team_id, change.slot)

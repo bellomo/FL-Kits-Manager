@@ -95,3 +95,22 @@ def test_the_users_other_kits_stay_when_a_set_is_dropped(home, tmp_path):
     accept.stage(staging, part(tmp_path, "a", "p1"), home, "Game")
     accept.drop(staging, 7)
     assert staged(staging) == [("p2", "a pack: Alfa")]
+
+
+def test_one_kit_left_out_of_a_whole_set_and_what_the_user_put_over_it_stays(home, tmp_path):
+    staging, mine = Staging(home / "staging"), build_ftex(4, 4, 4, [dxt5_block(0xF800)])
+    accept.stage(staging, part(tmp_path, "a", "p1", "p2", "p3", "p4", "g1", whole=True), home, "Game")
+    picture = tmp_path / "mine.ftex"
+    picture.write_bytes(mine)
+    staging.add(7, "Alfa", "p2", picture)
+    staging.add_kit(7, "Alfa", "p3", {"a.ftex": mine}, "a.ftex", "a pack: Alfa")
+    staging.add_removal(7, "Alfa", "p4")
+    accept.leave_out(staging, 7, "Alfa", "p1")
+    assert staged(staging) == [
+        ("g1", "Fantasy kits #1: Alfa"),
+        ("p2", str(picture)),
+        ("p3", "a pack: Alfa"),
+        ("p4", ""),
+    ]
+    p2 = staging.for_team(7)["p2"]
+    assert staging.texture_path(p2).read_bytes() == mine and not (staging.path(p2) / install.MARK).exists()
