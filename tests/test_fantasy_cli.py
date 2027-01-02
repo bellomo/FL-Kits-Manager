@@ -112,7 +112,8 @@ def test_a_site_that_does_not_answer_is_said(run):
     command = fantasy_cli.Command(fantasy_cli.parse_args(["make"]), said.append)
     command._heard(fantasy_cli.job.Wait("a.org", 40), {})
     command._heard(fantasy_cli.job.Team(1, "working", "painting p1"), {1: "A"})
-    assert said == ["  a.org does not answer: asked again in 40 s"]
+    command._heard(fantasy_cli.job.Line("Wikidata: the towns of Fiji…"), {})
+    assert said == ["  a.org does not answer: asked again in 40 s", "  Wikidata: the towns of Fiji…"]
 
 
 def test_a_league_by_itself(run):

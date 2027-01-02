@@ -4,8 +4,9 @@ At first it says what is about to be made: the teams chosen, by league, with the
 will be made (only the fake ones, or all; every kit, or only the home, the away, the third, the goalkeeper's). Start
 turns it into the progress of the work (flkm/fantasy/job.py, in a thread): a row for each team (waiting, working and at
 what, done, done with something to look at, failed and why, left out, cancelled), the step running, the sites that do
-not answer. A team that fails does not stop the others: Retry failed makes only those again. Closing the window does not
-stop the work. The kits made go nowhere by themselves: Accept puts them among the changes that wait for Deploy.
+not answer, and a log of all that is done and asked, as it happens. A team that fails does not stop the others: Retry
+failed makes only those again. Closing the window does not stop the work. The kits made go nowhere by themselves: Accept
+puts them among the changes that wait for Deploy.
 
 A team that is done, chosen in the list, shows its new kits beside the ones it has now: they can be discarded, or made
 again (Another one: other designs, from another seed).
@@ -51,7 +52,7 @@ from flkm.claude_dialog import MODELS, limits_text
 from flkm.fantasy import FantasyError, check, edit, sponsorfolder
 from flkm.fantasy.check import Checked
 from flkm.fantasy.install import TERMS_URL
-from flkm.fantasy.job import CHOICE, Look, Made, Options, Problem, Step, Team, Wait
+from flkm.fantasy.job import CHOICE, Line, Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy_edit_dialog import EditDialog
 from flkm.game import kits
 from flkm.photo_kit_dialog import run_in_thread
@@ -87,6 +88,7 @@ CHECKS = {
     "corrected": "corrected by Claude",
     "not checked": "not checked",
 }
+QUIET = 10  # seconds without a word, before the page says so
 _TEAM = Qt.UserRole
 
 
@@ -218,7 +220,9 @@ class FantasyWindow(QDialog):
         self.stop = threading.Event()
         self.options = Options()
         self.asked: list[int] = []  # the teams of the run going on
-        self.started = 0.0
+        self.started = self.heard = 0.0  # when the work began, and when it last said something
+        self.part: float | None = 0.0  # of the kits being made; None: Claude looks at them, the teams are counted
+        self.half = False  # are the kits made only half of the work? Claude looks at them afterwards
         self.signals = _Signals()
         self.signals.said.connect(self._said)
         self.signals.ended.connect(self._ended)
@@ -321,13 +325,18 @@ class FantasyWindow(QDialog):
         for w in (self.about, *kits_, *options, self.more_button, self.more):
             choice.addWidget(w)
 
-        self.overall = QProgressBar()
+        self.overall = QProgressBar(maximum=1000)
         self.step_label = QLabel(wordWrap=True)
         self.wait_label = QLabel(wordWrap=True)
         self.wait_label.setStyleSheet(f"color: {NOTE_COLOUR}")
         self.elapsed = QLabel()
         self.problems_box = QCheckBox("Only problems")
         self.problems_box.setToolTip("Show only the teams that failed, or that have something to look at")
+        self.log_box = QCheckBox("Log")
+        self.log_box.setToolTip("Show all that is done and asked online, as it happens; the text can be copied")
+        self.log_box.setChecked(True)
+        self.log = QPlainTextEdit(readOnly=True, maximumBlockCount=10000)
+        self.log.setFixedHeight(130)
         self.progress = QWidget()
         progress = QVBoxLayout(self.progress)
         progress.setContentsMargins(0, 0, 0, 0)
@@ -337,7 +346,12 @@ class FantasyWindow(QDialog):
         step.addWidget(self.elapsed)
         progress.addLayout(step)
         progress.addWidget(self.wait_label)
-        progress.addWidget(self.problems_box)
+        progress.addWidget(self.log)
+        boxes = QHBoxLayout()
+        boxes.addWidget(self.problems_box)
+        boxes.addWidget(self.log_box)
+        boxes.addStretch(1)
+        progress.addLayout(boxes)
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Team", "Kits now", "What is made"])
@@ -419,6 +433,7 @@ class FantasyWindow(QDialog):
         self.look_button.clicked.connect(self.look_at_sponsors)
         self.make_button.clicked.connect(self.make_sponsor_folders)
         self.problems_box.toggled.connect(self._filter)
+        self.log_box.toggled.connect(self.log.setVisible)
         self.start_button.clicked.connect(self.start)
         self.cancel_button.clicked.connect(self.cancel)
         self.retry_button.clicked.connect(self.retry)
@@ -587,7 +602,8 @@ class FantasyWindow(QDialog):
 
     def _run(self, teams: list[int], seed: int, model: str = "") -> None:
         """makes the kits of these teams; model: the Claude that looks at them afterwards"""
-        self.checking = bool(model)
+        self.checking = self.half = bool(model)
+        self.part = 0.0
         for i in teams:
             self.rows[i] = Row(self.rows[i].look, seed=seed)
         looks, options = [self.rows[i].look for i in teams], replace(self.options, seed=seed)
@@ -606,6 +622,7 @@ class FantasyWindow(QDialog):
             return
         for i in teams:
             self.rows[i].check, self.rows[i].notes = "waiting", []
+        self.part, self.half = None, False
         before = {i: self.rows[i].made for i in teams}
         options = replace(self.options, seed=self.rows[teams[0]].seed)
         self._begin(teams, lambda tell, stop, made: made.update(self.claude.check(before, options, model, tell, stop)))
@@ -620,7 +637,9 @@ class FantasyWindow(QDialog):
         self._compare()
         self.step_label.setText("Starting…")
         self.wait_label.hide()
-        self.started = self.clock()
+        self.log.clear()
+        self.started = self.heard = self.clock()
+        self.elapsed.clear()
         self.timer.start()
         self._show_state()
         self.changed.emit()
@@ -634,14 +653,26 @@ class FantasyWindow(QDialog):
             why = str(e) or type(e).__name__
         self.signals.ended.emit(made, why)
 
+    def _note(self, text: str) -> None:
+        """a line of the log, with the time since the start"""
+        self.heard = self.clock()
+        self.log.appendPlainText(f"[{_minutes(self.heard - self.started)}] {text}")
+
     def _said(self, event) -> None:
         if isinstance(event, Wait):
-            self.wait_label.setText(f"{event.site} does not answer: again in {event.seconds:.0f} s ({SITE_TRIES}).")
+            said = f"{event.site} does not answer: again in {event.seconds:.0f} s ({SITE_TRIES})."
+            self.wait_label.setText(said)
             self.wait_label.show()
+            self._note(said)
             return
         self.wait_label.hide()
-        if isinstance(event, Step):
-            self.step_label.setText(event.text)
+        if isinstance(event, (Step, Line)):
+            self._note(event.text)
+            if isinstance(event, Step) and not self.stop.is_set():
+                self.step_label.setText(event.text)
+            if self.part is not None:  # once Claude looks at them, those made again do not take the bar back
+                self.part = event.part
+            self._numbers()
             return
         row = self.rows[event.id]
         if isinstance(event, Problem):
@@ -659,8 +690,19 @@ class FantasyWindow(QDialog):
                 row.check = "waiting"
         self._row(event.id)
         self._numbers()
+        if said := self._for_log(event):
+            self._note(f"{row.look.name}: {said}")
         if isinstance(event, Team) and event.state != "working":
             self.changed.emit()
+
+    def _for_log(self, event) -> str:
+        """a team's news; not what it is working at: the steps say it"""
+        if isinstance(event, Problem):
+            return event.text
+        if isinstance(event, Checked):
+            return CHECKS[event.state] + (f": {event.text}" if event.text else "")
+        what = "left out" if event.state == "skipped" else event.state
+        return "" if event.state == "working" else what + (f": {event.text}" if event.text else "")
 
     def _ended(self, made: dict[int, Made], why: str) -> None:
         self.stage = "over"
@@ -675,7 +717,9 @@ class FantasyWindow(QDialog):
                 row.check, row.check_text = "not checked", why or "cancelled"
             self._row(i)
         self.wait_label.hide()
-        self.step_label.setText(f"It stopped: {why}" if why else "Finished: nothing is in the game yet")
+        how = "Cancelled" if self.stop.is_set() else "Finished"
+        self.step_label.setText(f"It stopped: {why}" if why else f"{how}: nothing is in the game yet")
+        self._note(self.step_label.text())
         self._show_state()
         self.changed.emit()
 
@@ -687,7 +731,8 @@ class FantasyWindow(QDialog):
         if self.running():
             self.stop.set()
             self.cancel_button.setEnabled(False)
-            self.step_label.setText("Stopping after the kits being painted now…")
+            self.step_label.setText("Stopping…")
+            self._note("Cancel: stopping")
         else:
             self._forget()
             self.hide()
@@ -822,14 +867,28 @@ class FantasyWindow(QDialog):
 
     def counts(self) -> tuple[int, int]:
         """(teams that have had their last word, teams)"""
+        return self._over(self.rows), len(self.rows)
+
+    def _over(self, teams) -> int:
         going = ("waiting", "working", "checking")
-        return sum(r.state not in going and r.check not in going for r in self.rows.values()), len(self.rows)
+        return sum(self.rows[i].state not in going and self.rows[i].check not in going for i in teams)
 
     def _numbers(self) -> None:
         ended, teams = self.counts()
-        self.overall.setRange(0, max(teams, 1))
-        self.overall.setValue(ended)
+        cancelled = sum(r.state == "cancelled" for r in self.rows.values())
+        if self.running():
+            self.overall.setValue(round(1000 * self._done()))
+        elif not cancelled:  # else it stays where it was
+            self.overall.setValue(1000)
+        self.overall.setFormat(f"%p% · {ended - cancelled} of {_count(teams, 'team')}")
         self.title.setText(self.summary())
+
+    def _done(self) -> float:
+        """how much of the run going on is done, from 0 to 1"""
+        if self.part is not None:
+            return self.part / 2 if self.half else self.part
+        looked = self._over(self.asked) / len(self.asked)
+        return (1 + looked) / 2 if self.half else looked
 
     def _row(self, team_id: int) -> None:
         row, item = self.rows[team_id], self.items[team_id]
@@ -902,4 +961,6 @@ class FantasyWindow(QDialog):
             self.open_team.emit(team_id)
 
     def _tick(self) -> None:
-        self.elapsed.setText(_minutes(self.clock() - self.started))
+        now = self.clock()
+        quiet = f" · no news for {int(now - self.heard)} s" if now - self.heard >= QUIET else ""
+        self.elapsed.setText(_minutes(now - self.started) + quiet)

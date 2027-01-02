@@ -212,6 +212,8 @@ class Command:
     def _heard(self, event, names_: dict) -> None:
         if isinstance(event, job.Step):
             self.say(f"== {event.text}")
+        elif isinstance(event, job.Line):
+            self.say(f"  {event.text}")
         elif isinstance(event, job.Wait):
             self.say(f"  {event.site} does not answer: asked again in {event.seconds:.0f} s")
         elif isinstance(event, job.Problem) or event.state != "working":

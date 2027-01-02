@@ -2,6 +2,15 @@
 
 Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_v<version>.zip`.
 
+## 0.13.0
+
+- **Fantasy kits: a log of what is being done**, as it happens, with the time: every question to Wikidata, Wikipedia and Commons
+  (which country, how many found), every kit, what went wrong. The `Log` tick hides it. After 10 seconds without a word,
+  the time says for how long there has been no news. `fantasy make` prints the same lines.
+- **Fantasy kits: the bar follows the work**, not only the teams finished: with one team it stayed at 0% until the end.
+- **Fantasy kits: Cancel stops at once**, also while a site is answering or a kit is being painted: before, it could take a
+  minute and a half. The teams finished stay good.
+
 ## 0.12.0
 
 - **Fantasy kits: only the kits you choose**: on their page, `Kits` has a tick for Home, Away, Third and Goalkeeper (`--kits

@@ -121,6 +121,43 @@ def test_a_question_that_failed_is_said_and_not_asked_again(tmp_path):
     assert len([q for q in site.asked if "P206" in q]) == 1 and len(said) == 1
 
 
+def test_every_question_is_told_before_its_answer(tmp_path):
+    w, site = ask(tmp_path, P452=rows({"c": "http://x/Q1", "cLabel": "Acme", "sl": 3}))
+    told = []
+    w.told = lambda text: told.append((text, len(site.asked)))
+    assert len(w.companies("RS")) == 1
+    assert told == [
+        ("Wikidata: the companies of RS…", 0),
+        ("Wikidata: the list of the countries…", 0),
+        ("Wikidata: the list of the countries: 3 found", 1),
+        ("Wikidata: the companies of RS: 1 found", 2),
+    ]
+    told.clear()
+    w.companies("RS")  # kept: nothing is asked
+    w.optional(w.waters, "RS")
+    assert [t for t, _ in told] == ["Wikidata: the rivers, lakes and seas of Serbia…"]
+
+
+def test_the_logos_asked_for_are_told(tmp_path):
+    told = []
+
+    def busy(url, params=None, **more):
+        raise web.Unanswered("busy")
+
+    w = Web(tmp_path, busy, lambda text: None, lambda s: None)
+    w.told = told.append
+    w.look_ahead({"Acme": "Q1", "Beta": "Q2"})
+    with pytest.raises(WebError):
+        w._on_commons("Acme")
+    with pytest.raises(WebError):
+        w.picture("File:Acme logo.svg")
+    assert told == [
+        "Wikipedia: the logos of 2 companies…",
+        "Commons: a logo of Acme…",
+        "Commons: the picture File:Acme logo.svg…",
+    ]
+
+
 def test_offline_nothing_is_asked_and_nothing_half_known_kept(tmp_path):
     said = []
     w = Web(tmp_path / "cache", None, said.append)

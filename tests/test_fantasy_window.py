@@ -13,7 +13,7 @@ import conftest
 from conftest import build_ftex, buttons_without_tooltip, dxt5_block
 from flkm import fantasy_window
 from flkm.fantasy import FantasyError, sponsorfolder
-from flkm.fantasy.job import Look, Made, Options, Problem, Step, Team, Wait
+from flkm.fantasy.job import Line, Look, Made, Options, Problem, Step, Team, Wait
 from flkm.fantasy.check import Checked
 from flkm.claude_run import Done, Limits, Window
 from flkm.fantasy_window import Claude, FantasyWindow, ReportDialog, Sponsors
@@ -42,7 +42,7 @@ class Work:
 
     def __call__(self, chosen, options, tell, stop):
         self.asked.append(([look.id for look in chosen], options))
-        tell(Step("Serbia: colours, makers and sponsors"))
+        tell(Step("Serbia: colours, makers and sponsors", 0.0))
         made = {}
         for look in chosen:
             todo = options.todo(look)
@@ -190,7 +190,8 @@ def test_every_team_says_how_it_went(page, qtbot):
     assert said(w, FAKE) == "✓ done: p1, p2, p3, g1, g2 · 1 thing to look at"
     assert "ACME in letters" in w.items[1].toolTip(2)
     assert said(w, MIXED) == "✗ failed: ValueError: no" and said(w, BARE).startswith("» left out: the game's own kits")
-    assert w.overall.value() == 5 and w.counts() == (5, 5)
+    assert w.overall.value() == w.overall.maximum() and w.overall.format() == "%p% · 5 of 5 teams"
+    assert w.counts() == (5, 5)
     assert w.step_label.text() == "Finished: nothing is in the game yet"
     w.problems_box.setChecked(True)
     assert [w.items[i].isHidden() for i in (1, 2, 3)] == [False, False, True]
@@ -213,23 +214,78 @@ def test_the_teams_that_failed_are_made_again(page, qtbot):
 
 
 def test_a_site_that_does_not_answer_and_the_stop(page, qtbot):
-    ticks = iter([100.0, 165.0])
+    now = [100.0]
     work = Work(hold=True)
     w = page(work, looks=(FAKE,))
-    w.clock = lambda: next(ticks)
+    w.clock = lambda: now[0]
     w.start_button.click()
     qtbot.waitUntil(lambda: "commons.wikimedia.org does not answer: again in 40 s" in w.wait_label.text())
     assert w.running() and said(w, FAKE) == "▶ painting p1" and w.title.text() == "1 team: 1 waiting"
+    now[0] = 105.0
     w._tick()
-    assert w.elapsed.text() == "1:05"
+    assert w.elapsed.text() == "0:05"
+    now[0] = 165.0
+    w._tick()
+    assert w.elapsed.text() == "1:05 · no news for 65 s"
     w.close_button.click()
     assert not w.isVisible() and w.running()  # the work goes on
     w.show()
     w.cancel_button.click()
-    assert not w.cancel_button.isEnabled()
+    assert not w.cancel_button.isEnabled() and w.step_label.text() == "Stopping…"
     finish(qtbot, w)
+    assert w.overall.value() < w.overall.maximum() and w.overall.format() == "%p% · 0 of 1 team"  # not all done
+    assert "[1:05] Cancel: stopping" in w.log.toPlainText()
     assert not w.wait_label.isVisible() and said(w, FAKE) == "– cancelled" and w.title.text() == "1 team: 1 cancelled"
     assert w.retry_button.text() == "Go on with the others" and not w.accept_button.isEnabled()
+
+
+def test_the_log_tells_all_as_it_happens(page, qtbot):
+    w = page(Work(hold=True), looks=(REAL, FAKE))
+    now = [100.0]
+    w.clock = lambda: now[0]
+    w.start_button.click()
+    qtbot.waitUntil(lambda: w.wait_label.isVisible())
+    assert w.log.isVisible() and w.log.isReadOnly()
+    now[0] = 190.0
+    w._said(Step("Step 2 of 4 · Fiji: colours", 0.05))
+    w._said(Line("Wikidata: the companies of Fiji…", 0.08))
+    assert w.overall.value() == 80 and w.overall.format() == "%p% · 1 of 2 teams"
+    w._said(Problem(1, "letters", "chest: ACME in letters"))
+    assert w.step_label.text() == "Step 2 of 4 · Fiji: colours"  # a line changes only the log
+    lines = w.log.toPlainText().splitlines()
+    assert lines[0] == "[0:00] Serbia: colours, makers and sponsors"
+    assert "[0:00] commons.wikimedia.org does not answer: again in 40 s" in lines[2]
+    assert lines[-3:] == [
+        "[1:30] Step 2 of 4 · Fiji: colours",
+        "[1:30] Wikidata: the companies of Fiji…",
+        "[1:30] Alfa: chest: ACME in letters",
+    ]
+    w.log_box.setChecked(False)
+    assert not w.log.isVisible()
+    w.cancel_button.click()
+    finish(qtbot, w)
+    assert w.log.toPlainText().endswith("Cancelled: nothing is in the game yet")
+    assert "Gamma: left out: real kits" in w.log.toPlainText() and "Alfa: cancelled" in w.log.toPlainText()
+
+
+def test_the_bar_leaves_room_for_the_check(page, qtbot):
+    """the kits made are half of the work when Claude looks at them afterwards"""
+    w = page(Work(hold=True), looks=(FAKE, MIXED))
+    w.start_button.click()
+    qtbot.waitUntil(lambda: w.wait_label.isVisible())
+    w.half = True
+    w._said(Step("Step 3 of 4", 0.8))
+    assert w.overall.value() == 400
+    for team in (1, 2):
+        w._said(Team(team, "done", "p1", kits(FAKE)))
+        w._said(Checked(team, "checking"))
+    w._said(Step("Claude looks at the kits: 1-2 of 2 teams"))
+    assert w.overall.value() == 500
+    w._said(Checked(1, "right"))
+    w._said(Step("Step 1 of 4", 0.0))  # one is made again, corrected: the bar does not go back
+    assert w.overall.value() == 750
+    w.cancel_button.click()
+    finish(qtbot, w)
 
 
 @pytest.mark.parametrize("wrong, text", [(OSError("disk full"), "disk full"), (KeyError(), "KeyError")])

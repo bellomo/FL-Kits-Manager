@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from concurrent.futures import Future
 
 import pytest
@@ -11,8 +12,8 @@ from PIL import Image
 from test_fantasy_sponsorfolder import logo
 
 from flkm import catalog
-from flkm.fantasy import FantasyError, cloth, install, job, painting, workshop
-from flkm.fantasy.job import Options, Problem, Step, Team, Wait
+from flkm.fantasy import FantasyError, cloth, install, job, painting, web, workshop
+from flkm.fantasy.job import Line, Options, Problem, Step, Team, Wait
 from flkm.fantasy.plan import KITS
 from flkm.game import kitmap
 
@@ -397,6 +398,39 @@ def test_a_site_that_does_not_answer_is_said_and_can_be_left(world):
     assert last(said) == {101: ("cancelled", "")} and len(asked) == 1
 
 
+def test_a_stop_does_not_wait_for_the_site(world):
+    """a site may keep a question for a minute and a half"""
+    stop, free = threading.Event(), threading.Event()
+
+    def get(url, params=None, **more):
+        stop.set()
+        free.wait(30)
+        return b"{}"
+
+    begun = time.monotonic()
+    try:
+        said = world([world.looks()[101]], get=get, stop=stop)[1]
+    finally:
+        free.set()
+    assert time.monotonic() - begun < 10 and last(said) == {101: ("cancelled", "")}
+
+
+def test_what_is_asked_is_told_and_the_part_done_only_grows(world, monkeypatch):
+    small(monkeypatch)
+
+    def get(url, params=None, **more):
+        raise web.WebError("no such page")
+
+    said = world(get=get)[1]
+    lines = [e.text for e in said if isinstance(e, Line)]
+    assert any(t.startswith("Wikidata: the companies of") for t in lines)
+    assert any("without" in t and "no such page" in t for t in lines)  # what went wrong too
+    parts = [e.part for e in said if isinstance(e, (Step, Line))]
+    assert parts == sorted(parts) and parts[0] == 0 and 0.9 <= parts[-1] < 1
+    choosing = [e.part for e in said if isinstance(e, (Step, Line)) and 0 < e.part <= job.CHOSEN]
+    assert len(set(choosing)) > 5  # it moves while the web is asked
+
+
 def test_a_logo_no_site_told_of(world):
     said = []
     work = job.Job(world.game, world.data, [], tell=said.append)
@@ -429,15 +463,23 @@ def test_the_processes_are_told_to_stop(world, monkeypatch):
     monkeypatch.setattr(work, "_leagues", lambda places: leagues)
     monkeypatch.setattr(work, "_fonts", lambda folders: ({}, None, {}))
 
-    def end_one():
-        work.stop.set()
-        pool.futures[0].set_result(([], []))
-
-    timer = threading.Timer(0.4, end_one)
-    timer.start()
+    threading.Timer(0.4, work.stop.set).start()  # and no kit ends: it is not waited for
     with pytest.raises(job.Stopped):
         work._paint(pool, "Serbia", [])
-    assert work.halt.is_set() and pool.futures[1].cancelled()
+    assert work.halt.is_set() and all(f.cancelled() for f in pool.futures)
+
+
+def test_a_stop_ends_the_processes_at_work(world, monkeypatch):
+    monkeypatch.setattr(job, "_start", _listen)
+    work = job.Job(world.game, world.data, [], jobs=2)
+    begun = time.monotonic()
+    with pytest.raises(job.Stopped), work._working() as pool:
+        future = pool.submit(time.sleep, 60)
+        while not future.running():
+            time.sleep(0.01)
+        work.stop.set()
+        work._results([future])
+    assert time.monotonic() - begun < 30
 
 
 def test_real_processes_speak_and_work(world, monkeypatch):

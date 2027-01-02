@@ -340,10 +340,13 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    them, or also those that are fantasy already. **`Kits`** says which of these: Home, Away, Third, Goalkeeper (its two kits
    together); a kit without the tick stays as it is. To make again only a real home shirt: `The real kits too` and the tick
    on Home alone. Nothing starts before `Start`.
-3. **The same page then shows the work**: under the bar, the step it is at (getting ready, makers and sponsors, painting, building
+3. **The same page then shows the work**: a bar for all of it; under the bar, the step it is at (getting ready, makers and sponsors, painting, building
    the files) with the team and the kit; a row for each team, the sites that do not answer (asked 6 times, then the
    sponsor is written in letters), what to look at. A team that fails does not stop the others (`Retry failed`). Closing the page does
-   not stop the work: the button in the status bar opens it again. `Cancel` keeps the teams finished.
+   not stop the work: the button in the status bar opens it again. `Cancel` stops at once and keeps the teams finished.
+   The **log** says all that is done and asked online, with the time: the first team of a country is slow (minutes), for the lists
+   of its companies, and of its neighbours' when they are too few, come from Wikidata one at a time. The answers are kept:
+   the next teams are quick.
 4. **Look at them**: click a team that is done to see its new kits beside the ones it has. `Another one` makes that team's
    kits again with other designs, `Discard` leaves them out. `Change…` sets by hand the club's colours,
    its sponsors (a name in letters, a logo from a picture of yours, none), the motif of the town and the design of each shirt; the

@@ -43,6 +43,17 @@ A_FIRM = re.compile(
     re.I,
 )
 KOSOVO = "Q1246"  # it has no ISO code on Wikidata
+ASKED = {  # what each file of answers is about, for the user
+    "countries": "the list of the countries",
+    "flags": "the flags of the countries",
+    "companies": "the companies of {}",
+    "places": "the towns of {}",
+    "arms": "the coats of arms of {}",
+    "clubs": "the clubs of {}",
+    "sights": "the sights of {}",
+    "waters": "the rivers, lakes and seas of {}",
+    "name": "the company {}",
+}
 COMPANY_KINDS = ("Q4830453", "Q6881511", "Q891723", "Q783794", "Q167037", "Q131524")
 
 
@@ -118,6 +129,10 @@ def km(a, b) -> float:
     return 12742 * math.asin(math.sqrt(h))
 
 
+def _so_many(n: int) -> str:
+    return "1 company" if n == 1 else f"{n} companies"
+
+
 def _v(row, key):
     return row[key]["value"] if key in row else None
 
@@ -146,6 +161,7 @@ class Web:
 
     def __init__(self, cache, get=fetch, say=print, sleep=time.sleep):
         self.cache, self.get, self.say, self.sleep = Path(cache), get, say, sleep
+        self.told = lambda text: None  # hears every question before it is asked, for the user
         self.unknown: dict[str, str] = {}  # company -> why nobody could say whether it has a logo
         self.found: dict[str, str] = {}  # Q number -> the logo found for a company Wikidata gives none for
         self.ahead: dict[str, tuple] = {}  # company -> its logo on Wikipedia and its other names (look_ahead)
@@ -186,6 +202,8 @@ class Web:
             self.failed[name] = f"{name}: the web is not used (--offline)"
             self.say(f"  without {self.failed[name]}")
             raise WebError(self.failed[name])
+        what = f"Wikidata: {self._about(name)}"
+        self.told(f"{what}…")
         try:
             data = make()
         except WebError as e:
@@ -193,7 +211,16 @@ class Web:
             self.say(f"  without {name}: {str(e)[-80:]}")
             raise
         write_whole(file, json.dumps(data, ensure_ascii=False))
+        if not name.startswith("name_"):
+            self.told(f"{what}: {len(data)} found")
         return data
+
+    def _about(self, name: str) -> str:
+        """what a file of answers is about: a country by its name, once the countries are known"""
+        kind, _, of = name.removesuffix(".json").partition("_")
+        file = self.cache / "countries.json"
+        lands = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+        return ASKED[kind].format(lands[of]["name"] if of in lands else of.replace("_", " "))
 
     def company_logos(self) -> dict[str, str]:
         """Q number -> its logo, of the companies of every country asked for until now"""
@@ -265,6 +292,7 @@ class Web:
             try:
                 rows = self._companies(whole)
             except WebError:
+                self.told("Wikidata: too many for one answer, asked for one kind at a time…")
                 rows = self._best_companies(q)
             out = {}
             for b in rows:
@@ -510,6 +538,7 @@ class Web:
                 if known["q"] == q:
                     self.ahead[n] = (None, known["forms"])
         if new := {n: q for n, q in companies.items() if n not in self.ahead}:
+            self.told(f"Wikipedia: the logo{'s' if len(new) > 1 else ''} of {_so_many(len(new))}…")
             found, forms = self._on_wikipedia(new)
             found = found | self._by_title([n for n in new if n not in found and not anybodys(n)])
             self.ahead |= {n: (found.get(n), forms.get(n, ())) for n in new}
@@ -631,6 +660,7 @@ class Web:
         whole = LEGAL.sub("", name).strip()
         if "search" in self.failed:  # not asked again in this run once it could not say
             raise Unanswered(self.failed["search"])
+        self.told(f"Commons: a logo of {name}…")
         ask = {"action": "query", "list": "search", "srnamespace": 6, "srlimit": 500, "format": "json"}
         try:
             answer = self._api(COMMONS, ask | {"srsearch": f'intitle:logo "{whole}"'}, waits=(5, 0), tries=2)
@@ -649,6 +679,7 @@ class Web:
     def picture(self, title: str) -> bytes:
         """a picture of Commons by its title (or the end of its address), about 960 pixels wide; an SVG as a PNG; one
         of a Wikipedia by its address"""
+        self.told(f"Commons: the picture {urllib.parse.unquote(title.split('?')[0].rsplit('/', 1)[-1])}…")
         if WIKIPEDIA.match(title):
             return self._get(title.split("?")[0], tries=5)
         title = urllib.parse.unquote(title.rsplit("/", 1)[-1]).removeprefix("File:").replace(" ", "_")

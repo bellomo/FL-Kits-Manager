@@ -6,18 +6,22 @@ them, or only some (Options.kits). A Job
 prepares a country at a time (makers and sponsors are shared out among its teams), then paints and builds its leagues,
 several teams at once. It says what it does as it goes, to `tell`:
 
-  Step(text)                    what is being done now
+  Step(text, part)              what is being done now; how much of all the work is done by then, from 0 to 1
+  Line(text, part)              a detail of it, for the log: what a site is asked, what it gave, what went wrong
   Wait(site, seconds)           a site did not answer: asked again after that time (fetch tries 6 times, then goes on)
   Team(id, state, text)         working, done, failed, skipped or cancelled; text: at what, or why
   Problem(id, kind, text)       something to look at in a team that goes on: letters, unreadable
 
-`stop` (an Event) ends it between two kits, also while it waits for a site: the teams finished stay good, the others are
-cancelled. The other teams of a league are not touched: their makers, sponsors, motifs and designs count as given."""
+`stop` (an Event) ends it at once: a site's answer is not waited for, and the processes that paint are closed. The
+teams finished stay good, the others are cancelled. The other teams of a league are not touched: their makers, sponsors,
+motifs and designs count as given."""
 
+import contextlib
 import multiprocessing
 import queue
 import threading
-from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from collections.abc import Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -30,6 +34,7 @@ from flkm.game.files import GameFiles
 
 JOBS = 8
 STEPS = 4  # getting ready; then, for each country, makers and sponsors, painting, building the files
+CHOSEN, PAINTED = 0.4, 0.9  # of a country's work: done when its sponsors are chosen, when its kits are painted
 NO_FOLDER = "the game's own kits: no kit folder to start from"
 CHOICE = {"home": ("p1",), "away": ("p2",), "third": ("p3",), "goalkeeper": KEEPERS}  # the kits to choose among
 PLACES = {  # where a mark is, for the user
@@ -52,6 +57,13 @@ class Stopped(Exception):
 @dataclass(frozen=True)
 class Step:
     text: str
+    part: float | None = None  # None: not known
+
+
+@dataclass(frozen=True)
+class Line:
+    text: str
+    part: float | None = None
 
 
 @dataclass(frozen=True)
@@ -259,11 +271,30 @@ class Job:
         self.jobs, self.get, self.beside = jobs, get, beside
         self.made: dict[int, Made] = {}
         self.ended: set[int] = set()  # the teams that have their last word
+        self.part = 0.0  # of all the work, done
+        self.teams, self.before, self.now = 1, 0, 0  # to make; of the countries done; of the country being made
+        self.inside = 0.0  # of the country being made, done
 
     # ------------------------------------------------ what it says
 
     def _step(self, n: int, text: str) -> None:
-        self.tell(Step(f"Step {n} of {STEPS} · {text}"))
+        self.tell(Step(f"Step {n} of {STEPS} · {text}", self.part))
+
+    def _line(self, text: str) -> None:
+        """also a question to a site: nobody knows how many there will be, so each takes a little of what is left"""
+        self._check()
+        self._at(self.inside + (CHOSEN - self.inside) * 0.06)
+        self.tell(Line(text.strip(), self.part))
+
+    def _at(self, inside: float) -> None:
+        """how much of the country being made is done; it never goes back"""
+        self.inside = max(self.inside, inside)
+        self.part = (self.before + self.now * self.inside) / self.teams
+
+    def _next(self, teams: int) -> None:
+        """a country begins"""
+        self.before, self.now, self.inside = self.before + self.now, teams, 0.0
+        self._at(0.05)
 
     def _team(self, team_id: int, state: str, text: str = "") -> None:
         if state != "working":
@@ -275,6 +306,7 @@ class Job:
             raise Stopped
 
     def _wait(self, site: str, seconds: float) -> None:
+        self._check()
         if seconds > PAUSE:
             self.tell(Wait(site, seconds))
         if self.stop.wait(seconds):
@@ -283,7 +315,25 @@ class Job:
     def _fetch(self, url, params=None, **more) -> bytes:
         self._check()
         site = urlsplit(url).netloc
-        return self.get(url, params, sleep=lambda s: self._wait(site, s), **more)
+        answer: Future = Future()
+
+        def ask() -> None:
+            try:
+                answer.set_result(self.get(url, params, sleep=lambda s: self._wait(site, s), **more))
+            except BaseException as e:  # noqa: BLE001 (raised below, where it is waited for)
+                answer.set_exception(e)
+
+        threading.Thread(target=ask, daemon=True).start()  # left alone by a stop: it may be a minute and a half
+        return self._results([answer])[0]
+
+    def _results(self, futures: list) -> list:
+        """what they give, when all have ended; not waited for after a stop"""
+        left = set(futures)
+        while True:
+            _, left = wait(left, 0.1)
+            if not left:
+                return [f.result() for f in futures]
+            self._check()
 
     # ------------------------------------------------ the run
 
@@ -319,15 +369,17 @@ class Job:
         return self.made
 
     def _countries(self, rows: dict) -> None:
+        self.teams = sum(len(some) for kinds in rows.values() for some in kinds.values())
         self._step(1, "Getting ready: the shirt's measures and the game's teams")
         measured(self.game)
         workshop.use_own(self.data)
         get = self._fetch if self.get else None
-        web = Web(self.data / "brands_cache", get, lambda text: None, lambda s: self._wait("Wikimedia", s))
+        web = Web(self.data / "brands_cache", get, self._line, lambda s: self._wait("Wikimedia", s))
+        web.told = self._line
         o = self.options
         try:
             work = workshop.Prepare(
-                self.data, self.game, web, lambda text: None, o.banks, self.sources, o.sponsors, o.only_mine
+                self.data, self.game, web, self._line, o.banks, self.sources, o.sponsors, o.only_mine
             )
         except FantasyError as e:  # the folder of the sponsors is not there
             for t in [t for kinds in rows.values() for some in kinds.values() for t in some]:
@@ -337,9 +389,10 @@ class Job:
         ids = {look.id for look in self.chosen}
         for folder in (self.data, *self.beside):
             work.beside(Path(folder), ids)
-        with self._pool() as pool:
+        with self._working() as pool:
             for country, kinds in sorted(rows.items()):
                 self._check()
+                self._next(sum(map(len, kinds.values())))
                 try:
                     places = self._prepare(work, country, kinds)
                 except FantasyError as e:
@@ -347,6 +400,17 @@ class Job:
                         self._team(t["id"], "failed", str(e))
                     continue
                 self._paint(pool, country, places)
+
+    @contextlib.contextmanager
+    def _working(self) -> Iterator:
+        """the processes; after a stop they are closed as they are, a kit half painted is painted again the next time"""
+        with self._pool() as pool:
+            try:
+                yield pool
+            except BaseException:
+                for process in list((getattr(pool, "_processes", None) or {}).values()):
+                    process.terminate()
+                raise
 
     def _pool(self):
         if self.jobs == 1:
@@ -362,7 +426,12 @@ class Job:
         """(folder, team, rel) of the country's teams, with their makers, sponsors and colours"""
         choosing = f"{country}: colours, makers and sponsors"
         self._step(2, choosing)
-        work.doing = work.chooser.doing = lambda what: self._step(2, f"{choosing} · {what}")
+
+        def doing(what: str) -> None:
+            self._check()
+            self._step(2, f"{choosing} · {what}")
+
+        work.doing = work.chooser.doing = doing
         out = []
         for kind, teams in kinds.items():
             for t in teams:
@@ -418,7 +487,8 @@ class Job:
         self.fonts = self._fonts({p[0] for p in places})
         self.names = {i: p[1]["name"] for league in leagues.values() for i, p in league.teams.items()}
         self.kits = sum(len(slots) for x in leagues.values() for r in x.rounds for run in r for _, slots in run[3])
-        self.begun = 0
+        self.begun = self.built = 0
+        self._at(CHOSEN)
         self._step(3, f"{country}: painting {', '.join(leagues)}")
         running: dict = {}
 
@@ -457,8 +527,7 @@ class Job:
             while running:
                 done, _ = wait(running, 0.2, FIRST_COMPLETED)
                 self._heard()
-                if self.stop.is_set():
-                    self.halt.set()
+                self._check()
                 for future in done:
                     name, job, take = running.pop(future)
                     leagues[name].running.discard(future)
@@ -466,7 +535,7 @@ class Job:
                     self._check()
                     go_on(name)
         except BaseException:
-            self.halt.set()  # the others stop at their next kit
+            self.halt.set()
             for future in running:
                 future.cancel()
             raise
@@ -478,6 +547,7 @@ class Job:
             except queue.Empty:
                 return
             self.begun += 1
+            self._at(CHOSEN + (PAINTED - CHOSEN) * (self.begun - 1) / self.kits)  # this one is only begun
             self._team(team_id, "working", f"painting {slot}")
             kit = f"kit {self.begun} of {self.kits}"
             self._step(3, f"Painting {self.names[team_id]}, {kits.slot_name(slot)} ({kit})")
@@ -493,6 +563,7 @@ class Job:
     def _build(self, pool, league: _League) -> None:
         given, store, info = self.fonts
         self._heard()
+        self._at(CHOSEN + (PAINTED - CHOSEN) * self.begun / self.kits)
         jobs = []
         for team_id, (folder, team, rel) in league.teams.items():
             if why := league.failed.get(team_id):
@@ -504,10 +575,10 @@ class Job:
             more = f" and {len(jobs) - 1} more" if len(jobs) > 1 else ""
             self._step(4, f"Building the files of the kits: {jobs[0][1]['name']}{more}")
         looks = {look.id: look for look in self.chosen}
-        begun = list(pool.map(build_folder, jobs))
+        begun = self._results([pool.submit(build_folder, j) for j in jobs])
         parts = [[pool.submit(build_kit, (j, s)) for s in slots] for j, (_, slots, _) in zip(jobs, begun)]
         for (folder, team, rel, *_), (team_id, _, error), kits_ in zip(jobs, begun, parts):
-            if error := error or next(filter(None, [k.result() for k in kits_]), None):
+            if error := error or next(filter(None, self._results(kits_)), None):
                 self._team(team_id, "failed", error)
                 continue
             whole = set(team["todo"]) == set(KITS)
@@ -517,6 +588,8 @@ class Job:
                 self.tell(Problem(team_id, "unreadable", f"{slot}: hard to read, {', '.join(marks)}"))
             self.ended.add(team_id)
             self.tell(Team(team_id, "done", ", ".join(team["todo"]), made))
+            self.built += 1
+            self._at(PAINTED + (1 - PAINTED) * self.built / self.now)
 
 
 def unreadable(pictures: Path, slots) -> dict[str, list[str]]:
