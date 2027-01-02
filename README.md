@@ -162,6 +162,9 @@ then the update and base archives).
   centred on transparency) and makes the game's three sizes, 128, 256 and 512 pixels.
   Some clubs have a dark and a white version of their crest in the game (most of them instead of the plain one:
   LASK, Juventus...): the page shows both, and a new crest replaces every version the club has.
+- **A kit the team should not have** (a third, say): **Remove this kit** under it; **Keep this kit** takes that back. At least
+  one shirt and one goalkeeper's kit stay, and the game's own kits (not in a kitserver folder) cannot be removed. After
+  Deploy, Undo gives the kit back.
 - **A competition's logo:** **Replace logo…** uses one picture for all three variants; **Replace…** under a variant
   changes only that one.
 
@@ -470,6 +473,8 @@ Changes → **Deploy to the game** (Ctrl+D) installs everything that is waiting,
   are never touched;
 - all the kits of a team made anew (fantasy kits): its folder in `content\kits\FLKitsManager` gets those kits only, each with a
   `fantasy.txt` that says it is an invented one, whose the logos are and that it may not be sold;
+- a kit removed: its folder and its lines in the kit lists leave the team's folder in `content\kits\FLKitsManager` (a copy,
+  as above: the folder it came from keeps the kit);
 - every file a deploy writes is recorded (with a copy of what was there, and the kits and logos it installed) in
   `%APPDATA%\FLKitsManager\deploys`, and Changes → **Undo last deploy** puts it back; before putting back a file, the
   app checks that no other tool (a Mod Studio Build, say) changed it since, and asks when one did;

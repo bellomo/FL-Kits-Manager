@@ -363,3 +363,21 @@ def test_showing_the_same_team_again_keeps_the_scroll_and_another_team_starts_at
     p.show_team(Team(98, "Inter", "INT", "Italy D1", "Italy", "UEFA"), kits)
     qtbot.wait(20)
     assert bar.value() == 0
+
+
+def test_a_kit_can_be_removed_and_kept_after_all(qtbot):
+    p = make_page(qtbot)
+    asked, kept = [], []
+    p.remove_requested.connect(asked.append)
+    p.discard_requested.connect(kept.append)
+    kits = [FakeKit("p1"), FakeKit("p3"), FakeKit("g1")]
+    p.show_team(BOLOGNA, kits, removable={"p1", "p3"})
+    assert [c.remove_button.isVisibleTo(p) for c in p.cards] == [True, True, False]
+    p.cards[1].remove_button.click()
+    p.show_team(BOLOGNA, kits, removed={"p3"}, lettered={"p3"}, checkable={"p3"})
+    card = p.cards[1]
+    assert asked == ["p3"] and card.name.text() == "Third · to be removed"
+    shown = [b.text() for b in card.findChildren(type(card.remove_button)) if b.isVisibleTo(p)]
+    assert shown == ["Keep this kit"] and not buttons_without_tooltip(p)
+    card.discard_button.click()
+    assert kept == ["p3"]

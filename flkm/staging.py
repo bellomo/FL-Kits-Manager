@@ -9,6 +9,7 @@
   or "Game" for the game's own kits (kit_sources.py).
 - "team": all the kits of a team (slot "team"), <folder>/files/team_<id>/, a whole kitserver folder that takes the place
   of the one the team has (fantasy kits).
+- "remove": the team's kit of that slot taken away (no files).
 A new change for the same kit replaces the old one; a new logo keeps the staged files it does not replace.
 """
 
@@ -24,6 +25,8 @@ LOGO_FOLDER = "common/render/symbol/"  # crests and competition logos are below 
 SOURCE = "source"  # the slot of a source change
 TEAM = "team"  # the slot of a change of all the team's kits
 
+REMOVE = "remove"  # the kind of a change that takes a kit away
+
 
 @dataclass(frozen=True)
 class Change:
@@ -32,7 +35,7 @@ class Change:
     slot: str
     file: str  # name of the copy in <folder>/files (a file for a texture, a folder for a kit)
     source: str  # where it comes from: the file the user chose, or the pack and its team folder
-    kind: str = "texture"  # "texture", "kit", "logo", "source" or "team"
+    kind: str = "texture"  # "texture", "kit", "logo", "source", "team" or "remove"
     texture: str = ""  # kit: the name of the kit's texture in its folder
 
 
@@ -140,17 +143,32 @@ class Staging:
         return self._put(change)
 
     def add_source(self, team_id: int, team_name: str, folder: str) -> Change:
-        """stages where all the team's kits come from: a kitserver folder (as map.txt names it) or "Game" """
+        """stages where all the team's kits come from: a kitserver folder (as map.txt names it) or "Game"; all of them:
+        none is to be taken away any more"""
+        self._keep_all(team_id)
         return self._put(Change(team_id, team_name, SOURCE, f"{SOURCE}_{team_id}", folder, kind=SOURCE))
 
     def add_team(self, team_id: int, team_name: str, folder: Path, source: str) -> Change:
         """stages a whole kitserver folder, copied, in place of all the team's kits and of what was staged for them"""
         for slot in self.for_team(team_id):
             self.remove(team_id, slot)
+        self._keep_all(team_id)
         change = Change(team_id, team_name, TEAM, f"{TEAM}_{team_id}", source, kind=TEAM)
         self._drop(change)
         shutil.copytree(folder, self.path(change))
         return self._put(change)
+
+    def add_removal(self, team_id: int, team_name: str, slot: str) -> Change:
+        """stages a kit to take away, in place of a new one staged for that slot"""
+        return self._put(Change(team_id, team_name, slot, f"{REMOVE}_{team_id}{slot}", "", kind=REMOVE))
+
+    def removed(self, team_id: int) -> set[str]:
+        """the slots of the team's kits to take away"""
+        return {c.slot for c in self.changes if c.team_id == team_id and c.kind == REMOVE}
+
+    def _keep_all(self, team_id: int) -> None:
+        for slot in self.removed(team_id):
+            self.remove(team_id, slot)
 
     def team_for(self, team_id: int) -> Change | None:
         return next((c for c in self.changes if c.kind == TEAM and c.team_id == team_id), None)

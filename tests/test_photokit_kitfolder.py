@@ -213,3 +213,9 @@ def test_team_folder_of_a_team_without_kits_from_another_team_s_kit(team, tmp_pa
 def test_team_folder_of_a_team_with_the_games_own_kits(tmp_path):
     with pytest.raises(kitfolder.PhotoKitError, match="the team's kits are the game's own: no kitserver folder"):
         kitfolder.team_folder(tmp_path / "team", 186, {"p1": kits.Kit(186, "p1", "game")}, {})
+
+
+def test_a_kit_out_of_every_list():
+    text = "p1\np3 ; the third\n\n[UEFA]\np3\np3-uefa\n"
+    assert kitfolder.without_slot(text, "p3") == "p1\n\n[UEFA]\np3-uefa\n"
+    assert kitfolder.without_slot("p1\r\np2", "p3") == "p1\r\np2"

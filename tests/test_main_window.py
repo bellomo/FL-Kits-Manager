@@ -2106,6 +2106,35 @@ def test_the_kits_of_a_team_dropped_together(qtbot, game, tmp_path, dialogs):
         assert w.staging.changes == [] and [c.pending for c in w.page.cards] == [False]
 
 
+def test_a_kit_is_taken_away_from_a_team(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    assert not any(c.remove_button.isVisibleTo(w) for c in w.page.cards)  # the game's own kits
+    made = fantasy_kits(tmp_path, "p1", "p3", "g1")
+    (made / "order.ini").write_text("p1\np3\n", encoding="utf-8")
+    w.staging.add_team(186, "Bologna FC", made, "Fantasy kits: Bologna FC")
+    w._changes_made()
+
+    def shown():
+        return [(c.name.text(), c.remove_button.isVisibleTo(w)) for c in w.page.cards]
+
+    assert shown() == [("Home · new", True), ("Third · new", True), ("Goalkeeper · new", False)]  # the only one stays
+    w.page.cards[1].remove_button.click()
+    assert shown() == [("Home · new", False), ("Third · to be removed", False), ("Goalkeeper · new", False)]
+    w.page.cards[1].discard_button.click()
+    assert w.staging.removed(186) == set() and w.staging.team_for(186)
+    w.deploy_action.trigger()  # the three of them in the game
+    w.page.cards[1].remove_button.click()
+    assert w.pending_label.text() == "1 kit waiting for Deploy"
+    w.deploy_action.trigger()
+    assert "\n\nBologna FC: Third removed\n" in dialogs.asked[-1]
+    assert [c.kit.slot for c in w.page.cards] == ["p1", "g1"]
+    w.undo_action.trigger()
+    assert [c.kit.slot for c in w.page.cards] == ["p1", "p3", "g1"]
+    dialogs.file = str(new_texture(tmp_path))
+    w.page.cards[1].replace_button.click()
+    assert shown()[1] == ("Third · new", False)  # one that waits is dropped with its own button
+
+
 def test_a_long_deploy_is_told_in_short():
     lines = [f"Team {i}: all its kits" for i in range(30)]
     assert main_window._listing(lines).splitlines()[-1] == "… and 5 more"

@@ -151,7 +151,8 @@ SOURCE_HELP = (
 
 
 class KitCard(QWidget):
-    """one kit; `pending` = a kit waiting for Deploy, `added` = a kit the team does not have yet (from a pack)"""
+    """one kit; `pending` = a kit waiting for Deploy, `added` = a kit the team does not have yet (from a pack),
+    `removed` = a kit Deploy takes away: it can only be kept"""
 
     def __init__(
         self,
@@ -162,15 +163,16 @@ class KitCard(QWidget):
         text: str | None = None,
         parent: QWidget | None = None,
         versions: VersionChoice | None = None,
+        removed: bool = False,
     ):
         """text: where the kit is (default: kit.source); versions: the kit's versions (None: it has none)"""
         super().__init__(parent)
         self.kit, self.pending = kit, pending
-        self.name = QLabel(slot_name(kit.slot) + (" · new" if pending else ""))
+        self.name = QLabel(slot_name(kit.slot) + (" · to be removed" if removed else " · new" if pending else ""))
         bold = QFont()
         bold.setBold(True)
         self.name.setFont(bold)
-        if pending:
+        if pending or removed:
             self.name.setStyleSheet(f"color: {PENDING_COLOUR}")
         self.picture = QLabel(alignment=Qt.AlignCenter)
         self.source = QLabel(kit.source if text is None else text)
@@ -182,14 +184,23 @@ class KitCard(QWidget):
         self.replace_button.setToolTip(
             "Choose an .ftex, .png or .dds texture to use for this kit (installed by Deploy)"
         )
-        self.replace_button.setVisible(not added)  # a texture needs a kit to go into
-        self.discard_button = QPushButton("Don't add this kit" if added else "Keep the current kit", self)
+        self.replace_button.setVisible(not added and not removed)  # a texture needs a kit to go into
+        self.discard_button = QPushButton(
+            "Keep this kit" if removed else "Don't add this kit" if added else "Keep the current kit", self
+        )
         self.discard_button.setToolTip(
-            "Drop this new kit: it is not added"
+            "Deploy does not take this kit away: the team keeps it"
+            if removed
+            else "Drop this new kit: it is not added"
             if added
             else "Drop the new kit waiting for Deploy: the game keeps its kit"
         )
-        self.discard_button.setVisible(pending)
+        self.discard_button.setVisible(pending or removed)
+        self.remove_button = QPushButton("Remove this kit", self)
+        self.remove_button.setToolTip(
+            "Take this kit away from the team, which is left with its others: Deploy does it, and Undo gives it back"
+        )
+        self.remove_button.setVisible(False)  # not the game's own kits, nor the last of its kind
         self.check_button = QPushButton("Check with Claude…", self)
         self.check_button.setToolTip(
             "Claude compares this kit, made from photos, with its photos and corrects it (choose the model)"
@@ -222,12 +233,13 @@ class KitCard(QWidget):
         row.addWidget(self.version_box, 1)
         row.addWidget(self.edit_version_button)
         row.addWidget(self.delete_version_button)
-        self.show_versions(versions)
+        self.show_versions(None if removed else versions)
         buttons = QHBoxLayout()
         buttons.addWidget(self.replace_button)
         buttons.addWidget(self.discard_button)
         buttons.addWidget(self.lettering_button)
         buttons.addWidget(self.check_button)
+        buttons.addWidget(self.remove_button)
         buttons.addStretch()
         layout = QVBoxLayout(self)
         for w in (self.name, self.picture, self.source, self.version_row):
@@ -274,6 +286,7 @@ class TeamPage(QWidget):
     view_changed = Signal(str)
     replace_requested = Signal(str)  # slot
     discard_requested = Signal(str)  # slot
+    remove_requested = Signal(str)  # slot: the kit taken away from the team
     lettering_requested = Signal(str)  # slot: Name and numbers…
     crest_replace_requested = Signal()
     crest_discard_requested = Signal()
@@ -426,10 +439,13 @@ class TeamPage(QWidget):
         checkable=frozenset(),
         versions: dict | None = None,
         lettered=frozenset(),
+        removable=frozenset(),
+        removed=frozenset(),
     ) -> None:
         """kits: the team's kits; pending: slot -> kit waiting for Deploy, shown instead of the current one;
         checkable: the slots of the kits made from photos (they have Check with Claude…); versions: slot -> the kit's
-        versions (VersionChoice); lettered: the slots whose name and numbers can be changed"""
+        versions (VersionChoice); lettered: the slots whose name and numbers can be changed;
+        removable: the slots of the kits that can be taken away; removed: those Deploy takes away"""
         pending, versions = pending or {}, versions or {}
         bars = (self.scroll.verticalScrollBar(), self.scroll.horizontalScrollBar())
         keep = [b.value() if team.id == self.team_id else 0 for b in bars]  # the same team: where it was
@@ -447,6 +463,8 @@ class TeamPage(QWidget):
         show_folder(self.folder_row, self.folder_label, self.folder)
 
         def card(k) -> KitCard:
+            if k.slot in removed:
+                return KitCard(pending.get(k.slot, k), self.view, text="Deploy takes it away", removed=True)
             if k.slot in pending:
                 return KitCard(pending[k.slot], self.view, pending=True, versions=versions.get(k.slot))
             path = k.folder / k.file_name
@@ -457,7 +475,9 @@ class TeamPage(QWidget):
 
         self.cards = [card(k) for k in kits]
         self.cards += [
-            KitCard(pending[s], self.view, pending=True, added=True, versions=versions.get(s))
+            card(pending[s])
+            if s in removed
+            else KitCard(pending[s], self.view, pending=True, added=True, versions=versions.get(s))
             for s in pending
             if s not in have
         ]
@@ -467,8 +487,10 @@ class TeamPage(QWidget):
             card.replace_button.clicked.connect(lambda _=False, s=slot: self.replace_requested.emit(s))
             card.discard_button.clicked.connect(lambda _=False, s=slot: self.discard_requested.emit(s))
             card.lettering_button.clicked.connect(lambda _=False, s=slot: self.lettering_requested.emit(s))
-            card.lettering_button.setVisible(slot in lettered)
-            card.check_button.setVisible(slot in checkable)
+            card.lettering_button.setVisible(slot in lettered and slot not in removed)
+            card.check_button.setVisible(slot in checkable and slot not in removed)
+            card.remove_button.clicked.connect(lambda _=False, s=slot: self.remove_requested.emit(s))
+            card.remove_button.setVisible(slot in removable)
             box = card.version_box
             box.activated.connect(lambda i, s=slot, b=box: self._version_chosen(s, b.itemData(i)))
             for name, action in card.delete_actions.items():

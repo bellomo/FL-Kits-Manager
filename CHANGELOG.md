@@ -7,6 +7,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 - **Fantasy kits: only the kits you choose**: on their page, `Kits` has a tick for Home, Away, Third and Goalkeeper (`--kits
   home,third` in the command). The team's other kits stay as they are, and the new ones are made to differ from them. Beside
   real or fantasy shirts they take the sponsors and the maker of those; beside fake ones, they get their own.
+- **Remove this kit**, under a kit: the team is left with its others, without a third for instance. It waits for Deploy like any
+  other change, and Undo gives the kit back. Not for the game's own kits, nor for the last shirt or goalkeeper's kit.
 
 ## 0.11.0
 

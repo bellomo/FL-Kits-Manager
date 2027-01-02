@@ -425,6 +425,7 @@ class MainWindow(QMainWindow):
         self.page.replace_requested.connect(self.replace_kit)
         self.page.lettering_requested.connect(self.edit_lettering)
         self.page.discard_requested.connect(self.keep_kit)
+        self.page.remove_requested.connect(self.remove_kit)
         self.page.crest_replace_requested.connect(self.replace_crest)
         self.page.crest_discard_requested.connect(self.keep_crest)
         self.page.photos_requested.connect(self.kits_from_photos)
@@ -579,6 +580,7 @@ class MainWindow(QMainWindow):
             slot: kits.Kit(team_id, slot, label(c), file=self.staging.texture_path(c)) for slot, c in staged.items()
         }
         now = self._team_kits(team_id)
+        removed = self.staging.removed(team_id)
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.page.show_team(
@@ -588,6 +590,8 @@ class MainWindow(QMainWindow):
                 self._made_from_photos(team_id),
                 versions,
                 {s for s in {**all_new, **staged, **{k.slot: k for k in now}} if self._kit_place(team_id, s, now)},
+                self._removable(team_id, now),
+                removed,
             )
         finally:
             QGuiApplication.restoreOverrideCursor()
@@ -1071,8 +1075,24 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, f"The {name} version cannot be deleted: {e}")
         self.show_team(team.id)
 
+    def _removable(self, team_id: int, now: list) -> set[str]:
+        """the kits that can be taken away (now: _team_kits): of a kitserver folder, none waiting in their place, and
+        not the last shirt nor the last goalkeeper's kit"""
+        staged = self.staging.for_team(team_id)
+        left = {*self.staging.team_kits(team_id), *staged, *(k.slot for k in now)} - self.staging.removed(team_id)
+        return {
+            s
+            for s in left - set(staged)
+            if self._kit_place(team_id, s, now) and sum(other[0] == s[0] for other in left) > 1
+        }
+
+    def remove_kit(self, slot: str) -> None:
+        """the kit taken away from the team by the next Deploy"""
+        self.staging.add_removal(self.team_id, self.catalog.get(self.team_id).name, slot)
+        self._changes_made()
+
     def keep_kit(self, slot: str) -> None:
-        if slot in self.staging.for_team(self.team_id):
+        if slot in self.staging.removed(self.team_id) or slot in self.staging.for_team(self.team_id):
             self.staging.remove(self.team_id, slot)
         elif self._ask(
             f"The new kits of {self.catalog.get(self.team_id).name} go into the game together. Drop them all, and keep "
@@ -1094,6 +1114,8 @@ class MainWindow(QMainWindow):
                 return f"{c.team_name}: kits from {c.source}"
             if c.kind == "team":
                 return f"{c.team_name}: all its kits ({c.source.split(': ')[0]})"
+            if c.kind == "remove":
+                return f"{c.team_name}: {slot_name(c.slot)} removed"
             return f"{c.team_name}: {slot_name(c.slot)}{' (whole kit)' if c.kind == 'kit' else ''}"
 
         listing = _listing([line(c) for c in changes])

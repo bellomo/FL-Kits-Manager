@@ -250,3 +250,25 @@ def test_all_the_kits_of_a_team_kept_and_taken_back(home, tmp_path):
     s.keep_copy(tmp_path / "copy")
     s.remove(186, "team")
     assert s.changes == [] and s.take(tmp_path / "copy") == [c] and list(s.team_kits(186)) == ["p1"]
+
+
+def test_a_kit_to_take_away(home, tmp_path):
+    s = Staging(home / "staging")
+    s.add(186, "Bologna FC", "p3", texture(tmp_path))
+    c = s.add_removal(186, "Bologna FC", "p3")
+    assert s.changes == [c] and not list((home / "staging" / "files").iterdir())  # in place of the new texture
+    assert s.removed(186) == {"p3"} and s.removed(98) == set() and s.for_team(186) == {}
+    s.keep_copy(tmp_path / "kept")
+    s.remove(186, "p3")
+    assert s.changes == [] and s.take(tmp_path / "kept") == [c] and s.removed(186) == {"p3"}
+    s.add(186, "Bologna FC", "p3", texture(tmp_path))  # a new kit there: it stays
+    assert s.removed(186) == set()
+
+
+def test_all_the_kits_from_elsewhere_drop_the_ones_to_take_away(home, tmp_path):
+    s = Staging(home / "staging")
+    (tmp_path / "team").mkdir()
+    for other in (lambda: s.add_source(186, "B", "Game"), lambda: s.add_team(186, "B", tmp_path / "team", "x")):
+        s.add_removal(186, "B", "p3")
+        other()
+        assert s.removed(186) == set() and len(s.changes) == 1

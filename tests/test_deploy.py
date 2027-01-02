@@ -813,3 +813,84 @@ def test_all_the_kits_of_a_team_that_had_the_games_own(game, home, tmp_path):
     run(game, home, s)
     text = (sider(game) / "content" / "kits" / "map.txt").read_text(encoding="utf-8-sig")
     assert kitmap.app_block(text) == [(186, "186 Bologna FC")]
+
+
+# ---------------------------------------------------------------- a kit taken away
+
+
+def original(game):
+    return sider(game) / "content" / "kits" / "_World" / "1. division" / "Aalborg"
+
+
+def without(home, *slots, team_id=73947):
+    s = Staging(home / "staging")
+    for slot in slots:
+        s.add_removal(team_id, "Aalborg Boldspilklub", slot)
+    return s
+
+
+def test_a_kit_is_taken_away_and_undo_gives_it_back(game, home):
+    make_game(game)
+    (original(game) / "order.ini").write_bytes(b"\xef\xbb\xbfp1\np2\n\n[UEFA]\np2\np1\n")
+    run(game, home, without(home, "p2"))
+    assert not app_kit(game, "p2").exists() and app_kit(game, "p1", "u73947p1.ftex").read_bytes() == OLD
+    assert app_kit(game, "order.ini").read_bytes() == b"\xef\xbb\xbfp1\n\n[UEFA]\np1\n"
+    assert (original(game) / "p2" / "u73947p2.ftex").is_file()  # the folder it comes from is not touched
+    assert deploy.history(home)[0].items == ("Aalborg Boldspilklub: Away removed",)
+    deploy.undo(game, home, game_running=lambda: False)
+    assert not app_kit(game).exists()
+
+
+def test_a_kit_the_app_had_put_there_is_taken_away(game, home, tmp_path):
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))
+    assert "p2" in deploy.installed(home, 73947)
+    run(game, home, without(home, "p2"))
+    assert not app_kit(game, "p2").exists() and deploy.installed(home, 73947) == {}
+    deploy.undo(game, home, game_running=lambda: False)
+    assert app_kit(game, "p2", "u73947p2.ftex").read_bytes() == NEW and "p2" in deploy.installed(home, 73947)
+
+
+def test_a_kit_of_a_folder_without_lists_is_taken_away(game, home):
+    make_game(game)
+    for name in ("order.ini", "gk_order.ini"):
+        (original(game) / name).unlink()
+    run(game, home, without(home, "p2"))
+    assert not app_kit(game, "p2").exists() and not app_kit(game, "order.ini").exists()
+
+
+def test_a_kit_is_taken_out_of_all_the_new_ones(game, home):
+    make_game(game)
+    s = Staging(home / "staging")
+    s.add_team(73947, "Aalborg Boldspilklub", original(game), "Fantasy kits: Aalborg")
+    s.add_removal(73947, "Aalborg Boldspilklub", "p2")
+    run(game, home, s)
+    assert not app_kit(game, "p2").exists() and app_kit(game, "order.ini").read_text(encoding="utf-8") == "p1\n"
+
+
+def test_a_kit_is_taken_out_of_the_source_chosen(game, home, tmp_path):
+    """back to the folder of map.txt, where the app has one of its own"""
+    make_game(game)
+    run(game, home, stage(home, tmp_path, (73947, "Aalborg Boldspilklub", "p2", NEW)))
+    s = Staging(home / "staging")
+    s.add_source(73947, "Aalborg Boldspilklub", "_World\\1. division\\Aalborg")
+    s.add_removal(73947, "Aalborg Boldspilklub", "p2")
+    run(game, home, s)
+    assert app_kit(game, "p1", "u73947p1.ftex").read_bytes() == OLD and not app_kit(game, "p2").exists()
+    text = (sider(game) / "content" / "kits" / "map.txt").read_text(encoding="utf-8-sig")
+    assert kitmap.app_block(text) == [(73947, "73947 Aalborg Boldspilklub")]
+
+
+@pytest.mark.parametrize(
+    "team_id, slots, why",
+    [
+        (73947, ("g1",), "no goalkeeper's kit would be left"),
+        (73947, ("p1", "p2"), "no shirt would be left"),
+        (186, ("p1",), "the game's own"),
+    ],
+)
+def test_kits_that_cannot_be_taken_away(game, home, team_id, slots, why):
+    make_game(game)
+    with pytest.raises(deploy.DeployError, match=why):
+        run(game, home, without(home, *slots, team_id=team_id))
+    assert not (sider(game) / "content" / "kits" / "FLKitsManager").exists() and deploy.history(home) == []

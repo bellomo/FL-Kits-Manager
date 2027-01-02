@@ -104,6 +104,12 @@ def with_slot(text: str, slot: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def without_slot(text: str, slot: str) -> str:
+    """a kit list (order.ini) with slot in none of its lists, the competitions' neither; a list left empty is no
+    trouble: the kitserver then takes the team's own"""
+    return "".join(s for s in text.splitlines(keepends=True) if re.split(r"[;#]", s)[0].strip() != slot)
+
+
 def list_slot(target: Path, slot: str) -> None:
     """slot in the team's kit list, when its folder has one"""
     order = target / ("gk_order.ini" if slot[0] == "g" else "order.ini")
