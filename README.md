@@ -357,7 +357,10 @@ ones** ([terms of the kits](KITS_TERMS.md)).
    kits again with other designs, `Discard` leaves them out. `Change…` sets by hand the club's colours,
    its sponsors (a name in letters, a logo from a picture of yours, none), the motif of the town and the design of each shirt; the
    choices are kept for the next times. `Make poster…` saves a picture of each league with the new kits.
-5. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away.
+5. **Accept** puts the kits among the changes: Changes → Deploy installs them, Undo takes them away. Each set accepted is also
+   kept, as `Fantasy kits #1`, `#2`… with its date, in **Kits from** on the team's page: choose one, then another or the kits in
+   the game, to compare them. Kits made again are one more set. They stay in `%APPDATA%\FLKitsManager\fantasy_kept` (some MB
+   a set) until **Delete fantasy kits**, beside the box, deletes them for good; not those in the game or waiting for Deploy.
 
 <a id="own-sponsors"></a>
 
@@ -872,10 +875,10 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/job.py` | Fantasy kits for the teams chosen, from what they wear to the folders ready: progress, problems, stop |
 | `flkm/fantasy/check.py` | Fantasy kits just made, looked at by Claude: what it may correct, the user's `corrections.json`, the teams made again |
 | `flkm/fantasy/edit.py` | Fantasy kits: what the user sets by hand for a team, and the list of the user's own corrections |
-| `flkm/fantasy/accept.py` | Fantasy kits kept: staged like any other change, each with its mark (`fantasy.txt`) |
 | `flkm/fantasy/scan.py`, `workshop.py`, `painting.py`, `sheets.py`, `install.py` | Fantasy kits, the steps: generic shirts found; the data folder and `prepare`; which kits are decided together, then painted many at once; control sheets; the two blocks of `map.txt` |
 | `flkm/fantasy/run.py`, `plan.py`, `colour.py` | Fantasy kits: the dice (seed) and what a run remembers; each kit's colours, recipe, shorts and socks |
 | `flkm/fantasy/recipes.py`, `prints.py`, `drawn.py`, `traced.py`, `patterns.py`, `masks.py`, `variants.py`, `motifs.py`, `drawings.py`, `cloth.py`, `fabric.py`, `signs.py`, `details.py`, `paint.py` | Fantasy kits, the drawing: recipes, prints and town motifs on the shirt's own geometry, each maker's own signs, labels, seams, stars and the other small things, the cloth's grain, the finished texture |
+| `flkm/fantasy/accept.py`, `kept.py` | Fantasy kits accepted: kept as one more set of the team, staged for Deploy, chosen again |
 | `flkm/fantasy/answers.py`, `data/answers.zip` | Fantasy kits: the web's answers that come with the app (Wikidata's lists of every country, where the logos found are; no picture). `scripts/pack_answers.py` makes the file anew from a `brands_cache` folder |
 | `flkm/fantasy/web.py`, `brands.py`, `cities.py`, `logofiles.py`, `marks.py`, `readable.py`, `crest.py` | Fantasy kits: Wikidata and Commons (answers kept), makers and sponsors by league and region, town motifs, logos made ready and placed so that they read, a real mark kept itself on cloth of another colour, the crest in one colour on some away, third and goalkeeper's kits |
 | `flkm/fantasy/shirtmarks.py`, `smallmarks.py`, `coherent.py` | Fantasy kits for a team with real shirts: its sponsors and maker cut out of them |

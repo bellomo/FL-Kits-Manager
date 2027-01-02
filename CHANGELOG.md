@@ -10,6 +10,10 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   when you want. It says what is new and asks first; then it downloads the version, checks it is the one published (SHA-256),
   closes and opens again. What you keep in its folder, the settings, the kits and the changes waiting stay. If something
   goes wrong the version you had is put back. From 0.12.0 or before, 0.13.0 is still to be downloaded by hand.
+- **Every fantasy kit you accept stays**: `Kits from`, on the team's page, has each set you accepted (`Fantasy kits #1`, `#2`…, with
+  the date), beside the game's kits and the folders. Choose one, then another, to compare them; making the kits again adds a
+  set, it replaces none. Before, choosing the kits in the game dropped the new ones for good. `Delete fantasy kits` takes one
+  away from the disk.
 - **Fantasy kits: the first team of a country takes seconds, not minutes**: the lists of companies, towns, clubs and sights of every
   country come with the app, with the addresses of the logos already found; only the logos are downloaded. In Germany the
   search took over 8 minutes, now about 20 seconds; in Fiji over 3 minutes, now about 10 seconds. What is missing is asked four

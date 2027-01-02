@@ -62,7 +62,7 @@ from flkm.competition_tree import CompetitionTree
 from flkm.game import ftex, kits, logos, process
 from flkm.history_dialog import DeployHistoryDialog, describe
 from flkm.export_dialog import ExportDialog
-from flkm.fantasy import accept, check
+from flkm.fantasy import accept, check, kept
 from flkm.fantasy import job as fantasy_job
 from flkm.fantasy.install import TERMS_URL
 from flkm.fantasy_edit_dialog import CorrectionsDialog
@@ -447,6 +447,7 @@ class MainWindow(QMainWindow):
         self.page.version_delete_requested.connect(self.delete_version)
         self.page.version_edit_requested.connect(self.edit_version)
         self.page.source_chosen.connect(self.choose_source)
+        self.page.kept_delete_requested.connect(self.delete_kept)
         self.comp_tree.competition_selected.connect(self.show_competition)
         self.comp_page.replace_requested.connect(self.replace_logo)
         self.comp_page.discard_requested.connect(self.keep_logo)
@@ -545,11 +546,18 @@ class MainWindow(QMainWindow):
     def _source_choice(self, team_id: int) -> SourceChoice:
         """the sources all the team's kits can come from (not the photos: their kits are versions of each kit)"""
         options = [(s.name, s.folder or s.name) for s in self.sources.sources(team_id) if s.name != kit_sources.PHOTOS]
-        in_game = self.sources.now_folder(team_id) or kit_sources.GAME
+        below = self.sources.now_folder(team_id) or kit_sources.GAME
+        sets = kept.sets(settings.home(), team_id)
+        options += [(k.name, k.name) for k in sets]
+        in_game = kept.in_folder(sets, self.sources.app.get(team_id)) or below
         if in_game not in [value for _, value in options]:  # e.g. the app's own folder of whole kits imported
             options.insert(0, (kit_sources.source_name(in_game), in_game))
-        staged = self.staging.source_for(team_id)
-        return SourceChoice(tuple(options), in_game, staged.source if staged else in_game)
+        staged = self.staging.source_for(team_id) or self.staging.team_for(team_id)
+        chosen = staged.source.split(": ")[0] if staged else in_game
+        chosen = accept.staged_set(self.staging, team_id) or chosen
+        if chosen not in [value for _, value in options]:  # fantasy kits staged before there were sets
+            options.append((chosen, chosen))
+        return SourceChoice(tuple(options), in_game, chosen, {k.name: k.label for k in sets})
 
     def _team_kits(self, team_id: int) -> list:
         """the team's kits: the game's now (when all of them change, those that stay in their place), or the ones of
@@ -564,13 +572,23 @@ class MainWindow(QMainWindow):
 
     def choose_source(self, value: str) -> None:
         """where all the team's kits are to come from: staged, or nothing staged when the game has it"""
-        team = self.catalog.get(self.team_id)
-        if value == self._source_choice(team.id).in_game:
-            self.staging.remove(team.id, "source")
-            self.staging.remove(team.id, "team")  # all its kits anew: not wanted either
+        team, home = self.catalog.get(self.team_id), settings.home()
+        in_game = self._source_choice(team.id).in_game
+        its = next((k for k in kept.sets(home, team.id) if k.name == value), None)
+        if value == in_game:
+            accept.drop(self.staging, team.id)
+        elif its:
+            accept.choose(self.staging, team.id, team.name, its, home, in_game)
         else:
+            accept.drop(self.staging, team.id)
             self.staging.add_source(team.id, team.name, value)
         self._changes_made()
+
+    def delete_kept(self, name: str) -> None:
+        team = self.catalog.get(self.team_id)
+        if self._ask(f"Delete {name} of {team.name}? They are deleted for good; the kits in the game stay."):
+            kept.delete(settings.home(), team.id, name)
+            self.show_team(team.id)
 
     def show_team(self, team_id: int) -> None:
         staged = self.staging.for_team(team_id)
@@ -1639,7 +1657,10 @@ class MainWindow(QMainWindow):
         wrong = {}
         for m in made:
             try:
-                accept.stage(self.staging, m)
+                choice, home = self._source_choice(m.look.id), settings.home()
+                if choice.in_game == kept.SOURCE:  # from before the sets: the next Deploy would lose them
+                    kept.adopt(home, m.look.id, self.sources.app[m.look.id])
+                accept.stage(self.staging, m, home, choice.chosen)
             except (ftex.FtexError, ValueError, OSError) as e:
                 wrong[m.look.id] = str(e)
         self._update_changes()

@@ -141,12 +141,18 @@ class SourceChoice:
     options: tuple[tuple[str, str], ...]  # (name, value): value = a kitserver folder as map.txt names it, or "Game"
     in_game: str  # the value of the kits the game uses now
     chosen: str  # the value waiting for Deploy, else in_game
+    texts: dict = field(default_factory=dict)  # value -> how the box writes it, when not "name: value"
+
+    @property
+    def deletable(self) -> dict:
+        """the fantasy kits kept that can be deleted: not those in the game or waiting for Deploy"""
+        return {v: text for v, text in self.texts.items() if v not in (self.in_game, self.chosen)}
 
 
 SOURCE_HELP = (
     "Where all the team's kits come from: the game's own kits, or a kitserver folder (fan, _FL26Megapack for Mod "
     "Studio, ...). Deploy copies the folder chosen into the app's folder of the team; the kits made from photos "
-    "stay versions of each kit."
+    "stay versions of each kit. All the fantasy kits you accepted for the team are here too, each time a new one."
 )
 
 
@@ -297,6 +303,7 @@ class TeamPage(QWidget):
     version_chosen = Signal(str, str)  # slot, version: the version of a kit the game is to have
     version_delete_requested = Signal(str, str)  # slot, version
     version_edit_requested = Signal(str, str)  # slot, version: opened again in Kits from photos
+    kept_delete_requested = Signal(str)  # fantasy kits kept, by name
     source_chosen = Signal(str)  # a kitserver folder or "Game": where all the team's kits are to come from
 
     def __init__(self, view: str = "mannequin", parent: QWidget | None = None):
@@ -338,6 +345,14 @@ class TeamPage(QWidget):
         source_layout.setContentsMargins(0, 0, 0, 0)
         source_layout.addWidget(QLabel("Kits from:"))
         source_layout.addWidget(self.source_box, 1)
+        self.delete_kept_button = QPushButton("Delete fantasy kits")
+        self.delete_kept_button.setToolTip(
+            "Deletes for good one of the fantasy kits kept for this team, after asking; not those in the game or "
+            "waiting for Deploy"
+        )
+        self.delete_kept_button.setVisible(False)
+        self.delete_kept_actions: dict[str, QAction] = {}
+        source_layout.addWidget(self.delete_kept_button)
         self.source_row.setVisible(False)
         self.empty = QLabel("No kits found for this team.")
         self.grid = QGridLayout()
@@ -516,10 +531,17 @@ class TeamPage(QWidget):
         self.source_box.clear()
         for name, value in choice.options if choice else ():
             text = "Game: the game's own kits" if value == GAME else f"{name}: {value}" if name != value else name
+            text = choice.texts.get(value, text)
             self.source_box.addItem(text + (" (in the game)" if value == choice.in_game else ""), value)
         if choice:
             self.source_box.setCurrentIndex(self.source_box.findData(choice.chosen))
         self.source_row.setVisible(bool(choice) and len(choice.options) > 1)
+        menu = QMenu(self.delete_kept_button)
+        self.delete_kept_button.setMenu(menu)
+        self.delete_kept_actions = {v: menu.addAction(text) for v, text in (choice.deletable if choice else {}).items()}
+        for name, action in self.delete_kept_actions.items():
+            action.triggered.connect(lambda _=False, n=name: self.kept_delete_requested.emit(n))
+        self.delete_kept_button.setVisible(bool(self.delete_kept_actions))
 
     def _version_chosen(self, slot: str, name: str | None) -> None:
         if name is not None:  # not "another kit": nothing to choose
