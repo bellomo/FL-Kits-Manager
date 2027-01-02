@@ -11,10 +11,10 @@ def game_running(exe: str = GAME_EXE, run=subprocess.run) -> bool | None:
         out = run(
             ["tasklist", "/FI", f"IMAGENAME eq {exe}", "/NH", "/FO", "CSV"],
             capture_output=True,
-            text=True,
             timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return f'"{exe.lower()}"' in out.stdout.lower()
+    # bytes: the message for no program is in the language of Windows, in the console's characters
+    return f'"{exe.lower()}"'.encode() in out.stdout.lower()

@@ -5,6 +5,7 @@ shape Claude Code 2.1.330 prints."""
 import datetime
 import json
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -306,3 +307,13 @@ def test_tools_denied_stop_the_run(tmp_path):
         "Check the permissions in your Claude Code settings."
     )
     assert e.value.limits.five_hour.utilization == 0.24
+
+
+def test_account_with_a_name_the_windows_code_page_cannot_read():
+    """ "Á" in UTF-8 has the byte 0x81, which the Windows code page does not have"""
+    said = '{"loggedIn": true, "subscriptionType": "max", "orgName": "Ángel"}'.encode()
+
+    def run(args, **kw):
+        return subprocess.run([sys.executable, "-c", f"import sys; sys.stdout.buffer.write({said!r})"], **kw)
+
+    assert ACCOUNT("claude", run=run) == claude_run.Account(True, "Max")

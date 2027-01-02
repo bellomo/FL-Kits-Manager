@@ -4,6 +4,8 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
 
 ## 0.13.0
 
+- **Deploy and Undo work on a Windows in German**, and in other languages whose message for "the game is not running" has letters
+  the app could not read: it stopped with `'NoneType' object has no attribute 'lower'`, or before 0.12.0 it did nothing.
 - **Fantasy kits: a log of what is being done**, as it happens, with the time: every question to Wikidata, Wikipedia and Commons
   (which country, how many found), every kit, what went wrong. The `Log` tick hides it. After 10 seconds without a word,
   the time says for how long there has been no news. `fantasy make` prints the same lines.

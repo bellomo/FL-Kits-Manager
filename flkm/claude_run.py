@@ -134,6 +134,8 @@ def account(cli, run: Callable = subprocess.run) -> Account | None:
             [str(cli), "auth", "status", "--json"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             creationflags=_no_window(),
         )
