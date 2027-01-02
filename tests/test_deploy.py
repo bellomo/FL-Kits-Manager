@@ -894,3 +894,26 @@ def test_kits_that_cannot_be_taken_away(game, home, team_id, slots, why):
     with pytest.raises(deploy.DeployError, match=why):
         run(game, home, without(home, *slots, team_id=team_id))
     assert not (sider(game) / "content" / "kits" / "FLKitsManager").exists() and deploy.history(home) == []
+
+
+def test_a_read_only_file_stops_the_deploy_and_leaves_no_trace(game, home, tmp_path):
+    make_game(game)
+    ini = sider(game) / "sider.ini"
+    s = stage(home, tmp_path, (186, "Bologna FC", "p1", NEW))
+    ini.chmod(0o444)
+    with pytest.raises(PermissionError) as e:
+        run(game, home, s)
+    assert Path(e.value.filename) == ini  # the file to unlock, not one of the app's
+    assert list((home / "deploys").iterdir()) == [] and not app_texture(game, "u0186p1.ftex").exists()
+    ini.chmod(0o666)
+    run(game, home, s)  # the changes were still waiting
+    assert app_texture(game, "u0186p1.ftex").read_bytes() == NEW
+
+
+def test_a_deploy_cut_short_is_no_part_of_the_history(game, home, tmp_path):
+    """a folder without its manifest: the app was closed halfway, or an older version left it"""
+    make_game(game)
+    (home / "deploys" / "20260101-000000-000000" / "before").mkdir(parents=True)
+    assert deploy.history(home) == [] and deploy.installed_all(home) == {}
+    run(game, home, stage(home, tmp_path, (186, "Bologna FC", "p1", NEW)))
+    assert len(deploy.history(home)) == 1 and deploy.installed(home, 186)

@@ -489,6 +489,13 @@ Changes → **Deploy to the game** (Ctrl+D) installs everything that is waiting,
   back in); a team that gets its first folder in `content\kits\FLKitsManager` also needs `map.txt` read again (key 0 in
   the kitserver's overlay), and the first file in `livecpk\FLKitsManager` a restart, as `sider.ini` is read at the start;
 - a deploy that fails halfway, on a file the game keeps open for instance, puts back what it had written.
+  The changes stay waiting, and the message says why. When Windows does not let the app write, it names the file: close the
+  game, Sider and Mod Studio, take away its read-only tick, or start the app with **Run as administrator** (a game in
+  `C:\Program Files` often needs it).
+
+An error the app did not expect opens a window with its text: **Copy text**, and send it in an
+[issue](https://github.com/bellomo/FL-Kits-Manager/issues). The app sends nothing by itself, and your Windows user folder
+is written `~`.
 
 A Mod Studio Build rewrites `map.txt` and can drop the app's block (another tool can do the same to `sider.ini`): the
 app then shows a bar with two choices:
@@ -867,6 +874,7 @@ Development rules (test-driven, 100% line and branch coverage, no network in tes
 | `flkm/fantasy/corrections.py`, `tables.py`, `data/` | Fantasy kits: the corrections made by hand and the other tables, the fabrics |
 | `flkm/icon.py` | The app icon `flkm/flkm.ico` (exe and windows), made from `docs/images/flkm-logo.svg` with `python -m flkm.icon` |
 | `flkm/main_window.py` | Main window: game folder, team list, team page, Changes menu (Deploy, Undo, history, Re-apply) |
+| `flkm/error_window.py` | Errors nobody expected, of the window and its threads: shown with a text to copy |
 | `flkm/history_dialog.py` | Deploy history: every deploy, Go back to before this…, Re-apply, Clear history… |
 | `flkm/team_tree.py` | Team list: federation > country > league > team, search by name or id, filter by source; the teams chosen for fantasy kits or posters |
 | `flkm/team_page.py` | Team page: crest, details and kits, on the mannequin, as on a poster or as texture, Replace…, Kits from photos…, each kit's Version and kits waiting for Deploy |

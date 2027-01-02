@@ -184,6 +184,14 @@ def _listing(lines: list[str]) -> str:
     return "\n".join(lines[:LISTED] + more)
 
 
+# after the file that could not be written
+_DENIED = (
+    "\n\nThe game files are as they were. What to try:\n"
+    "- close the game, Sider and Mod Studio, which may be using the file;\n"
+    "- in the file's Properties, take away the read-only tick;\n"
+    "- close FL Kits Manager, right-click it and choose Run as administrator: a game in Program Files often needs it."
+)
+
 # asked before a change to the game files while the game runs: what it shows at once, and what it does not
 _RUNNING = (
     "The kits already loaded change only when the game loads them again: leave the match or Edit Mode and go back in. "
@@ -1269,6 +1277,13 @@ class MainWindow(QMainWindow):
                 return op(True)
         except deploy.DeployError as e:
             QMessageBox.warning(self, APP_NAME, str(e))
+        except PermissionError as e:
+            what = e.filename2 or e.filename  # the file copied to, or the one written
+            QMessageBox.warning(
+                self,
+                APP_NAME,
+                f"{name} failed: Windows does not let the app write {what or 'in the game folder'}.{_DENIED}",
+            )
         except OSError as e:
             hint = "\n\nThe game may be using the file: close it and try again." if running else ""
             QMessageBox.warning(self, APP_NAME, f"{name} failed: {e.strerror or e}{hint}")

@@ -7,7 +7,7 @@ import sys
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 
-from flkm import cli
+from flkm import cli, error_window
 from flkm.main_window import MainWindow
 
 
@@ -59,6 +59,34 @@ def test_game_folder_is_opened_in_the_window(app, game, monkeypatch):
 
 def test_smoke_test_opens_the_window_and_exits_with_0(app):
     assert cli.main(["--smoke-test"], app=app) == 0
+
+
+def test_an_unexpected_error_is_shown_while_the_window_is_open(app, monkeypatch):
+    shown, before = [], sys.excepthook
+    monkeypatch.setattr(error_window.Errors, "show", lambda self, text: shown.append(text))
+
+    def wrong():
+        sys.excepthook(ValueError, ValueError("odd"), None)
+        app.quit()
+
+    QTimer.singleShot(0, wrong)
+    assert cli.main([], app=app) == 0
+    assert len(shown) == 1 and "ValueError: odd" in shown[0]
+    assert sys.excepthook is before
+
+
+def test_a_window_that_cannot_open_says_why(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(error_window.Errors, "show", lambda self, text: shown.append(text))
+
+    def broken(game_dir):
+        raise ValueError("odd map.txt")
+
+    monkeypatch.setattr(cli, "MainWindow", broken)
+    assert cli.main([], app=app) == 1 and "ValueError: odd map.txt" in shown[0]
+    with pytest.raises(ValueError):  # the build's check: no window waits for an answer
+        cli.main(["--smoke-test"], app=app)
+    assert len(shown) == 1
 
 
 def test_main_reads_sys_argv_by_default(app, monkeypatch):

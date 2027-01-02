@@ -11,6 +11,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from flkm import fantasy_cli, fm_cli, kits_cli, make_poster, status
+from flkm.error_window import Errors
 from flkm.icon import app_icon
 from flkm.main_window import APP_NAME, MainWindow
 
@@ -57,10 +58,22 @@ def main(argv: list[str] | None = None, app: QApplication | None = None) -> int:
     app = app or QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())  # the title bar and the taskbar of every window
-    window = MainWindow(game_dir=Path(args.game) if args.game else None)
-    window.show()
-    if args.smoke_test:
+    game = Path(args.game) if args.game else None
+    if args.smoke_test:  # an error ends it: nobody is there to close a message
         QTimer.singleShot(0, app.quit)
+        return _run(app, game)
+    errors = Errors()
+    with errors.watched():
+        try:
+            return _run(app, game)
+        except Exception:  # noqa: BLE001 (the window did not open: the user is told why)
+            errors.caught(*sys.exc_info())
+            return 1
+
+
+def _run(app: QApplication, game: Path | None) -> int:
+    window = MainWindow(game_dir=game)
+    window.show()
     code = app.exec()
     window.close()
     return code

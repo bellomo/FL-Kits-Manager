@@ -9,6 +9,12 @@ Versions follow semver (`MAJOR.MINOR.PATCH`); the release zip is `FLKitsManager_
   real or fantasy shirts they take the sponsors and the maker of those; beside fake ones, they get their own.
 - **Remove this kit**, under a kit: the team is left with its others, without a third for instance. It waits for Deploy like any
   other change, and Undo gives the kit back. Not for the game's own kits, nor for the last shirt or goalkeeper's kit.
+- **Deploy works again after one that was refused**: with a read-only `sider.ini` or `map.txt`, the failed deploy left a broken
+  record. From then on Deploy said nothing and the changes looked as if still waiting, and the app no longer opened.
+  Records left like that are now ignored: nothing to delete by hand.
+- **An error nobody expected is now shown**, with a text to copy and send: before, the click seemed to do nothing and the
+  changes stayed waiting for Deploy.
+- **A file Windows does not let the app write is named**, with what to try (close the game, read-only, Run as administrator).
 
 ## 0.11.0
 

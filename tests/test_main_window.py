@@ -423,12 +423,12 @@ def test_a_file_the_running_game_keeps_open_says_to_close_it(qtbot, game, tmp_pa
     def in_use(*a, **k):
         if not k["anyway"]:
             raise deploy.GameRunning("SP Football Life 2027 is running.")
-        raise PermissionError(13, "Permission denied")
+        raise OSError(22, "Invalid argument")
 
     monkeypatch.setattr(deploy, "deploy", in_use)
     w.deploy_action.trigger()
     assert dialogs.warnings == [
-        "Deploy failed: Permission denied\n\nThe game may be using the file: close it and try again."
+        "Deploy failed: Invalid argument\n\nThe game may be using the file: close it and try again."
     ]
 
 
@@ -605,7 +605,9 @@ def test_a_map_that_cannot_be_taken_leaves_the_bar(qtbot, game, dialogs, closed_
 
     monkeypatch.setattr(deploy, "use_map", broken)
     w.use_map_button.click()
-    assert dialogs.warnings == ["Reload map.txt failed: access denied"] and w.links_banner.isVisibleTo(w)
+    assert dialogs.warnings[0].startswith("Reload map.txt failed: Windows does not let") and w.links_banner.isVisibleTo(
+        w
+    )
 
 
 def test_only_sider_ini_lost_leaves_no_map_to_read_again(qtbot, game, tmp_path, dialogs, closed_game):
@@ -634,7 +636,7 @@ def test_undo_and_reapply_while_the_game_runs_ask_the_user(qtbot, game, tmp_path
 @pytest.mark.parametrize(
     "error, said",
     [
-        (PermissionError("access denied"), "Deploy failed: access denied"),
+        (OSError("disk full"), "Deploy failed: disk full"),
         (deploy.DeployError("Bologna FC: the kit folder is gone."), "Bologna FC: the kit folder is gone."),
     ],
 )
@@ -649,6 +651,32 @@ def test_an_error_while_deploying_is_shown(qtbot, game, tmp_path, dialogs, close
     monkeypatch.setattr(deploy, "deploy", broken)
     w.deploy_action.trigger()
     assert dialogs.warnings == [said]
+
+
+def test_a_file_that_cannot_be_written_is_named_with_what_to_do(qtbot, game, tmp_path, dialogs, closed_game):
+    w = bologna(qtbot, game)
+    dialogs.file = str(new_texture(tmp_path))
+    w.page.cards[0].replace_button.click()
+    ini = game / "SiderAddons" / "sider.ini"
+    ini.chmod(0o444)
+    try:
+        w.deploy_action.trigger()
+    finally:
+        ini.chmod(0o666)
+    said = dialogs.warnings[0]
+    assert said.startswith(f"Deploy failed: Windows does not let the app write {ini}.")
+    assert "Run as administrator" in said and "read-only" in said
+    assert not app_texture(game).exists() and len(w.staging.changes) == 1  # as before, and it still waits
+
+
+def test_a_write_refused_without_a_name_is_told_too(qtbot, game, dialogs, closed_game):
+    w = bologna(qtbot, game)
+
+    def refused(anyway):
+        raise PermissionError("access denied")
+
+    assert w._game_op("Undo", refused) is None
+    assert dialogs.warnings[0].startswith("Undo failed: Windows does not let the app write in the game folder.")
 
 
 # --- importing kit packs ---------------------------------------------------------------------------------------------

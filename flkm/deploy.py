@@ -143,6 +143,7 @@ class _Journal:
             keep = self.folder / "before" / rel
             keep.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, keep)
+            keep.chmod(0o666)  # a read-only file's copy is not: it has to go when the deploy fails
         self.files.append({"path": rel, "existed": existed})
 
     def write(self, path: Path, data: bytes) -> None:
@@ -544,6 +545,13 @@ def _folder(home: Path, deploy_id: str) -> Path:
     return Path(home) / "deploys" / deploy_id
 
 
+def _records(home: Path) -> list[Path]:
+    """the folders of the deploys, newest first; one without its manifest was cut short, and is no deploy"""
+    folder = Path(home) / "deploys"
+    found = folder.iterdir() if folder.is_dir() else []
+    return sorted((d for d in found if (d / "manifest.json").is_file()), reverse=True)
+
+
 def _manifest(folder: Path) -> dict:
     return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
 
@@ -561,9 +569,8 @@ def _item(c: dict) -> str:
 
 def history(home: Path) -> list[Deployment]:
     """every deploy recorded, newest first (undone ones too)"""
-    folder = Path(home) / "deploys"
     out = []
-    for d in sorted(folder.iterdir(), reverse=True) if folder.is_dir() else []:
+    for d in _records(home):
         m = _manifest(d)
         undone = m.get("undone", False)
         out.append(
@@ -586,12 +593,11 @@ def history(home: Path) -> list[Deployment]:
 def installed_all(home: Path) -> dict[int, dict[str, str]]:
     """team -> slot -> the source of the kit the app has in the game now: the newest deploy not undone that installed
     it (a kit no deploy installed is not here: the game has its own; nor one set aside since by use_map)"""
-    folder = Path(home) / "deploys"
     out: dict[int, dict[str, str]] = {}
     aside: set[int] = set()
     back: set[int] = set()
     replaced: set[int] = set()  # teams that got all their kits anew: those of the deploys before are gone
-    for d in sorted(folder.iterdir(), reverse=True) if folder.is_dir() else []:
+    for d in _records(home):
         m = _manifest(d)
         if m.get("undone", False):
             continue
